@@ -30,6 +30,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Bytecode serialization is implemented and produces a VM module binary with header, function/import/global tables, code bytes, and literal data.
 - Force Command executable-image packing, runtime payload embedding, and TIFILES PROGRAM wrapping are implemented and covered by focused unit tests.
 - A first assembled TI bytecode interpreter runtime is implemented, built with `xas99`, bundled into the Java project, and used by the default executable packer.
+- The CLI now compiles source files end to end into both a raw FC image and a TIFILES PROGRAM file.
+- A minimal hello-world sample source exists under `examples/hello.tc` and compiles successfully through the CLI.
 - The repository build has been verified with `./gradlew test`.
 
 ## Working Agreement
@@ -77,6 +79,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Implement first-pass VM pointers as direct CPU addresses into the current runtime/global/literal memory view instead of the full logical-pointer paging model; this is enough for the initial interpreter slice but not the final SAMS-aware design.
 - Correct the SAMS banked-runtime capacity rule so the first `header.sams` pages include the 8-byte FC executable header; the runtime payload itself therefore gets `samsPageCount * 4096 - 8` bytes in the banked region.
 - The first interpreter slice does not yet page VM code/literals through SAMS windows. It assumes the serialized VM module is reachable in the fixed `0xC000` region loaded by `fcmd`.
+- Keep the first CLI intentionally small: a single `compile` command is enough for now, and it should emit both the directly loadable TIFILES program and the raw FC image for debugging.
+- Treat `examples/hello.tc` as the first end-to-end smoke sample for the compiler/runtime path.
 
 ## Change Log
 
@@ -237,6 +241,24 @@ Reason: interpreter embedding now affects the default packaging path and import 
 
 - Verified the interpreter build and integration with `xas99` plus `./gradlew test`.
 Reason: the interpreter work now spans native assembly output, Java resource embedding, import ABI resolution, and executable packaging.
+
+- Added `src/main/java/com/ti994a/compiler/CompilerPipeline.java` and replaced the CLI bootstrap with a real `compile` command.
+Reason: the project needed an end-to-end host-side entry point that exercises the implemented compiler phases and produces actual output files.
+
+- Added `examples/hello.tc`.
+Reason: the repository needed a minimal source-level smoke test that uses the current runtime and FC API import path.
+
+- Added `CompilerPipelineTest` and `CompilerCliTest`.
+Reason: the end-to-end compile path and file-writing CLI behavior needed direct automated coverage.
+
+- Verified the new compile workflow with `./gradlew run --args='compile examples/hello.tc build/out/HELLO build/out/HELLO.bin'`.
+Reason: this is the closest end-to-end validation available in the current environment short of actually loading the generated program under a TI emulator or on hardware.
+
+- Added opcode-level and helper-level comments to `runtime/ti99/interpreter.asm`.
+Reason: the first interpreter slice is now substantial enough that debugging and extending it will be much easier if each handler documents its bytecode value, stack effect, and side effects directly in the assembly source.
+
+- Added a second documentation pass to `runtime/ti99/interpreter.asm` covering frame layout, call/return flow, and import-call register mapping.
+Reason: debugging the interpreter now depends as much on understanding frame memory layout and FC API call ABI as it does on understanding individual opcode handlers.
 
 ## Facts From Existing `fcmd`
 

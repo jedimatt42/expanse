@@ -1,5 +1,57 @@
        DEF  VMRT_START
 
+; interpreter.asm
+; ----------------
+; Force Command entry point for the first TI-side bytecode interpreter.
+;
+; Runtime assumptions in this first slice:
+; - FC executable header occupies >A000->>A007.
+; - Runtime code starts at >A008 and remains resident in the first SAMS banked region.
+; - Serialized VM module is already loaded by Force Command at >C000.
+; - VM globals are copied into a fixed local GLOBAL_DATA buffer.
+; - VM pointers are direct CPU addresses into GLOBAL_DATA, literal storage, local slots,
+;   or argument slots. Full logical-pointer paging is not implemented yet.
+;
+; Register/result conventions used by helpers:
+; - PUSH_R1 pushes the value in R1 onto the evaluation stack.
+; - POP_R1 pops the top stack value into R6.
+; - FETCHU8/FETCHU16/FETCHU32 advance CURRENT_IP and return the decoded value in R1.
+; - READU16L/READU32L read little-endian values because the serialized VM module uses
+;   little-endian fields even though the TMS9900 itself is word-oriented.
+;
+; Frame layout in FRAME_STACK:
+;
+;   CURRENT_FRAME --> +0  previous frame pointer
+;                     +2  caller return IP
+;                     +4  caller metadata pointer
+;                     +6  argument slot 0
+;                     +8  argument slot 1
+;                     ...
+;                     +N  local slot 0
+;                     ...
+;   FRAME_TOP points one word past the last slot in the active frame.
+;
+; Call/return flow:
+; - CALL / CALL_FUNCTION_META copies arguments out of EVAL_STACK into the new frame.
+; - Locals are zero-initialized immediately after the argument area.
+; - RET / RET_VAL restores CURRENT_FRAME, CURRENT_META, and CURRENT_IP from the frame header.
+; - If there is no previous frame, the return value is written to RESULT and execution stops.
+;
+; Import ABI used by CALL_IMPORT:
+; - VM arguments are still laid out left-to-right on EVAL_STACK.
+; - The runtime maps them into CPU registers as:
+;     argc=1 -> R1
+;     argc=2 -> R1,R2
+;     argc=3 -> R1,R2,R3
+;     argc=4 -> R1,R2,R3,R4
+; - After register setup, the runtime loads the FC API ordinal into R0 and calls FC_SYS.
+; - Return values come back in R1 and are pushed only when the import is non-void.
+;
+; Comment format used on opcode handlers:
+; - Bytecode: symbolic opcode name and encoded byte value.
+; - Stack: VM stack effect in abstract form.
+; - Side effects: frame/global/IP changes or external calls.
+
 FC_SYS_PTR          EQU  >2000
 VM_MODULE_BASE      EQU  >C000
 
@@ -39,6 +91,7 @@ GLB_NAME_OFFSET     EQU  >0010
 GLB_INIT_SIZE       EQU  >0014
 GLB_FIXED_SIZE      EQU  >0018
 
+; Offsets within one VM frame record stored in FRAME_STACK.
 FRAME_PREV          EQU  >0000
 FRAME_RET_IP        EQU  >0002
 FRAME_PREV_META     EQU  >0004
@@ -101,6 +154,10 @@ GLOBAL_DATA_SIZE    EQU  >0800
 FRAME_STACK_SIZE    EQU  >0400
 EVAL_STACK_SIZE     EQU  >0400
 
+; Native Force Command entry point.
+; Inputs:  R1 = command-line buffer pointer from Force Command.
+; Returns: R1 = VM result/error code.
+; Side effects: initializes VM state, runs bytecode, returns final RESULT.
 VMRT_START
        MOV  R1,@CMD_ARGS
        BL   @VM_INIT
@@ -110,6 +167,8 @@ VMRT_START
        MOV  @RESULT,R1
        B    *R11
 
+; Initialize pointers into the serialized module header and clear runtime state.
+; Side effects: populates function/import/global/code/literal base pointers.
 VM_INIT
        LI   R0,VM_MODULE_BASE+HDR_FUNCTION_TABLE
        BL   @READU32L
@@ -162,6 +221,8 @@ VM_INIT_OK
        CLR  @RESULT
        B    *R11
 
+; Zero the fixed GLOBAL_DATA buffer before any future initializer handling.
+; Stack: unchanged.
 VM_ZERO_GLOBALS
        LI   R0,GLOBAL_DATA
        MOV  @GLOBAL_DATA_LENGTH,R1
@@ -180,6 +241,8 @@ VM_ZERO_ODD
 VM_ZERO_DONE
        B    *R11
 
+; Create the initial VM call frame and invoke the module entry function.
+; Current convention: first argument is the Force Command command-line buffer.
 VM_CALL_ENTRY
        MOV  @ENTRY_FUNCTION_ID,R1
        BL   @GET_FUNCTION_META
@@ -203,6 +266,8 @@ VM_CALL_ENTRY_BUILD
        BL   @CALL_FUNCTION_ID
        B    *R11
 
+; Main interpreter fetch/dispatch loop.
+; Side effects: reads CURRENT_IP, dispatches through DISPATCH_TABLE, halts when CURRENT_IP=0.
 VM_LOOP
        MOV  @CURRENT_IP,R0
        JNE  VM_LOOP_FETCH
@@ -228,27 +293,50 @@ VM_DISPATCH_MISS
        BL   @SET_RESULT_AND_STOP
        B    @VM_LOOP
 
+; Bytecode: NOP (>00)
+; Stack: ... -> ...
+; Side effects: none.
 DO_NOP
        B    @VM_LOOP
+
+; Bytecode: PUSH_I16 (>01)
+; Stack: ... -> ..., value
+; Side effects: reads a signed 16-bit immediate from bytecode.
 DO_PUSH_I16
        BL   @FETCHU16
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: PUSH_TRUE (>03)
+; Stack: ... -> ..., 1
+; Side effects: none.
 DO_PUSH_TRUE
        LI   R1,1
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: PUSH_FALSE (>04), PUSH_NULL (>05)
+; Stack: ... -> ..., 0
+; Side effects: none.
 DO_PUSH_FALSE
 DO_PUSH_NULL
        CLR  R1
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: LOAD_LOCAL (>10)
+; Stack: ... -> ..., value
+; Side effects: reads one local slot from the current frame.
 DO_LOAD_LOCAL
        BL   @FETCHU8
        BL   @GET_LOCAL_ADDR
        MOV  *R2,R1
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: STORE_LOCAL (>11)
+; Stack: ..., value -> ...
+; Side effects: writes the popped value into the addressed local slot.
 DO_STORE_LOCAL
        BL   @FETCHU8
        MOV  R1,R7
@@ -257,12 +345,20 @@ DO_STORE_LOCAL
        BL   @GET_LOCAL_ADDR
        MOV  R6,*R2
        B    @VM_LOOP
+
+; Bytecode: LOAD_ARG (>12)
+; Stack: ... -> ..., value
+; Side effects: reads one argument slot from the current frame.
 DO_LOAD_ARG
        BL   @FETCHU8
        BL   @GET_ARG_ADDR
        MOV  *R2,R1
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: STORE_ARG (>13)
+; Stack: ..., value -> ...
+; Side effects: writes the popped value into the addressed argument slot.
 DO_STORE_ARG
        BL   @FETCHU8
        MOV  R1,R7
@@ -271,18 +367,29 @@ DO_STORE_ARG
        BL   @GET_ARG_ADDR
        MOV  R6,*R2
        B    @VM_LOOP
+
+; Bytecode: ADDR_LOCAL (>14)
+; Stack: ... -> ..., ptr
+; Side effects: pushes the CPU address of a local slot.
 DO_ADDR_LOCAL
        BL   @FETCHU8
        BL   @GET_LOCAL_ADDR
        MOV  R2,R1
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: ADDR_ARG (>15)
+; Stack: ... -> ..., ptr
+; Side effects: pushes the CPU address of an argument slot.
 DO_ADDR_ARG
        BL   @FETCHU8
        BL   @GET_ARG_ADDR
        MOV  R2,R1
        BL   @PUSH_R1
        B    @VM_LOOP
+; Bytecode: LOAD_GLOBAL_I16 (>20)
+; Stack: ... -> ..., value
+; Side effects: reads a 16-bit global from GLOBAL_DATA using a serialized byte offset.
 DO_LOAD_GLOBAL_I16
        BL   @FETCHU16
        LI   R2,GLOBAL_DATA
@@ -290,6 +397,10 @@ DO_LOAD_GLOBAL_I16
        MOV  *R2,R1
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: STORE_GLOBAL_I16 (>21)
+; Stack: ..., value -> ...
+; Side effects: writes a 16-bit global in GLOBAL_DATA using a serialized byte offset.
 DO_STORE_GLOBAL_I16
        BL   @FETCHU16
        MOV  R1,R7
@@ -298,6 +409,10 @@ DO_STORE_GLOBAL_I16
        A    R7,R2
        MOV  R6,*R2
        B    @VM_LOOP
+
+; Bytecode: LOAD_GLOBAL_U8 (>22)
+; Stack: ... -> ..., value
+; Side effects: reads one byte from GLOBAL_DATA and zero-extends it to 16 bits.
 DO_LOAD_GLOBAL_U8
        BL   @FETCHU16
        LI   R2,GLOBAL_DATA
@@ -307,6 +422,10 @@ DO_LOAD_GLOBAL_U8
        SRL  R1,8
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: STORE_GLOBAL_U8 (>23)
+; Stack: ..., value -> ...
+; Side effects: stores the low byte of the popped value into GLOBAL_DATA.
 DO_STORE_GLOBAL_U8
        BL   @FETCHU16
        MOV  R1,R7
@@ -316,6 +435,10 @@ DO_STORE_GLOBAL_U8
        SWPB R6
        MOVB R6,*R2
        B    @VM_LOOP
+
+; Bytecode: ADDR_GLOBAL (>24)
+; Stack: ... -> ..., ptr
+; Side effects: pushes the CPU address of a global storage location.
 DO_ADDR_GLOBAL
        BL   @FETCHU16
        LI   R2,GLOBAL_DATA
@@ -323,6 +446,10 @@ DO_ADDR_GLOBAL
        MOV  R2,R1
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: ADDR_LITERAL (>28)
+; Stack: ... -> ..., ptr
+; Side effects: resolves a serialized literal-section offset to a CPU address.
 DO_ADDR_LITERAL
        BL   @FETCHU32
        MOV  @LITERAL_BASE_PTR,R2
@@ -330,12 +457,20 @@ DO_ADDR_LITERAL
        MOV  R2,R1
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: LOAD_I16 (>30)
+; Stack: ..., ptr -> ..., value
+; Side effects: dereferences a 16-bit value at the popped CPU pointer.
 DO_LOAD_I16
        BL   @POP_R1
        MOV  R6,R2
        MOV  *R2,R1
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: STORE_I16 (>31)
+; Stack: ..., ptr, value -> ...
+; Side effects: stores a 16-bit value through the popped CPU pointer.
 DO_STORE_I16
        BL   @POP_R1
        MOV  R6,R5
@@ -343,6 +478,10 @@ DO_STORE_I16
        MOV  R6,R2
        MOV  R5,*R2
        B    @VM_LOOP
+
+; Bytecode: LOAD_U8 (>32)
+; Stack: ..., ptr -> ..., value
+; Side effects: dereferences one byte and zero-extends it to 16 bits.
 DO_LOAD_U8
        BL   @POP_R1
        MOV  R6,R2
@@ -351,6 +490,10 @@ DO_LOAD_U8
        SRL  R1,8
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: STORE_U8 (>33)
+; Stack: ..., ptr, value -> ...
+; Side effects: stores the low byte of the popped value through the popped CPU pointer.
 DO_STORE_U8
        BL   @POP_R1
        MOV  R6,R5
@@ -359,9 +502,17 @@ DO_STORE_U8
        SWPB R5
        MOVB R5,*R2
        B    @VM_LOOP
+
+; Bytecode: POP (>40)
+; Stack: ..., value -> ...
+; Side effects: drops the top stack word.
 DO_POP
        BL   @DROP_TOP
        B    @VM_LOOP
+
+; Bytecode: SWAP (>42)
+; Stack: ..., a, b -> ..., b, a
+; Side effects: none.
 DO_SWAP
        BL   @POP_R1
        MOV  R6,R5
@@ -371,6 +522,9 @@ DO_SWAP
        MOV  R5,R1
        BL   @PUSH_R1
        B    @VM_LOOP
+; Bytecode: ADD_I16 (>50)
+; Stack: ..., a, b -> ..., a+b
+; Side effects: signed/unsigned overflow is currently ignored.
 DO_ADD_I16
        BL   @POP_R1
        MOV  R6,R5
@@ -379,6 +533,10 @@ DO_ADD_I16
        MOV  R6,R1
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: SUB_I16 (>51)
+; Stack: ..., a, b -> ..., a-b
+; Side effects: signed/unsigned overflow is currently ignored.
 DO_SUB_I16
        BL   @POP_R1
        MOV  R6,R5
@@ -387,12 +545,20 @@ DO_SUB_I16
        MOV  R6,R1
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: NEG_I16 (>55)
+; Stack: ..., a -> ..., -a
+; Side effects: arithmetic overflow is currently ignored.
 DO_NEG_I16
        BL   @POP_R1
        MOV  R6,R1
        NEG  R1
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: NOT (>60)
+; Stack: ..., a -> ..., !a
+; Side effects: normalizes truth to 0 or 1.
 DO_NOT
        BL   @POP_R1
        MOV  R6,R1
@@ -404,30 +570,62 @@ DO_NOT_TRUE
        LI   R1,1
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: EQ_I16 (>61)
+; Stack: ..., a, b -> ..., a==b
+; Side effects: pushes 0 or 1.
 DO_EQ_I16
        BL   @CMP_EQ
        B    @VM_LOOP
+
+; Bytecode: NE_I16 (>62)
+; Stack: ..., a, b -> ..., a!=b
+; Side effects: pushes 0 or 1.
 DO_NE_I16
        BL   @CMP_NE
        B    @VM_LOOP
+
+; Bytecode: LT_I16 (>63)
+; Stack: ..., a, b -> ..., a<b
+; Side effects: signed compare, pushes 0 or 1.
 DO_LT_I16
        BL   @CMP_LT
        B    @VM_LOOP
+
+; Bytecode: LE_I16 (>64)
+; Stack: ..., a, b -> ..., a<=b
+; Side effects: signed compare, pushes 0 or 1.
 DO_LE_I16
        BL   @CMP_LE
        B    @VM_LOOP
+
+; Bytecode: GT_I16 (>65)
+; Stack: ..., a, b -> ..., a>b
+; Side effects: signed compare, pushes 0 or 1.
 DO_GT_I16
        BL   @CMP_GT
        B    @VM_LOOP
+
+; Bytecode: GE_I16 (>66)
+; Stack: ..., a, b -> ..., a>=b
+; Side effects: signed compare, pushes 0 or 1.
 DO_GE_I16
        BL   @CMP_GE
        B    @VM_LOOP
+
+; Bytecode: JMP (>70)
+; Stack: ... -> ...
+; Side effects: adds the signed relative offset to CURRENT_IP.
 DO_JMP
        BL   @FETCHU16
        MOV  @CURRENT_IP,R2
        A    R1,R2
        MOV  R2,@CURRENT_IP
        B    @VM_LOOP
+
+; Bytecode: JZ (>71)
+; Stack: ..., cond -> ...
+; Side effects: branches when the popped condition is zero.
 DO_JZ
        BL   @FETCHU16
        MOV  R1,R7
@@ -439,6 +637,10 @@ DO_JZ
        MOV  R2,@CURRENT_IP
 DO_JZ_SKIP
        B    @VM_LOOP
+
+; Bytecode: JNZ (>72)
+; Stack: ..., cond -> ...
+; Side effects: branches when the popped condition is non-zero.
 DO_JNZ
        BL   @FETCHU16
        MOV  R1,R7
@@ -450,6 +652,9 @@ DO_JNZ
        MOV  R2,@CURRENT_IP
 DO_JNZ_SKIP
        B    @VM_LOOP
+; Bytecode: CALL (>80)
+; Stack: ..., arg1, ..., argN -> ..., ret?
+; Side effects: creates a new VM frame, copies arguments, zeroes locals, updates CURRENT_IP.
 DO_CALL
        BL   @FETCHU16
        MOV  R1,R7
@@ -458,6 +663,10 @@ DO_CALL
        MOV  R7,R1
        BL   @CALL_FUNCTION_ID
        B    @VM_LOOP
+
+; Bytecode: CALL_IMPORT (>81)
+; Stack: ..., arg1, ..., argN -> ..., ret?
+; Side effects: marshals up to four arguments into R1-R4 and calls the FC API trampoline.
 DO_CALL_IMPORT
        BL   @FETCHU16
        MOV  R1,R7
@@ -466,15 +675,27 @@ DO_CALL_IMPORT
        MOV  R7,R1
        BL   @CALL_IMPORT_ID
        B    @VM_LOOP
+
+; Bytecode: RET (>82)
+; Stack: ... -> ...
+; Side effects: unwinds one VM frame and restores caller IP/frame state.
 DO_RET
        CLR  R1
        BL   @RETURN_FROM_CALL
        B    @VM_LOOP
+
+; Bytecode: RET_VAL (>83)
+; Stack: ..., value -> ...
+; Side effects: unwinds one VM frame and pushes/records the return value.
 DO_RET_VAL
        BL   @POP_R1
        MOV  R6,R1
        BL   @RETURN_FROM_CALL
        B    @VM_LOOP
+
+; Bytecode: INDEX_ADDR (>91)
+; Stack: ..., basePtr, index -> ..., elementPtr
+; Side effects: applies a serialized element scale of 1, 2, or 4 bytes.
 DO_INDEX_ADDR
        BL   @FETCHU8
        MOV  R1,R7
@@ -499,10 +720,17 @@ INDEX_ADDR_GO
        MOV  R2,R1
        BL   @PUSH_R1
        B    @VM_LOOP
+
+; Bytecode: HALT (>AF)
+; Stack: ... -> ...
+; Side effects: clears CURRENT_IP so VM_LOOP returns to the native caller.
 DO_HALT
        CLR  @CURRENT_IP
        B    @VM_LOOP
 
+; Resolve a function id to metadata and tail into frame creation.
+; Inputs:  R1=function id, R2=argument count.
+; Outputs: new frame is active, CURRENT_IP points at callee bytecode.
 CALL_FUNCTION_ID
        MOV  R2,R7
        BL   @GET_FUNCTION_META
@@ -511,6 +739,16 @@ CALL_FUNCTION_ID
        BL   @CALL_FUNCTION_META
        B    *R11
 
+; Build a new VM frame from resolved function metadata.
+; Inputs:  R4=function metadata pointer, R2=argument count.
+; Side effects: copies args from eval stack, zeroes locals, updates CURRENT_FRAME/CURRENT_META/CURRENT_IP.
+; Detailed flow:
+; - R10 preserves the base address of the new frame header.
+; - The frame header stores caller frame/IP/meta before any slot data.
+; - Arguments are copied from the top of EVAL_STACK into the new frame's argument area.
+; - The argument copy preserves left-to-right source order in the frame slots.
+; - Local slots follow immediately after the argument area and start as zero.
+; - CURRENT_FRAME is updated to the frame header base, while FRAME_TOP moves to the end.
 CALL_FUNCTION_META
        MOV  @FRAME_TOP,R5
        MOV  R5,R10
@@ -566,6 +804,12 @@ CALL_FRAME_READY
        MOV  R2,@CURRENT_IP
        B    *R11
 
+; Return from the current VM frame.
+; Inputs:  R1=return value for RET_VAL, ignored for RET.
+; Side effects: restores caller frame/IP, or records RESULT and stops at the root frame.
+; Root-frame behavior:
+; - CURRENT_FRAME=0 means the VM is returning from the entry function.
+; - In that case RESULT becomes the program result and CURRENT_IP is cleared to stop VM_LOOP.
 RETURN_FROM_CALL
        MOV  R1,R5
        MOV  @CURRENT_FRAME,R4
@@ -586,6 +830,15 @@ RETURN_ROOT
        CLR  @CURRENT_IP
        B    *R11
 
+; Resolve and invoke an import entry.
+; Inputs:  R1=import id, R2=argument count.
+; Stack:   ..., arg1, ..., argN -> ..., ret?
+; Side effects: pops import arguments, calls FC_SYS trampoline, pushes return value when non-void.
+; Register mapping details:
+; - The top-most N stack values are read without rearranging the rest of the stack.
+; - For argc=4 the runtime loads arg1..arg4 into R1..R4 from oldest to newest argument.
+; - After the register load, the runtime drops exactly argc words from EVAL_STACK.
+; - The import table is then read to fetch the FC API ordinal (into R0) and return type.
 CALL_IMPORT_ID
        CI   R2,4
        JLE  CALL_IMPORT_OK
@@ -646,6 +899,9 @@ CALL_IMPORT_DROP
 CALL_IMPORT_DONE
        B    *R11
 
+; Compute the metadata address of a function table entry.
+; Inputs:  R1=function id.
+; Outputs: R3=function metadata pointer.
 GET_FUNCTION_META
        MOV  @FUNCTION_TABLE_PTR,R3
        MOV  R1,R2
@@ -656,6 +912,9 @@ GET_FUNCTION_META
        A    R2,R3
        B    *R11
 
+; Compute the metadata address of an import table entry.
+; Inputs:  R1=import id.
+; Outputs: R3=import metadata pointer.
 GET_IMPORT_META
        MOV  @IMPORT_TABLE_PTR,R3
        MOV  R1,R2
@@ -666,6 +925,10 @@ GET_IMPORT_META
        A    R2,R3
        B    *R11
 
+; Resolve the CPU address of an argument slot in the current frame.
+; Inputs:  R1=argument slot index.
+; Outputs: R2=CPU address of the slot.
+; Layout note: argument slot 0 begins at CURRENT_FRAME + FRAME_SLOTS.
 GET_ARG_ADDR
        MOV  @CURRENT_FRAME,R2
        AI   R2,FRAME_SLOTS
@@ -673,6 +936,11 @@ GET_ARG_ADDR
        A    R1,R2
        B    *R11
 
+; Resolve the CPU address of a local slot in the current frame.
+; Inputs:  R1=local slot index.
+; Outputs: R2=CPU address of the slot.
+; Side effects: reads FNT_PARAM_COUNT to skip the argument area first.
+; Layout note: local slot 0 begins immediately after the last argument slot.
 GET_LOCAL_ADDR
        MOV  @CURRENT_FRAME,R2
        AI   R2,FRAME_SLOTS
@@ -687,40 +955,51 @@ GET_LOCAL_ADDR
         A    R1,R2
         B    *R11
 
+; Read a little-endian u16 at metadata pointer R0+R6.
+; Outputs: R1=value.
 READ_META_U16
        A    R6,R0
        BL   @READU16L
        B    *R11
 
+; Read a little-endian u32 at metadata pointer R0+R6.
+; Current limitation: only the low 16 bits are consumed by this interpreter slice.
+; Outputs: R1=low 16 bits of the value.
 READ_META_U32
        A    R6,R0
        BL   @READU32L
        B    *R11
 
+; Fetch one byte from CURRENT_IP and advance the instruction pointer.
 FETCHU8
        MOV  @CURRENT_IP,R0
        BL   @READU8
        MOV  R0,@CURRENT_IP
        B    *R11
 
+; Fetch one little-endian 16-bit value from CURRENT_IP and advance it by two bytes.
 FETCHU16
        MOV  @CURRENT_IP,R0
        BL   @READU16L
        MOV  R0,@CURRENT_IP
        B    *R11
 
+; Fetch one little-endian 32-bit value from CURRENT_IP and advance it by four bytes.
+; Current limitation: only the low 16 bits are returned in R1.
 FETCHU32
        MOV  @CURRENT_IP,R0
        BL   @READU32L
        MOV  R0,@CURRENT_IP
        B    *R11
 
+; Read an unsigned byte from *R0++ into R1.
 READU8
        CLR  R1
        MOVB *R0+,R1
        SRL  R1,8
        B    *R11
 
+; Read a little-endian u16 from *R0++ into R1.
 READU16L
        CLR  R1
        CLR  R2
@@ -730,17 +1009,24 @@ READU16L
        A    R2,R1
        B    *R11
 
+; Read a little-endian u32 from *R0++ into R1.
+; Current limitation: upper 16 bits are skipped, not returned.
 READU32L
        BL   @READU16L
        AI   R0,2
        B    *R11
 
+; Push R1 onto the VM evaluation stack.
+; Stack: ... -> ..., R1
 PUSH_R1
        MOV  @EVAL_SP,R2
        MOV  R1,*R2+
        MOV  R2,@EVAL_SP
        B    *R11
 
+; Pop the VM evaluation stack into R6.
+; Stack: ..., value -> ...
+; Side effects: traps with ERR_STACK on underflow.
 POP_R1
        MOV  @EVAL_SP,R2
        CI   R2,EVAL_STACK
@@ -755,6 +1041,9 @@ POP_OK
        MOV  R2,@EVAL_SP
        B    *R11
 
+; Drop one word from the VM evaluation stack.
+; Stack: ..., value -> ...
+; Side effects: traps with ERR_STACK on underflow.
 DROP_TOP
        MOV  @EVAL_SP,R2
        CI   R2,EVAL_STACK
@@ -767,6 +1056,9 @@ DROP_OK
        MOV  R2,@EVAL_SP
        B    *R11
 
+; Comparison helpers.
+; Stack for each helper: ..., a, b -> ..., bool
+; Side effects: push normalized 0/1 result.
 CMP_EQ
        BL   @CMP_POP_TWO
        C    R7,R6
@@ -823,18 +1115,22 @@ CMP_FALSE
        BL   @PUSH_R1
        B    *R11
 
+; Pop right then left operand into R7 and R6 for compare helpers.
 CMP_POP_TWO
        BL   @POP_R1
        MOV  R6,R7
        BL   @POP_R1
        B    *R11
 
+; Record a fatal/interpreter status code and stop the VM loop.
+; Inputs:  R1=result/error code.
 SET_RESULT_AND_STOP
        MOV  R1,@RESULT
        CLR  @CURRENT_IP
        B    *R11
 
        EVEN
+; Linear opcode->handler dispatch table used by VM_LOOP.
 DISPATCH_TABLE
        DATA OP_NOP,DO_NOP
        DATA OP_PUSH_I16,DO_PUSH_I16
@@ -881,6 +1177,7 @@ DISPATCH_TABLE
        DATA >FFFF,0
 
        EVEN
+; Interpreter state block.
 FUNCTION_TABLE_PTR  DATA 0
 IMPORT_TABLE_PTR    DATA 0
 GLOBAL_TABLE_PTR    DATA 0
@@ -898,6 +1195,10 @@ CMD_ARGS            DATA 0
 RESULT              DATA 0
 TEMP_META           DATA 0
 
+; Fixed runtime buffers.
+; GLOBAL_DATA stores copied VM globals in this first runtime slice.
+; FRAME_STACK stores frame headers plus arg/local slots.
+; EVAL_STACK stores temporary VM evaluation values.
 GLOBAL_DATA         BSS  GLOBAL_DATA_SIZE
 FRAME_STACK         BSS  FRAME_STACK_SIZE
 EVAL_STACK          BSS  EVAL_STACK_SIZE
