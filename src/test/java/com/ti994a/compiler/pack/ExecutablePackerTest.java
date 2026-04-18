@@ -2,6 +2,7 @@ package com.ti994a.compiler.pack;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ti994a.compiler.bytecode.BytecodeModule;
 import com.ti994a.compiler.bytecode.BytecodeSerializer;
@@ -10,6 +11,14 @@ import org.junit.jupiter.api.Test;
 
 class ExecutablePackerTest {
     private final BytecodeModule emptyModule = new BytecodeModule(1, -1, java.util.List.of(), java.util.List.of(), java.util.List.of(), java.util.List.of());
+
+    @Test
+    void defaultRuntimeLoadsBundledInterpreterImage() {
+        RuntimeImage runtime = RuntimeImage.bundledOrPlaceholder();
+
+        assertEquals(4, runtime.samsPageCount());
+        assertTrue(runtime.payload().length > 1024);
+    }
 
     @Test
     void packsForceCommandHeaderRuntimeAndVmModule() {
@@ -24,7 +33,7 @@ class ExecutablePackerTest {
         assertEquals(0xFCFC, readBeWord(image, 4));
         assertEquals(0xA009, readBeWord(image, 6));
 
-        int runtimeRegionLength = 4 * 0x1000;
+        int runtimeRegionLength = (4 * 0x1000) - 8;
         assertEquals(8 + runtimeRegionLength + vmModule.length, image.length);
         assertEquals(0x11, image[8] & 0xFF);
         assertEquals(0x22, image[9] & 0xFF);

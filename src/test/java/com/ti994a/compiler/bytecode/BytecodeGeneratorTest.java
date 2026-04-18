@@ -30,6 +30,7 @@ class BytecodeGeneratorTest {
         assertEquals(0, module.entryFunctionId());
         assertEquals(1, module.imports().size());
         assertEquals("fc_tputs", module.imports().get(0).name());
+        assertEquals(1, module.imports().get(0).ordinal());
         assertEquals(1, module.globals().size());
         assertEquals("counter", module.globals().get(0).name());
         assertEquals(1, module.functions().size());

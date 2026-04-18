@@ -29,6 +29,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - The bytecode generator is implemented and produces a structured pre-serialization bytecode module with functions, imports, globals, literals, and resolved control-flow instructions.
 - Bytecode serialization is implemented and produces a VM module binary with header, function/import/global tables, code bytes, and literal data.
 - Force Command executable-image packing, runtime payload embedding, and TIFILES PROGRAM wrapping are implemented and covered by focused unit tests.
+- A first assembled TI bytecode interpreter runtime is implemented, built with `xas99`, bundled into the Java project, and used by the default executable packer.
 - The repository build has been verified with `./gradlew test`.
 
 ## Working Agreement
@@ -67,9 +68,15 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Serialize the literal section as a null-terminated byte string table used for both program string literals and metadata names referenced by import/global tables.
 - Let the serializer rewrite symbolic bytecode operands into serialized offsets: global IDs become global-data offsets, literal IDs become literal-section offsets, and branch instruction deltas become relative byte offsets.
 - Encode the outer Force Command executable header as four big-endian 16-bit words, matching how `fcmd` reads the header directly on the TMS9900 side.
-- Keep the default embedded runtime as a placeholder SAMS-shaped payload for now, so executable packaging follows the intended memory layout before the real interpreter image exists.
+- Use a bundled assembled TI runtime by default, and keep the old placeholder runtime only as a fallback if the bundled resource is unavailable.
 - Pad embedded SAMS runtimes up to `samsPageCount * 4096` bytes before appending the VM module, so the runtime region has a stable banked layout.
 - Emit TIFILES PROGRAM headers with a program flag byte of `0x01`, big-endian sector count, little-endian level-3 record count, a 10-character uppercase TI filename field, and a body padded to full 256-byte sectors.
+- Resolve FC API imports from a bundled copy of `fc_api.lst`, and accept both bare API names like `tputs` and source-level names like `fc_tputs`.
+- Build the first interpreter runtime as a bank-0 resident TMS9900 assembly payload at `0xA008`, bundled as `src/main/resources/runtime/ti99/runtime.bin`.
+- Keep the first interpreter intentionally limited: it supports the currently useful opcode subset for literals, locals/args/globals, branches, calls/import calls, returns, indexing, and simple integer comparisons/arithmetic, but it traps unsupported opcodes.
+- Implement first-pass VM pointers as direct CPU addresses into the current runtime/global/literal memory view instead of the full logical-pointer paging model; this is enough for the initial interpreter slice but not the final SAMS-aware design.
+- Correct the SAMS banked-runtime capacity rule so the first `header.sams` pages include the 8-byte FC executable header; the runtime payload itself therefore gets `samsPageCount * 4096 - 8` bytes in the banked region.
+- The first interpreter slice does not yet page VM code/literals through SAMS windows. It assumes the serialized VM module is reachable in the fixed `0xC000` region loaded by `fcmd`.
 
 ## Change Log
 
@@ -212,6 +219,24 @@ Reason: the packer no longer returns the raw VM module bytes, so the integration
 
 - Verified Force Command image packing and TIFILES wrapping with `./gradlew test`.
 Reason: the final packaging path now spans multiple binary layers and needed to be proven stable before CLI/output workflow work continues.
+
+- Added `runtime/ti99/interpreter.asm` and `runtime/ti99/build-runtime.sh`.
+Reason: the project needed a real TI-target interpreter payload and a reproducible way to build it with the available `xas99` assembler.
+
+- Built and bundled the first interpreter binary at `src/main/resources/runtime/ti99/runtime.bin`.
+Reason: the default executable packer now needs an actual runtime image to embed instead of the old placeholder payload.
+
+- Updated `RuntimeImage` and `ExecutablePacker` to load the bundled runtime and to account for the FC header occupying part of the SAMS banked region.
+Reason: the previous packer layout gave the runtime 8 bytes too much and would have misaligned the appended VM module with the `fcmd` loader's `0xC000` boundary.
+
+- Updated `ApiRegistry` and `BytecodeGenerator` to emit real FC API ordinals for import calls.
+Reason: the interpreter cannot dispatch `CALL_IMPORT` correctly if the import table only contains placeholder ordinals.
+
+- Added runtime and import integration assertions to the Java test suite.
+Reason: interpreter embedding now affects the default packaging path and import call ABI, so both needed automated coverage.
+
+- Verified the interpreter build and integration with `xas99` plus `./gradlew test`.
+Reason: the interpreter work now spans native assembly output, Java resource embedding, import ABI resolution, and executable packaging.
 
 ## Facts From Existing `fcmd`
 

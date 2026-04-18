@@ -11,7 +11,7 @@ public final class ExecutablePacker {
     private final RuntimeImage runtimeImage;
 
     public ExecutablePacker() {
-        this(RuntimeImage.placeholder());
+        this(RuntimeImage.bundledOrPlaceholder());
     }
 
     public ExecutablePacker(RuntimeImage runtimeImage) {

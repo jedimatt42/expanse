@@ -1,5 +1,6 @@
 package com.ti994a.compiler.bytecode;
 
+import com.ti994a.compiler.api.ApiRegistry;
 import com.ti994a.compiler.ir.ModuleIr;
 import com.ti994a.compiler.ir.ModuleIr.AssignmentIr;
 import com.ti994a.compiler.ir.ModuleIr.BinaryIr;
@@ -42,6 +43,7 @@ import java.util.Map;
 
 public final class BytecodeGenerator {
     private static final int BYTECODE_VERSION = 1;
+    private final ApiRegistry apiRegistry = new ApiRegistry();
 
     public BytecodeModule generate(ModuleIr module) {
         Map<String, Integer> importIds = new LinkedHashMap<>();
@@ -60,7 +62,7 @@ public final class BytecodeGenerator {
                 BytecodeModule.BytecodeImport importEntry = new BytecodeModule.BytecodeImport(
                     importId,
                     function.name(),
-                    -1,
+                    apiRegistry.lookup(function.name()).ordinal(),
                     function.parameters().size(),
                     typeCode(function.returnType())
                 );
