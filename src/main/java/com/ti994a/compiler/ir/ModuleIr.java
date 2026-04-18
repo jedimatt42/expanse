@@ -1,4 +1,6 @@
 package com.ti994a.compiler.ir;
 
-public record ModuleIr(int declarationCount) {
+import java.util.List;
+
+public record ModuleIr(List<String> functionNames, List<String> globalNames) {
 }

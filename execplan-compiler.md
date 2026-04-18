@@ -24,6 +24,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Core compiler packages are scaffolded.
 - The lexer is implemented for the version 1 token set and covered by focused unit tests.
 - The parser is implemented for the current version 1 subset and covered by focused unit tests.
+- The semantic analyzer is implemented for symbol resolution, scoping, basic type checking, and control-flow validation.
 - The repository build has been verified with `./gradlew test`.
 
 ## Working Agreement
@@ -50,6 +51,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Use a recursive-descent parser over the current lexer token stream, with dedicated AST nodes for declarations, statements, expressions, and initializers.
 - Allow `extern` on function declarations as well as variable declarations, since Force Command API bindings need source-level extern function prototypes.
 - Preserve declarator-list commas by parsing scalar initializers with assignment-expression precedence instead of full comma-expression parsing in `=` initializers.
+- Make semantic analysis a distinct phase before IR generation, responsible for symbol collection, scope checking, control-flow validation, lvalue checks, and a minimal compatibility model for numeric and pointer types.
+- Keep the first semantic type system intentionally small: base type name, pointer depth, and array extents are enough for current parser output and bytecode planning.
 
 ## Change Log
 
@@ -114,6 +117,18 @@ Reason: `int a = 1, b;` must parse as two declarators, not one declarator initia
 
 - Verified the parser implementation with `./gradlew test`.
 Reason: the parser, AST, and supporting tests needed to be proven stable before moving on to semantic analysis.
+
+- Replaced the semantic-analysis placeholder with a real `SemanticAnalyzer` and added `SemanticException`.
+Reason: the compiler needed an actual validation pass before IR and bytecode generation can be built safely on top of parsed syntax.
+
+- Updated `ModuleIr` to return a simple validated module summary of function and global names.
+Reason: the old declaration-count placeholder was no longer useful once semantic analysis started producing real validated module structure.
+
+- Added `src/test/java/com/ti994a/compiler/sema/SemanticAnalyzerTest.java`.
+Reason: semantic analysis needed focused coverage for name resolution, loop control rules, void-type rejection, argument-count validation, assignment target checks, and return-value rules.
+
+- Verified the semantic analyzer with `./gradlew test`.
+Reason: the new semantic pass changes the compiler contract materially and needed to be proven stable before IR work begins.
 
 ## Facts From Existing `fcmd`
 
