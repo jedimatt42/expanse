@@ -26,6 +26,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - The parser is implemented for the current version 1 subset and covered by focused unit tests.
 - The semantic analyzer is implemented for symbol resolution, scoping, basic type checking, and control-flow validation.
 - The compiler-oriented IR and AST-to-IR lowering are implemented and covered by focused unit tests.
+- The bytecode generator is implemented and produces a structured pre-serialization bytecode module with functions, imports, globals, literals, and resolved control-flow instructions.
 - The repository build has been verified with `./gradlew test`.
 
 ## Working Agreement
@@ -57,6 +58,9 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the first IR structured rather than flattened into jumps or bytecode too early, so semantic validation and bytecode generation stay decoupled.
 - Keep the IR type and node model nested under `ModuleIr` for now to reduce file count while the design is still moving quickly.
 - Have semantic analysis return lowered IR as its public result for now, while still keeping semantic checking and IR lowering as separate internal phases.
+- Make the first bytecode-generation pass produce a symbolic module representation rather than final serialized bytes, so branch resolution, import binding, and literal pooling can be tested independently of the final binary encoder.
+- Allow the bytecode model to include `ADDR_LOCAL` and `ADDR_ARG` operations even though the current spec document focuses on the serialized VM contract; local/parameter address-taking is required for `&` and array decay in the source language.
+- For now, treat bytecode local counts and eval-stack counts as generator metadata for the structured module, with final packed-frame sizing to be refined when the interpreter and serializer are implemented.
 
 ## Change Log
 
@@ -148,6 +152,24 @@ Reason: IR lowering needed direct structural coverage so the next bytecode stage
 
 - Verified IR lowering with `./gradlew test`.
 Reason: the new IR model changes the compiler handoff boundary and needed to be proven stable before bytecode generation work begins.
+
+- Replaced the placeholder bytecode model with a structured `BytecodeModule` that carries functions, imports, globals, string literals, and instructions.
+Reason: the next stages need a real bytecode contract, not just a list of opcode names.
+
+- Expanded `Opcode` to cover the currently generated subset, including address operations for locals, parameters, globals, and literals.
+Reason: the source language already needs address-taking and array decay, so the bytecode layer needs matching operations.
+
+- Added `src/main/java/com/ti994a/compiler/bytecode/BytecodeGenerator.java`.
+Reason: the compiler needed a real IR-to-bytecode lowering stage before executable packing can become meaningful.
+
+- Updated `ExecutablePacker` to use bytecode instruction counts instead of the deleted placeholder opcode list.
+Reason: the old packer still referenced the removed placeholder bytecode structure.
+
+- Added `src/test/java/com/ti994a/compiler/bytecode/BytecodeGeneratorTest.java`.
+Reason: bytecode generation needed direct coverage for import binding, globals, locals, literal pooling, and control-flow emission.
+
+- Verified bytecode generation with `./gradlew test`.
+Reason: the bytecode stage changes the compiler output boundary materially and needed to be proven stable before executable serialization work begins.
 
 ## Facts From Existing `fcmd`
 

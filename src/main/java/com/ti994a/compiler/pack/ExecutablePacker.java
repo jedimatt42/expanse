@@ -4,6 +4,6 @@ import com.ti994a.compiler.bytecode.BytecodeModule;
 
 public final class ExecutablePacker {
     public ExecutableImage pack(BytecodeModule module) {
-        return new ExecutableImage(new byte[module.opcodes().size()]);
+        return new ExecutableImage(new byte[module.instructionCount()]);
     }
 }
