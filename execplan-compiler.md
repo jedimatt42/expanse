@@ -20,7 +20,10 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Gradle Groovy build files and Gradle wrapper are present.
 - Java 17 and Gradle are installed locally through SDKMAN on this machine.
 - Grammar and bytecode specification documents exist under `docs/`.
-- Core compiler packages are scaffolded, but they are placeholders rather than real compiler logic.
+- Architecture documentation exists under `docs/`.
+- Core compiler packages are scaffolded.
+- The lexer is implemented for the version 1 token set and covered by focused unit tests.
+- The parser is implemented for the current version 1 subset and covered by focused unit tests.
 - The repository build has been verified with `./gradlew test`.
 
 ## Working Agreement
@@ -42,6 +45,11 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Treat `execplan-compiler.md` as the living plan, decision log, and change log for the project.
 - Use SDKMAN-managed Java and Gradle locally, but also commit the Gradle wrapper so builds remain reproducible without relying on host setup.
 - Scaffold the Java source tree around the planned host pipeline: CLI, lexer, parser, AST, semantic analysis, IR, bytecode, API metadata, executable packing, and TIFILES writing.
+- Keep the version 1 lexer intentionally simple: skip whitespace and comments, preserve raw lexeme text, and classify punctuation/operators under a generic `SYMBOL` token type.
+- Have lexer failures throw a lexer-specific exception for now instead of introducing a broader diagnostics pipeline before the parser exists.
+- Use a recursive-descent parser over the current lexer token stream, with dedicated AST nodes for declarations, statements, expressions, and initializers.
+- Allow `extern` on function declarations as well as variable declarations, since Force Command API bindings need source-level extern function prototypes.
+- Preserve declarator-list commas by parsing scalar initializers with assignment-expression precedence instead of full comma-expression parsing in `=` initializers.
 
 ## Change Log
 
@@ -76,6 +84,36 @@ Reason: the repository needed concrete package entry points matching the planned
 
 - Verified the bootstrap with `./gradlew test`.
 Reason: the wrapper and the initial source tree needed to be proven buildable before moving on to real compiler implementation.
+
+- Implemented `Lexer` and `LexerException` in `src/main/java/com/ti994a/compiler/lexer/`.
+Reason: the compiler now needs a real tokenizer before parser work can start.
+
+- Added `src/test/java/com/ti994a/compiler/lexer/LexerTest.java`.
+Reason: the lexer needed executable coverage for the first supported token shapes, comment skipping, and failure cases.
+
+- Updated `build.gradle` to include `testRuntimeOnly 'org.junit.platform:junit-platform-launcher'`.
+Reason: Gradle 9.4.1 required the launcher on the test runtime classpath for the JUnit 5 test task to start correctly in this project.
+
+- Verified the lexer implementation with `./gradlew test`.
+Reason: the lexer and its tests needed to be confirmed buildable and passing before moving on to parser work.
+
+- Added `docs/architecture.md` with pipeline and runtime relationship diagrams.
+Reason: the project needed one place that shows how the lexer, parser, semantic analysis, bytecode generation, linking/packing, and TIFILES output fit together.
+
+- Expanded the AST under `src/main/java/com/ti994a/compiler/ast/` to represent declarations, statements, expressions, declarators, parameters, and initializers.
+Reason: the parser needed a real syntax tree contract instead of placeholder declaration names.
+
+- Implemented `Parser` and `ParserException` in `src/main/java/com/ti994a/compiler/parser/`.
+Reason: the compiler needed to turn lexer output into a structured translation unit before semantic analysis can begin.
+
+- Added `src/test/java/com/ti994a/compiler/parser/ParserTest.java`.
+Reason: the parser needed focused coverage for declaration parsing, nested statement parsing, expression precedence, and one explicit failure case.
+
+- Tightened initializer parsing so declaration-list commas are not absorbed into scalar initializers.
+Reason: `int a = 1, b;` must parse as two declarators, not one declarator initialized with a comma expression.
+
+- Verified the parser implementation with `./gradlew test`.
+Reason: the parser, AST, and supporting tests needed to be proven stable before moving on to semantic analysis.
 
 ## Facts From Existing `fcmd`
 

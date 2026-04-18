@@ -1,0 +1,93 @@
+package com.ti994a.compiler.lexer;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+class LexerTest {
+    private final Lexer lexer = new Lexer();
+
+    @Test
+    void tokenizesKeywordsIdentifiersAndSymbols() {
+        List<Token> tokens = lexer.tokenize(new SourceFile("sample.tc", "extern int main(char* args) { return 0; }"));
+
+        assertToken(tokens.get(0), TokenType.KEYWORD, "extern", 0);
+        assertToken(tokens.get(1), TokenType.KEYWORD, "int", 7);
+        assertToken(tokens.get(2), TokenType.IDENTIFIER, "main", 11);
+        assertToken(tokens.get(3), TokenType.SYMBOL, "(", 15);
+        assertToken(tokens.get(4), TokenType.KEYWORD, "char", 16);
+        assertToken(tokens.get(5), TokenType.SYMBOL, "*", 20);
+        assertToken(tokens.get(6), TokenType.IDENTIFIER, "args", 22);
+        assertToken(tokens.get(7), TokenType.SYMBOL, ")", 26);
+        assertToken(tokens.get(8), TokenType.SYMBOL, "{", 28);
+        assertToken(tokens.get(9), TokenType.KEYWORD, "return", 30);
+        assertToken(tokens.get(10), TokenType.INTEGER, "0", 37);
+        assertToken(tokens.get(11), TokenType.SYMBOL, ";", 38);
+        assertToken(tokens.get(12), TokenType.SYMBOL, "}", 40);
+        assertToken(tokens.get(13), TokenType.EOF, "", 41);
+    }
+
+    @Test
+    void tokenizesCommentsHexStringsCharsAndOperators() {
+        String source = "// line\n0x2A += '\\n'; /* block */ \"ok\\t\" && false";
+
+        List<Token> tokens = lexer.tokenize(new SourceFile("sample.tc", source));
+
+        assertToken(tokens.get(0), TokenType.INTEGER, "0x2A", 8);
+        assertToken(tokens.get(1), TokenType.SYMBOL, "+=", 13);
+        assertToken(tokens.get(2), TokenType.CHARACTER, "'\\n'", 16);
+        assertToken(tokens.get(3), TokenType.SYMBOL, ";", 20);
+        assertToken(tokens.get(4), TokenType.STRING, "\"ok\\t\"", 34);
+        assertToken(tokens.get(5), TokenType.SYMBOL, "&&", 41);
+        assertToken(tokens.get(6), TokenType.KEYWORD, "false", 44);
+        assertToken(tokens.get(7), TokenType.EOF, "", source.length());
+    }
+
+    @Test
+    void rejectsUnterminatedBlockComment() {
+        LexerException exception = assertThrows(
+            LexerException.class,
+            () -> lexer.tokenize(new SourceFile("sample.tc", "/* unterminated"))
+        );
+
+        assertEquals("sample.tc:0: unterminated block comment", exception.getMessage());
+    }
+
+    @Test
+    void rejectsBadHexLiteral() {
+        LexerException exception = assertThrows(
+            LexerException.class,
+            () -> lexer.tokenize(new SourceFile("sample.tc", "0x"))
+        );
+
+        assertEquals("sample.tc:0: hex literal requires at least one hex digit", exception.getMessage());
+    }
+
+    @Test
+    void rejectsMultiCharacterCharLiteral() {
+        LexerException exception = assertThrows(
+            LexerException.class,
+            () -> lexer.tokenize(new SourceFile("sample.tc", "'ab'"))
+        );
+
+        assertEquals("sample.tc:0: character literal may contain only one character", exception.getMessage());
+    }
+
+    @Test
+    void rejectsUnsupportedEscape() {
+        LexerException exception = assertThrows(
+            LexerException.class,
+            () -> lexer.tokenize(new SourceFile("sample.tc", "\"bad\\x\""))
+        );
+
+        assertEquals("sample.tc:5: unsupported escape sequence '\\x'", exception.getMessage());
+    }
+
+    private static void assertToken(Token token, TokenType type, String lexeme, int offset) {
+        assertEquals(type, token.type());
+        assertEquals(lexeme, token.lexeme());
+        assertEquals(offset, token.offset());
+    }
+}
