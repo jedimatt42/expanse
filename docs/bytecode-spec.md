@@ -54,16 +54,21 @@ offset  size  field
 0x06    2     flags
 0x08    2     function count
 0x0A    2     import count
-0x0C    4     code size
-0x10    4     literal size
-0x14    4     global data size
-0x18    4     function table offset
-0x1C    4     import table offset
-0x20    4     code offset
-0x24    4     literal offset
-0x28    2     entry function id
-0x2A    2     reserved
+0x0C    2     global count
+0x0E    2     reserved
+0x10    4     code size
+0x14    4     literal size
+0x18    4     global data size
+0x1C    4     function table offset
+0x20    4     import table offset
+0x24    4     global table offset
+0x28    4     code offset
+0x2C    4     literal offset
+0x30    2     entry function id
+0x32    2     reserved
 ```
+
+Section offsets in the header are absolute offsets from the start of the VM module.
 
 ## Function Table
 
@@ -80,6 +85,8 @@ offset  size  field
 0x0C    4     code offset
 0x10    4     code length
 ```
+
+`code offset` is relative to the start of the code section.
 
 ### Function Flags
 
@@ -99,6 +106,60 @@ offset  size  field
 0x04    2     parameter count
 0x06    2     return type code
 0x08    4     name offset in literal pool
+```
+
+`name offset` is relative to the start of the literal section.
+
+## Global Table
+
+Each global entry is variable length.
+
+Fixed header:
+
+```text
+offset  size  field
+0x00    2     global id
+0x02    2     type code
+0x04    2     flags
+0x06    2     dimension count
+0x08    4     data offset
+0x0C    4     storage size
+0x10    4     name offset in literal pool
+0x14    4     initializer size
+```
+
+Followed by:
+
+- `dimension count` `u16` array lengths
+- `initializer size` bytes of encoded initializer payload
+
+`data offset` is relative to the start of the runtime global-data area.
+
+### Global Flags
+
+- `0x0001`: external global
+- `0x0002`: has initializer payload
+
+## Initializer Encoding
+
+Global initializers are recursively encoded.
+
+Expression initializer:
+
+```text
+offset  size  field
+0x00    1     kind = 0x01
+0x01    4     code size
+0x05    n     serialized instruction bytes
+```
+
+List initializer:
+
+```text
+offset  size  field
+0x00    1     kind = 0x02
+0x01    2     item count
+0x03    n     nested initializer payloads
 ```
 
 ## Type Codes
@@ -232,6 +293,22 @@ stack:  ... -> ..., value
 opcode: 0x13
 operands: u8
 stack:  ..., value -> ...
+```
+
+#### `ADDR_LOCAL slot`
+
+```text
+opcode: 0x14
+operands: u8
+stack:  ... -> ..., ptr
+```
+
+#### `ADDR_ARG slot`
+
+```text
+opcode: 0x15
+operands: u8
+stack:  ... -> ..., ptr
 ```
 
 ### Global Access
@@ -571,6 +648,18 @@ Wrappers are responsible for:
 - copying through scratch buffers if needed
 - calling Force Command API by ordinal
 - converting native return values back to VM values
+
+## Literal Section
+
+The literal section is a null-terminated byte string table.
+
+It contains:
+
+- program string literals, stored as decoded byte strings with a trailing zero byte
+- import names used by the import table
+- global names used by the global table
+
+Offsets written into `ADDR_LITERAL`, the import table, and the global table are relative to the start of this section.
 
 ## Boolean Semantics
 

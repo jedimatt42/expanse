@@ -27,6 +27,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - The semantic analyzer is implemented for symbol resolution, scoping, basic type checking, and control-flow validation.
 - The compiler-oriented IR and AST-to-IR lowering are implemented and covered by focused unit tests.
 - The bytecode generator is implemented and produces a structured pre-serialization bytecode module with functions, imports, globals, literals, and resolved control-flow instructions.
+- Bytecode serialization is implemented and produces a VM module binary with header, function/import/global tables, code bytes, and literal data.
 - The repository build has been verified with `./gradlew test`.
 
 ## Working Agreement
@@ -61,6 +62,9 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Make the first bytecode-generation pass produce a symbolic module representation rather than final serialized bytes, so branch resolution, import binding, and literal pooling can be tested independently of the final binary encoder.
 - Allow the bytecode model to include `ADDR_LOCAL` and `ADDR_ARG` operations even though the current spec document focuses on the serialized VM contract; local/parameter address-taking is required for `&` and array decay in the source language.
 - For now, treat bytecode local counts and eval-stack counts as generator metadata for the structured module, with final packed-frame sizing to be refined when the interpreter and serializer are implemented.
+- Extend the serialized VM module header to include global count and global table offset, because the runtime needs global metadata and initializer payloads in addition to code/import information.
+- Serialize the literal section as a null-terminated byte string table used for both program string literals and metadata names referenced by import/global tables.
+- Let the serializer rewrite symbolic bytecode operands into serialized offsets: global IDs become global-data offsets, literal IDs become literal-section offsets, and branch instruction deltas become relative byte offsets.
 
 ## Change Log
 
@@ -170,6 +174,21 @@ Reason: bytecode generation needed direct coverage for import binding, globals, 
 
 - Verified bytecode generation with `./gradlew test`.
 Reason: the bytecode stage changes the compiler output boundary materially and needed to be proven stable before executable serialization work begins.
+
+- Added `src/main/java/com/ti994a/compiler/bytecode/BytecodeSerializer.java`.
+Reason: the structured bytecode module needed a real binary encoder before the executable packer can produce meaningful output.
+
+- Updated `ExecutablePacker` to serialize `BytecodeModule` instances instead of returning a placeholder byte array.
+Reason: packing now has a real serialized VM module to embed.
+
+- Added `src/test/java/com/ti994a/compiler/bytecode/BytecodeSerializerTest.java`.
+Reason: serialization needed direct coverage for header layout, section offsets, global initializer encoding, operand rewriting, and packer delegation.
+
+- Updated `docs/bytecode-spec.md` to describe the serialized header, global table, initializer encoding, local/argument address operations, and literal section rules.
+Reason: the serializer implementation introduced concrete binary layout decisions that must be documented for the future interpreter and loader work.
+
+- Verified bytecode serialization with `./gradlew test`.
+Reason: the serializer and packer change the compiler's binary output contract and needed to be proven stable before executable image work continues.
 
 ## Facts From Existing `fcmd`
 
