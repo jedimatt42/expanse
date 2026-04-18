@@ -1,0 +1,350 @@
+# Language Grammar
+
+## Overview
+
+This language is a small C-like language designed for the TI-99/4A SAMS compiler.
+
+Version 1 is intentionally limited. It is not full C.
+
+Primary goals:
+
+- predictable compilation to bytecode
+- simple pointer and array semantics
+- explicit control flow
+- easy mapping to Force Command APIs
+
+## Lexical Structure
+
+### Identifiers
+
+```ebnf
+identifier = letter , { letter | digit | "_" } ;
+letter     = "A".."Z" | "a".."z" | "_" ;
+digit      = "0".."9" ;
+```
+
+### Integer Literals
+
+```ebnf
+integer-literal =
+    decimal-literal
+  | hex-literal ;
+
+decimal-literal = digit , { digit } ;
+hex-literal     = "0" , ("x" | "X") , hex-digit , { hex-digit } ;
+hex-digit       = digit | "A".."F" | "a".."f" ;
+```
+
+### Character Literals
+
+```ebnf
+char-literal = "'" , character , "'" ;
+```
+
+Supported escapes:
+
+- `\n`
+- `\r`
+- `\t`
+- `\\`
+- `\'`
+- `\0`
+
+### String Literals
+
+```ebnf
+string-literal = "\"" , { string-char } , "\"" ;
+```
+
+Supported escapes are the same as for character literals.
+
+### Comments
+
+```ebnf
+line-comment  = "//" , { any-char-except-newline } ;
+block-comment = "/*" , { any-char } , "*/" ;
+```
+
+## Keywords
+
+- `int`
+- `char`
+- `bool`
+- `void`
+- `if`
+- `else`
+- `while`
+- `for`
+- `return`
+- `break`
+- `continue`
+- `true`
+- `false`
+- `extern`
+
+## Types
+
+Version 1 types:
+
+- `int`
+- `char`
+- `bool`
+- `void`
+- pointer types
+- array types
+
+Notes:
+
+- `int` is 16-bit signed
+- `char` is 8-bit unsigned for storage, promoted to `int` in expressions
+- `bool` is represented as `0` or `1`
+- pointers are logical VM addresses, not native CPU addresses
+
+## Translation Unit Grammar
+
+```ebnf
+translation-unit = { declaration } ;
+```
+
+## Declarations
+
+```ebnf
+declaration =
+    function-declaration
+  | function-definition
+  | global-variable-declaration
+  | extern-declaration ;
+
+extern-declaration =
+    "extern" , type-specifier , declarator , ";" ;
+
+global-variable-declaration =
+    type-specifier , init-declarator-list , ";" ;
+
+init-declarator-list =
+    init-declarator , { "," , init-declarator } ;
+
+init-declarator =
+    declarator , [ "=" , initializer ] ;
+
+function-declaration =
+    type-specifier , function-declarator , ";" ;
+
+function-definition =
+    type-specifier , function-declarator , compound-statement ;
+```
+
+## Declarators
+
+```ebnf
+declarator =
+    pointer-prefix , direct-declarator ;
+
+pointer-prefix =
+    { "*" } ;
+
+direct-declarator =
+    identifier , { array-suffix } ;
+
+array-suffix =
+    "[" , integer-literal , "]" ;
+
+function-declarator =
+    pointer-prefix , identifier ,
+    "(" , [ parameter-list ] , ")" ;
+
+parameter-list =
+    parameter , { "," , parameter } ;
+
+parameter =
+    type-specifier , declarator ;
+```
+
+## Type Specifiers
+
+```ebnf
+type-specifier =
+    "int"
+  | "char"
+  | "bool"
+  | "void" ;
+```
+
+## Initializers
+
+```ebnf
+initializer =
+    expression
+  | string-literal
+  | "{" , initializer-list , "}" ;
+
+initializer-list =
+    initializer , { "," , initializer } ;
+```
+
+Version 1 restriction:
+
+- only simple constant initializers for globals
+- local initializers may be arbitrary expressions
+
+## Statements
+
+```ebnf
+statement =
+    compound-statement
+  | if-statement
+  | while-statement
+  | for-statement
+  | return-statement
+  | break-statement
+  | continue-statement
+  | expression-statement
+  | variable-declaration-statement ;
+
+compound-statement =
+    "{" , { statement } , "}" ;
+
+if-statement =
+    "if" , "(" , expression , ")" , statement ,
+    [ "else" , statement ] ;
+
+while-statement =
+    "while" , "(" , expression , ")" , statement ;
+
+for-statement =
+    "for" , "(" ,
+        [ for-init ] , ";" ,
+        [ expression ] , ";" ,
+        [ expression ] ,
+    ")" , statement ;
+
+for-init =
+    expression
+  | variable-declaration-for ;
+
+variable-declaration-for =
+    type-specifier , init-declarator-list ;
+
+return-statement =
+    "return" , [ expression ] , ";" ;
+
+break-statement =
+    "break" , ";" ;
+
+continue-statement =
+    "continue" , ";" ;
+
+expression-statement =
+    [ expression ] , ";" ;
+
+variable-declaration-statement =
+    type-specifier , init-declarator-list , ";" ;
+```
+
+## Expressions
+
+```ebnf
+expression =
+    assignment-expression , { "," , assignment-expression } ;
+
+assignment-expression =
+    logical-or-expression
+  | unary-expression , assignment-operator , assignment-expression ;
+
+assignment-operator =
+    "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
+
+logical-or-expression =
+    logical-and-expression ,
+    { "||" , logical-and-expression } ;
+
+logical-and-expression =
+    equality-expression ,
+    { "&&" , equality-expression } ;
+
+equality-expression =
+    relational-expression ,
+    { ("==" | "!=") , relational-expression } ;
+
+relational-expression =
+    additive-expression ,
+    { ("<" | "<=" | ">" | ">=") , additive-expression } ;
+
+additive-expression =
+    multiplicative-expression ,
+    { ("+" | "-") , multiplicative-expression } ;
+
+multiplicative-expression =
+    unary-expression ,
+    { ("*" | "/" | "%") , unary-expression } ;
+
+unary-expression =
+    postfix-expression
+  | unary-operator , unary-expression ;
+
+unary-operator =
+    "-" | "!" | "&" | "*" ;
+
+postfix-expression =
+    primary-expression ,
+    { postfix-operator } ;
+
+postfix-operator =
+    "[" , expression , "]"
+  | "(" , [ argument-list ] , ")" ;
+
+argument-list =
+    assignment-expression ,
+    { "," , assignment-expression } ;
+
+primary-expression =
+    identifier
+  | integer-literal
+  | char-literal
+  | string-literal
+  | "true"
+  | "false"
+  | "(" , expression , ")" ;
+```
+
+## Semantic Rules
+
+### Arrays
+
+- arrays are not first-class values
+- in expressions, array values decay to pointers to their first element
+- array indexing `a[i]` is equivalent to `*(a + i)`
+
+### Pointers
+
+- pointer arithmetic is scaled by element size
+- pointer subtraction is not included in version 1
+- dereference requires a pointer-typed operand
+- address-of requires an lvalue
+
+### Function Calls
+
+- arguments are evaluated left to right
+- all arguments are passed by value
+- arrays are passed as pointers
+
+### Control Flow
+
+- `break` exits the nearest `while` or `for`
+- `continue` advances the nearest `while` or `for`
+
+## Not In Version 1
+
+- `struct`
+- `union`
+- `enum`
+- `typedef`
+- `switch`
+- `goto`
+- function pointers
+- variadic functions
+- floating point
+- preprocessor macros
+- casts
+- postfix `++` and `--`
+- prefix `++` and `--`
