@@ -37,6 +37,7 @@ import com.ti994a.compiler.ast.VariableDeclaration;
 import com.ti994a.compiler.ast.VariableDeclarationForInitializer;
 import com.ti994a.compiler.ast.VariableDeclarationStatement;
 import com.ti994a.compiler.ast.WhileStatement;
+import com.ti994a.compiler.ir.IrLowerer;
 import com.ti994a.compiler.ir.ModuleIr;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -66,7 +67,7 @@ public final class SemanticAnalyzer {
             analyzeExternalDeclaration(declaration);
         }
 
-        return new ModuleIr(List.copyOf(functions.keySet()), List.copyOf(globals.keySet()));
+        return new IrLowerer().lower(translationUnit);
     }
 
     private void collectTopLevelSymbols(TranslationUnit translationUnit) {

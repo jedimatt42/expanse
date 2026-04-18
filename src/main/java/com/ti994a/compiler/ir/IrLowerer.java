@@ -1,0 +1,353 @@
+package com.ti994a.compiler.ir;
+
+import com.ti994a.compiler.ast.AssignmentExpression;
+import com.ti994a.compiler.ast.BinaryExpression;
+import com.ti994a.compiler.ast.BooleanLiteralExpression;
+import com.ti994a.compiler.ast.BreakStatement;
+import com.ti994a.compiler.ast.CallExpression;
+import com.ti994a.compiler.ast.CharacterLiteralExpression;
+import com.ti994a.compiler.ast.CommaExpression;
+import com.ti994a.compiler.ast.CompoundStatement;
+import com.ti994a.compiler.ast.ContinueStatement;
+import com.ti994a.compiler.ast.Declarator;
+import com.ti994a.compiler.ast.Expression;
+import com.ti994a.compiler.ast.ExpressionForInitializer;
+import com.ti994a.compiler.ast.ExpressionInitializer;
+import com.ti994a.compiler.ast.ExpressionStatement;
+import com.ti994a.compiler.ast.ExternalDeclaration;
+import com.ti994a.compiler.ast.ForStatement;
+import com.ti994a.compiler.ast.FunctionDeclaration;
+import com.ti994a.compiler.ast.FunctionDefinition;
+import com.ti994a.compiler.ast.GlobalVariableDeclaration;
+import com.ti994a.compiler.ast.IdentifierExpression;
+import com.ti994a.compiler.ast.IfStatement;
+import com.ti994a.compiler.ast.InitDeclarator;
+import com.ti994a.compiler.ast.Initializer;
+import com.ti994a.compiler.ast.InitializerList;
+import com.ti994a.compiler.ast.IntegerLiteralExpression;
+import com.ti994a.compiler.ast.IndexExpression;
+import com.ti994a.compiler.ast.Parameter;
+import com.ti994a.compiler.ast.ReturnStatement;
+import com.ti994a.compiler.ast.Statement;
+import com.ti994a.compiler.ast.StringLiteralExpression;
+import com.ti994a.compiler.ast.TranslationUnit;
+import com.ti994a.compiler.ast.TypeName;
+import com.ti994a.compiler.ast.UnaryExpression;
+import com.ti994a.compiler.ast.VariableDeclaration;
+import com.ti994a.compiler.ast.VariableDeclarationForInitializer;
+import com.ti994a.compiler.ast.VariableDeclarationStatement;
+import com.ti994a.compiler.ast.WhileStatement;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+public final class IrLowerer {
+    private final Map<String, ModuleIr.IrType> globals = new LinkedHashMap<>();
+    private final Map<String, ModuleIr.FunctionIr> functions = new LinkedHashMap<>();
+    private final Deque<Map<String, ReferenceBinding>> scopes = new ArrayDeque<>();
+
+    private List<ModuleIr.LocalIr> currentLocals = new ArrayList<>();
+
+    public ModuleIr lower(TranslationUnit translationUnit) {
+        globals.clear();
+        functions.clear();
+        scopes.clear();
+
+        collectTopLevelNames(translationUnit);
+
+        List<ModuleIr.GlobalIr> loweredGlobals = new ArrayList<>();
+        Map<String, ModuleIr.FunctionIr> loweredFunctions = new LinkedHashMap<>();
+
+        for (ExternalDeclaration declaration : translationUnit.declarations()) {
+            if (declaration instanceof GlobalVariableDeclaration globalVariableDeclaration) {
+                loweredGlobals.addAll(lowerGlobalDeclaration(globalVariableDeclaration.declaration()));
+            } else if (declaration instanceof FunctionDeclaration functionDeclaration) {
+                loweredFunctions.putIfAbsent(functionDeclaration.name(), lowerFunctionDeclaration(functionDeclaration));
+            } else if (declaration instanceof FunctionDefinition functionDefinition) {
+                loweredFunctions.put(functionDefinition.name(), lowerFunctionDefinition(functionDefinition));
+            }
+        }
+
+        return new ModuleIr(List.copyOf(loweredFunctions.values()), List.copyOf(loweredGlobals));
+    }
+
+    private void collectTopLevelNames(TranslationUnit translationUnit) {
+        for (ExternalDeclaration declaration : translationUnit.declarations()) {
+            if (declaration instanceof GlobalVariableDeclaration globalVariableDeclaration) {
+                VariableDeclaration variableDeclaration = globalVariableDeclaration.declaration();
+                for (InitDeclarator initDeclarator : variableDeclaration.declarators()) {
+                    globals.put(initDeclarator.declarator().name(), toIrType(variableDeclaration.type(), initDeclarator.declarator()));
+                }
+                continue;
+            }
+
+            if (declaration instanceof FunctionDeclaration functionDeclaration) {
+                functions.put(functionDeclaration.name(), lowerFunctionHeader(functionDeclaration));
+                continue;
+            }
+
+            FunctionDefinition functionDefinition = (FunctionDefinition) declaration;
+            functions.put(functionDefinition.name(), lowerFunctionHeader(functionDefinition));
+        }
+    }
+
+    private List<ModuleIr.GlobalIr> lowerGlobalDeclaration(VariableDeclaration declaration) {
+        List<ModuleIr.GlobalIr> lowered = new ArrayList<>();
+        for (InitDeclarator initDeclarator : declaration.declarators()) {
+            ModuleIr.IrType type = toIrType(declaration.type(), initDeclarator.declarator());
+            ModuleIr.InitializerIr initializer = initDeclarator.initializer() == null ? null : lowerInitializer(initDeclarator.initializer());
+            lowered.add(new ModuleIr.GlobalIr(initDeclarator.declarator().name(), type, initializer, declaration.isExtern()));
+        }
+        return List.copyOf(lowered);
+    }
+
+    private ModuleIr.FunctionIr lowerFunctionDeclaration(FunctionDeclaration declaration) {
+        return new ModuleIr.FunctionIr(
+            declaration.name(),
+            toIrType(declaration.returnType(), declaration.pointerDepth()),
+            lowerParameters(declaration.parameters()),
+            List.of(),
+            true,
+            null
+        );
+    }
+
+    private ModuleIr.FunctionIr lowerFunctionDefinition(FunctionDefinition definition) {
+        ArrayList<ModuleIr.LocalIr> locals = new ArrayList<>();
+        currentLocals = locals;
+        scopes.clear();
+        pushScope();
+
+        List<ModuleIr.ParameterIr> parameters = lowerParameters(definition.parameters());
+        for (ModuleIr.ParameterIr parameter : parameters) {
+            scopes.peek().put(parameter.name(), new ReferenceBinding(ModuleIr.ReferenceKind.PARAMETER, parameter.type()));
+        }
+
+        ModuleIr.BlockIr body = lowerBlock(definition.body(), false);
+
+        popScope();
+        currentLocals = new ArrayList<>();
+
+        return new ModuleIr.FunctionIr(
+            definition.name(),
+            toIrType(definition.returnType(), definition.pointerDepth()),
+            parameters,
+            List.copyOf(locals),
+            false,
+            body
+        );
+    }
+
+    private ModuleIr.FunctionIr lowerFunctionHeader(FunctionDeclaration declaration) {
+        return new ModuleIr.FunctionIr(
+            declaration.name(),
+            toIrType(declaration.returnType(), declaration.pointerDepth()),
+            lowerParameters(declaration.parameters()),
+            List.of(),
+            true,
+            null
+        );
+    }
+
+    private ModuleIr.FunctionIr lowerFunctionHeader(FunctionDefinition definition) {
+        return new ModuleIr.FunctionIr(
+            definition.name(),
+            toIrType(definition.returnType(), definition.pointerDepth()),
+            lowerParameters(definition.parameters()),
+            List.of(),
+            false,
+            null
+        );
+    }
+
+    private List<ModuleIr.ParameterIr> lowerParameters(List<Parameter> parameters) {
+        List<ModuleIr.ParameterIr> lowered = new ArrayList<>();
+        for (Parameter parameter : parameters) {
+            lowered.add(new ModuleIr.ParameterIr(parameter.declarator().name(), toIrType(parameter.type(), parameter.declarator())));
+        }
+        return List.copyOf(lowered);
+    }
+
+    private ModuleIr.BlockIr lowerBlock(CompoundStatement compoundStatement, boolean createScope) {
+        if (createScope) {
+            pushScope();
+        }
+
+        List<ModuleIr.StatementIr> statements = new ArrayList<>();
+        for (Statement statement : compoundStatement.statements()) {
+            statements.add(lowerStatement(statement));
+        }
+
+        if (createScope) {
+            popScope();
+        }
+        return new ModuleIr.BlockIr(List.copyOf(statements));
+    }
+
+    private ModuleIr.StatementIr lowerStatement(Statement statement) {
+        if (statement instanceof CompoundStatement compoundStatement) {
+            return lowerBlock(compoundStatement, true);
+        }
+        if (statement instanceof IfStatement ifStatement) {
+            return new ModuleIr.IfIr(
+                lowerExpression(ifStatement.condition()),
+                lowerStatement(ifStatement.thenBranch()),
+                ifStatement.elseBranch() == null ? null : lowerStatement(ifStatement.elseBranch())
+            );
+        }
+        if (statement instanceof WhileStatement whileStatement) {
+            return new ModuleIr.WhileIr(lowerExpression(whileStatement.condition()), lowerStatement(whileStatement.body()));
+        }
+        if (statement instanceof ForStatement forStatement) {
+            pushScope();
+            ModuleIr.ForInitializerIr initializer = lowerForInitializer(forStatement);
+            ModuleIr.ExpressionIr condition = forStatement.condition() == null ? null : lowerExpression(forStatement.condition());
+            ModuleIr.ExpressionIr update = forStatement.update() == null ? null : lowerExpression(forStatement.update());
+            ModuleIr.StatementIr body = lowerStatement(forStatement.body());
+            popScope();
+            return new ModuleIr.ForIr(initializer, condition, update, body);
+        }
+        if (statement instanceof ReturnStatement returnStatement) {
+            return new ModuleIr.ReturnIr(returnStatement.expression() == null ? null : lowerExpression(returnStatement.expression()));
+        }
+        if (statement instanceof BreakStatement) {
+            return new ModuleIr.BreakIr();
+        }
+        if (statement instanceof ContinueStatement) {
+            return new ModuleIr.ContinueIr();
+        }
+        if (statement instanceof ExpressionStatement expressionStatement) {
+            return new ModuleIr.ExpressionStatementIr(expressionStatement.expression() == null ? null : lowerExpression(expressionStatement.expression()));
+        }
+
+        VariableDeclarationStatement declarationStatement = (VariableDeclarationStatement) statement;
+        return new ModuleIr.VariableDeclarationStatementIr(lowerLocalVariableDeclaration(declarationStatement.declaration()));
+    }
+
+    private ModuleIr.ForInitializerIr lowerForInitializer(ForStatement forStatement) {
+        if (forStatement.initializer() instanceof ExpressionForInitializer expressionInitializer) {
+            return new ModuleIr.ExpressionForInitializerIr(lowerExpression(expressionInitializer.expression()));
+        }
+        if (forStatement.initializer() instanceof VariableDeclarationForInitializer variableInitializer) {
+            return new ModuleIr.VariableDeclarationForInitializerIr(lowerLocalVariableDeclaration(variableInitializer.declaration()));
+        }
+        return null;
+    }
+
+    private List<ModuleIr.VariableInitIr> lowerLocalVariableDeclaration(VariableDeclaration declaration) {
+        List<ModuleIr.VariableInitIr> lowered = new ArrayList<>();
+        for (InitDeclarator initDeclarator : declaration.declarators()) {
+            ModuleIr.IrType type = toIrType(declaration.type(), initDeclarator.declarator());
+            declareLocal(initDeclarator.declarator().name(), type);
+            ModuleIr.InitializerIr initializer = initDeclarator.initializer() == null ? null : lowerInitializer(initDeclarator.initializer());
+            lowered.add(new ModuleIr.VariableInitIr(initDeclarator.declarator().name(), type, initializer));
+        }
+        return List.copyOf(lowered);
+    }
+
+    private ModuleIr.InitializerIr lowerInitializer(Initializer initializer) {
+        if (initializer instanceof ExpressionInitializer expressionInitializer) {
+            return new ModuleIr.ExpressionInitializerIr(lowerExpression(expressionInitializer.expression()));
+        }
+
+        InitializerList initializerList = (InitializerList) initializer;
+        List<ModuleIr.InitializerIr> lowered = new ArrayList<>();
+        for (Initializer nested : initializerList.initializers()) {
+            lowered.add(lowerInitializer(nested));
+        }
+        return new ModuleIr.InitializerListIr(List.copyOf(lowered));
+    }
+
+    private ModuleIr.ExpressionIr lowerExpression(Expression expression) {
+        if (expression instanceof IdentifierExpression identifierExpression) {
+            ReferenceBinding local = resolveReference(identifierExpression.name());
+            if (local != null) {
+                return new ModuleIr.ReferenceIr(identifierExpression.name(), local.kind(), local.type());
+            }
+            if (globals.containsKey(identifierExpression.name())) {
+                return new ModuleIr.ReferenceIr(identifierExpression.name(), ModuleIr.ReferenceKind.GLOBAL, globals.get(identifierExpression.name()));
+            }
+            if (functions.containsKey(identifierExpression.name())) {
+                ModuleIr.FunctionIr function = functions.get(identifierExpression.name());
+                return new ModuleIr.ReferenceIr(identifierExpression.name(), ModuleIr.ReferenceKind.FUNCTION, function.returnType());
+            }
+            throw new IllegalStateException("Unresolved identifier during IR lowering: " + identifierExpression.name());
+        }
+        if (expression instanceof IntegerLiteralExpression integerLiteralExpression) {
+            return new ModuleIr.IntegerLiteralIr(integerLiteralExpression.lexeme());
+        }
+        if (expression instanceof CharacterLiteralExpression characterLiteralExpression) {
+            return new ModuleIr.CharacterLiteralIr(characterLiteralExpression.lexeme());
+        }
+        if (expression instanceof StringLiteralExpression stringLiteralExpression) {
+            return new ModuleIr.StringLiteralIr(stringLiteralExpression.lexeme());
+        }
+        if (expression instanceof BooleanLiteralExpression booleanLiteralExpression) {
+            return new ModuleIr.BooleanLiteralIr(booleanLiteralExpression.value());
+        }
+        if (expression instanceof UnaryExpression unaryExpression) {
+            return new ModuleIr.UnaryIr(unaryExpression.operator(), lowerExpression(unaryExpression.operand()));
+        }
+        if (expression instanceof BinaryExpression binaryExpression) {
+            return new ModuleIr.BinaryIr(lowerExpression(binaryExpression.left()), binaryExpression.operator(), lowerExpression(binaryExpression.right()));
+        }
+        if (expression instanceof AssignmentExpression assignmentExpression) {
+            return new ModuleIr.AssignmentIr(lowerExpression(assignmentExpression.target()), assignmentExpression.operator(), lowerExpression(assignmentExpression.value()));
+        }
+        if (expression instanceof CallExpression callExpression) {
+            IdentifierExpression callee = (IdentifierExpression) callExpression.callee();
+            List<ModuleIr.ExpressionIr> arguments = new ArrayList<>();
+            for (Expression argument : callExpression.arguments()) {
+                arguments.add(lowerExpression(argument));
+            }
+            return new ModuleIr.CallIr(callee.name(), List.copyOf(arguments));
+        }
+        if (expression instanceof IndexExpression indexExpression) {
+            return new ModuleIr.IndexIr(lowerExpression(indexExpression.target()), lowerExpression(indexExpression.index()));
+        }
+
+        CommaExpression commaExpression = (CommaExpression) expression;
+        List<ModuleIr.ExpressionIr> expressions = new ArrayList<>();
+        for (Expression nested : commaExpression.expressions()) {
+            expressions.add(lowerExpression(nested));
+        }
+        return new ModuleIr.CommaIr(List.copyOf(expressions));
+    }
+
+    private ModuleIr.IrType toIrType(TypeName typeName, int pointerDepth) {
+        return new ModuleIr.IrType(typeName.name(), pointerDepth, List.of());
+    }
+
+    private ModuleIr.IrType toIrType(TypeName typeName, Declarator declarator) {
+        return new ModuleIr.IrType(typeName.name(), declarator.pointerDepth(), List.copyOf(declarator.arrayLengths()));
+    }
+
+    private void declareLocal(String name, ModuleIr.IrType type) {
+        scopes.peek().put(name, new ReferenceBinding(ModuleIr.ReferenceKind.LOCAL, type));
+        currentLocals.add(new ModuleIr.LocalIr(name, type));
+    }
+
+    private ReferenceBinding resolveReference(String name) {
+        for (Map<String, ReferenceBinding> scope : scopes) {
+            ReferenceBinding binding = scope.get(name);
+            if (binding != null) {
+                return binding;
+            }
+        }
+        return null;
+    }
+
+    private void pushScope() {
+        scopes.push(new LinkedHashMap<>());
+    }
+
+    private void popScope() {
+        scopes.pop();
+    }
+
+    private record ReferenceBinding(ModuleIr.ReferenceKind kind, ModuleIr.IrType type) {
+    }
+}

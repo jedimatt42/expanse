@@ -1,0 +1,102 @@
+package com.ti994a.compiler.ir;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import com.ti994a.compiler.ast.TranslationUnit;
+import com.ti994a.compiler.lexer.Lexer;
+import com.ti994a.compiler.lexer.SourceFile;
+import com.ti994a.compiler.parser.Parser;
+import com.ti994a.compiler.sema.SemanticAnalyzer;
+import org.junit.jupiter.api.Test;
+
+class IrLoweringTest {
+    private final Lexer lexer = new Lexer();
+    private final Parser parser = new Parser();
+    private final SemanticAnalyzer analyzer = new SemanticAnalyzer();
+
+    @Test
+    void lowersGlobalsFunctionsAndLocalReferences() {
+        ModuleIr module = analyze(
+            "extern int fc_tputs(char* msg); "
+                + "int counter = 1; "
+                + "int main(char* args) { int total = counter; return total; }"
+        );
+
+        assertEquals(1, module.globals().size());
+        ModuleIr.GlobalIr global = module.globals().get(0);
+        assertEquals("counter", global.name());
+        assertEquals("int", global.type().base());
+        assertFalse(global.external());
+        ModuleIr.ExpressionInitializerIr globalInitializer = assertInstanceOf(ModuleIr.ExpressionInitializerIr.class, global.initializer());
+        ModuleIr.IntegerLiteralIr literal = assertInstanceOf(ModuleIr.IntegerLiteralIr.class, globalInitializer.expression());
+        assertEquals("1", literal.lexeme());
+
+        assertEquals(2, module.functions().size());
+        ModuleIr.FunctionIr imported = module.functions().get(0);
+        assertEquals("fc_tputs", imported.name());
+        assertTrue(imported.external());
+        assertEquals(1, imported.parameters().size());
+
+        ModuleIr.FunctionIr main = module.functions().get(1);
+        assertEquals("main", main.name());
+        assertFalse(main.external());
+        assertNotNull(main.body());
+        assertEquals(1, main.parameters().size());
+        assertEquals(1, main.locals().size());
+        assertEquals("total", main.locals().get(0).name());
+
+        ModuleIr.VariableDeclarationStatementIr declaration = assertInstanceOf(ModuleIr.VariableDeclarationStatementIr.class, main.body().statements().get(0));
+        ModuleIr.ExpressionInitializerIr initializer = assertInstanceOf(ModuleIr.ExpressionInitializerIr.class, declaration.declarations().get(0).initializer());
+        ModuleIr.ReferenceIr counterRef = assertInstanceOf(ModuleIr.ReferenceIr.class, initializer.expression());
+        assertEquals(ModuleIr.ReferenceKind.GLOBAL, counterRef.kind());
+        assertEquals("counter", counterRef.name());
+
+        ModuleIr.ReturnIr returnIr = assertInstanceOf(ModuleIr.ReturnIr.class, main.body().statements().get(1));
+        ModuleIr.ReferenceIr totalRef = assertInstanceOf(ModuleIr.ReferenceIr.class, returnIr.expression());
+        assertEquals(ModuleIr.ReferenceKind.LOCAL, totalRef.kind());
+        assertEquals("total", totalRef.name());
+    }
+
+    @Test
+    void lowersForLoopsCallsAndIndexExpressions() {
+        ModuleIr module = analyze(
+            "extern int foo(int value); "
+                + "int main() { int a[4]; for (int i = 0; i < 4; i = i + 1) foo(a[i]); return 0; }"
+        );
+
+        ModuleIr.FunctionIr main = module.functions().get(1);
+        assertEquals(2, main.locals().size());
+        assertEquals("a", main.locals().get(0).name());
+        assertEquals("i", main.locals().get(1).name());
+
+        ModuleIr.ForIr forIr = assertInstanceOf(ModuleIr.ForIr.class, main.body().statements().get(1));
+        ModuleIr.VariableDeclarationForInitializerIr initializer = assertInstanceOf(ModuleIr.VariableDeclarationForInitializerIr.class, forIr.initializer());
+        assertEquals("i", initializer.declarations().get(0).name());
+
+        ModuleIr.BinaryIr condition = assertInstanceOf(ModuleIr.BinaryIr.class, forIr.condition());
+        assertEquals("<", condition.operator());
+
+        ModuleIr.AssignmentIr update = assertInstanceOf(ModuleIr.AssignmentIr.class, forIr.update());
+        assertEquals("=", update.operator());
+
+        ModuleIr.ExpressionStatementIr body = assertInstanceOf(ModuleIr.ExpressionStatementIr.class, forIr.body());
+        ModuleIr.CallIr call = assertInstanceOf(ModuleIr.CallIr.class, body.expression());
+        assertEquals("foo", call.functionName());
+        ModuleIr.IndexIr index = assertInstanceOf(ModuleIr.IndexIr.class, call.arguments().get(0));
+        ModuleIr.ReferenceIr arrayRef = assertInstanceOf(ModuleIr.ReferenceIr.class, index.target());
+        ModuleIr.ReferenceIr indexRef = assertInstanceOf(ModuleIr.ReferenceIr.class, index.index());
+        assertEquals(ModuleIr.ReferenceKind.LOCAL, arrayRef.kind());
+        assertEquals("a", arrayRef.name());
+        assertEquals(ModuleIr.ReferenceKind.LOCAL, indexRef.kind());
+        assertEquals("i", indexRef.name());
+    }
+
+    private ModuleIr analyze(String source) {
+        TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.tc", source)));
+        return analyzer.analyze(unit);
+    }
+}

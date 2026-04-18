@@ -25,6 +25,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - The lexer is implemented for the version 1 token set and covered by focused unit tests.
 - The parser is implemented for the current version 1 subset and covered by focused unit tests.
 - The semantic analyzer is implemented for symbol resolution, scoping, basic type checking, and control-flow validation.
+- The compiler-oriented IR and AST-to-IR lowering are implemented and covered by focused unit tests.
 - The repository build has been verified with `./gradlew test`.
 
 ## Working Agreement
@@ -53,6 +54,9 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Preserve declarator-list commas by parsing scalar initializers with assignment-expression precedence instead of full comma-expression parsing in `=` initializers.
 - Make semantic analysis a distinct phase before IR generation, responsible for symbol collection, scope checking, control-flow validation, lvalue checks, and a minimal compatibility model for numeric and pointer types.
 - Keep the first semantic type system intentionally small: base type name, pointer depth, and array extents are enough for current parser output and bytecode planning.
+- Keep the first IR structured rather than flattened into jumps or bytecode too early, so semantic validation and bytecode generation stay decoupled.
+- Keep the IR type and node model nested under `ModuleIr` for now to reduce file count while the design is still moving quickly.
+- Have semantic analysis return lowered IR as its public result for now, while still keeping semantic checking and IR lowering as separate internal phases.
 
 ## Change Log
 
@@ -129,6 +133,21 @@ Reason: semantic analysis needed focused coverage for name resolution, loop cont
 
 - Verified the semantic analyzer with `./gradlew test`.
 Reason: the new semantic pass changes the compiler contract materially and needed to be proven stable before IR work begins.
+
+- Replaced the placeholder `ModuleIr` with a structured compiler IR for functions, globals, statements, expressions, initializers, and references.
+Reason: the bytecode generator needs a compiler-oriented handoff model that is more precise than the AST and more stable than raw parser output.
+
+- Added `src/main/java/com/ti994a/compiler/ir/IrLowerer.java`.
+Reason: lowering needed to be its own implementation step so semantic analysis and bytecode generation remain separated by a clear intermediate representation.
+
+- Updated `SemanticAnalyzer` to return lowered IR after successful validation.
+Reason: the compiler currently has no later orchestration layer, so semantic analysis is the natural place to hand back the first validated IR module.
+
+- Added `src/test/java/com/ti994a/compiler/ir/IrLoweringTest.java`.
+Reason: IR lowering needed direct structural coverage so the next bytecode stage can rely on a tested input contract.
+
+- Verified IR lowering with `./gradlew test`.
+Reason: the new IR model changes the compiler handoff boundary and needed to be proven stable before bytecode generation work begins.
 
 ## Facts From Existing `fcmd`
 
