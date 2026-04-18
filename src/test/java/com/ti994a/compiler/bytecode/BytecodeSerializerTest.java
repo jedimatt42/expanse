@@ -10,6 +10,7 @@ import com.ti994a.compiler.lexer.Lexer;
 import com.ti994a.compiler.lexer.SourceFile;
 import com.ti994a.compiler.pack.ExecutableImage;
 import com.ti994a.compiler.pack.ExecutablePacker;
+import com.ti994a.compiler.pack.RuntimeImage;
 import com.ti994a.compiler.parser.Parser;
 import com.ti994a.compiler.sema.SemanticAnalyzer;
 import java.nio.charset.StandardCharsets;
@@ -83,8 +84,9 @@ class BytecodeSerializerTest {
             (byte) Opcode.RET_VAL.code()
         }, code);
 
-        ExecutableImage image = new ExecutablePacker().pack(module);
-        assertArrayEquals(serialized, image.bytes());
+        ExecutableImage image = new ExecutablePacker(new RuntimeImage(new byte[] {0x7F}, 0, 0, true)).pack(module);
+        assertEquals(0xFCFC, ((image.bytes()[0] & 0xFF) << 8) | (image.bytes()[1] & 0xFF));
+        assertArrayEquals(serialized, Arrays.copyOfRange(image.bytes(), 9, image.bytes().length));
     }
 
     private BytecodeModule generate(String source) {

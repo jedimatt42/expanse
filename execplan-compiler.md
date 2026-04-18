@@ -28,6 +28,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - The compiler-oriented IR and AST-to-IR lowering are implemented and covered by focused unit tests.
 - The bytecode generator is implemented and produces a structured pre-serialization bytecode module with functions, imports, globals, literals, and resolved control-flow instructions.
 - Bytecode serialization is implemented and produces a VM module binary with header, function/import/global tables, code bytes, and literal data.
+- Force Command executable-image packing, runtime payload embedding, and TIFILES PROGRAM wrapping are implemented and covered by focused unit tests.
 - The repository build has been verified with `./gradlew test`.
 
 ## Working Agreement
@@ -65,6 +66,10 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Extend the serialized VM module header to include global count and global table offset, because the runtime needs global metadata and initializer payloads in addition to code/import information.
 - Serialize the literal section as a null-terminated byte string table used for both program string literals and metadata names referenced by import/global tables.
 - Let the serializer rewrite symbolic bytecode operands into serialized offsets: global IDs become global-data offsets, literal IDs become literal-section offsets, and branch instruction deltas become relative byte offsets.
+- Encode the outer Force Command executable header as four big-endian 16-bit words, matching how `fcmd` reads the header directly on the TMS9900 side.
+- Keep the default embedded runtime as a placeholder SAMS-shaped payload for now, so executable packaging follows the intended memory layout before the real interpreter image exists.
+- Pad embedded SAMS runtimes up to `samsPageCount * 4096` bytes before appending the VM module, so the runtime region has a stable banked layout.
+- Emit TIFILES PROGRAM headers with a program flag byte of `0x01`, big-endian sector count, little-endian level-3 record count, a 10-character uppercase TI filename field, and a body padded to full 256-byte sectors.
 
 ## Change Log
 
@@ -189,6 +194,24 @@ Reason: the serializer implementation introduced concrete binary layout decision
 
 - Verified bytecode serialization with `./gradlew test`.
 Reason: the serializer and packer change the compiler's binary output contract and needed to be proven stable before executable image work continues.
+
+- Added `src/main/java/com/ti994a/compiler/pack/RuntimeImage.java`.
+Reason: the executable packer needed an explicit description of the embedded TI runtime payload, SAMS page budget, entry offset, and screen-safety flag.
+
+- Updated `ExecutablePacker` to build real Force Command executable images and to offer TIFILES PROGRAM wrapping.
+Reason: outer executable packaging is now the next binary contract after VM module serialization.
+
+- Implemented real `TiFilesWriter` output instead of returning the raw payload unchanged.
+Reason: the compiler must now produce directly loadable TIFILES PROGRAM files rather than only raw executable images.
+
+- Added `src/test/java/com/ti994a/compiler/pack/ExecutablePackerTest.java`.
+Reason: FC header encoding, runtime padding, and TIFILES wrapping needed direct structural coverage.
+
+- Updated `BytecodeSerializerTest` to validate packer integration against the new outer executable contract.
+Reason: the packer no longer returns the raw VM module bytes, so the integration assertion had to move up one level.
+
+- Verified Force Command image packing and TIFILES wrapping with `./gradlew test`.
+Reason: the final packaging path now spans multiple binary layers and needed to be proven stable before CLI/output workflow work continues.
 
 ## Facts From Existing `fcmd`
 
