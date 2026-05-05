@@ -90,6 +90,16 @@ class SemanticAnalyzerTest {
         assertEquals("void function may not return a value", exception.getMessage());
     }
 
+    @Test
+    void rejectsNonNumericCompoundMultiplyAssignment() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int main(char* args) { char* p = args; p *= 2; return 0; }")
+        );
+
+        assertEquals("operator '*=' requires numeric operands", exception.getMessage());
+    }
+
     private ModuleIr analyze(String source) {
         TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.tc", source)));
         return analyzer.analyze(unit);

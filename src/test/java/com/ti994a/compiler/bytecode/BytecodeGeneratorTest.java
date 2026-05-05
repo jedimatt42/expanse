@@ -65,6 +65,48 @@ class BytecodeGeneratorTest {
         assertTrue(opcodes.contains(Opcode.CALL_IMPORT));
     }
 
+    @Test
+    void generatesShortCircuitLogicalOperators() {
+        BytecodeModule module = generate(
+            "int main() { int a = 0; int b = 1; int c = a && b; int d = a || b; return d; }"
+        );
+
+        List<Opcode> opcodes = module.functions().get(0).instructions().stream().map(BytecodeModule.BytecodeInstruction::opcode).toList();
+        assertTrue(opcodes.contains(Opcode.JZ));
+        assertTrue(opcodes.contains(Opcode.JNZ));
+        assertTrue(opcodes.contains(Opcode.PUSH_TRUE));
+        assertTrue(opcodes.contains(Opcode.PUSH_FALSE));
+        assertEquals(0, opcodes.stream().filter(opcode -> opcode == Opcode.MUL_I16).count());
+        assertEquals(0, opcodes.stream().filter(opcode -> opcode == Opcode.ADD_I16).count());
+    }
+
+    @Test
+    void generatesCompoundAssignmentArithmetic() {
+        BytecodeModule module = generate(
+            "int main() { int a = 4; a += 3; a -= 1; a *= 2; a /= 3; a %= 2; return a; }"
+        );
+
+        List<Opcode> opcodes = module.functions().get(0).instructions().stream().map(BytecodeModule.BytecodeInstruction::opcode).toList();
+        assertTrue(opcodes.contains(Opcode.ADD_I16));
+        assertTrue(opcodes.contains(Opcode.SUB_I16));
+        assertTrue(opcodes.contains(Opcode.MUL_I16));
+        assertTrue(opcodes.contains(Opcode.DIV_I16));
+        assertTrue(opcodes.contains(Opcode.MOD_I16));
+        assertTrue(opcodes.stream().filter(opcode -> opcode == Opcode.STORE_LOCAL).count() >= 6);
+    }
+
+    @Test
+    void generatesPointerArithmeticWithScaledIndexing() {
+        BytecodeModule module = generate(
+            "int main(char* args) { char* p = args + 1; char* q = 2 + args; char* r = args - 1; return 0; }"
+        );
+
+        List<Opcode> opcodes = module.functions().get(0).instructions().stream().map(BytecodeModule.BytecodeInstruction::opcode).toList();
+        assertTrue(opcodes.contains(Opcode.INDEX_ADDR));
+        assertTrue(opcodes.contains(Opcode.SWAP));
+        assertTrue(opcodes.contains(Opcode.NEG_I16));
+    }
+
     private BytecodeModule generate(String source) {
         TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.tc", source)));
         ModuleIr ir = analyzer.analyze(unit);

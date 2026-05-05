@@ -21,6 +21,14 @@ class ExecutablePackerTest {
     }
 
     @Test
+    void debugRuntimeLoadsBundledDebugInterpreterImage() {
+        RuntimeImage runtime = RuntimeImage.bundled(RuntimeImage.RuntimeVariant.DEBUG);
+
+        assertEquals(4, runtime.samsPageCount());
+        assertTrue(runtime.payload().length > 1024);
+    }
+
+    @Test
     void packsForceCommandHeaderRuntimeAndVmModule() {
         RuntimeImage runtime = new RuntimeImage(new byte[] {0x11, 0x22, 0x33}, 4, 1, true);
         ExecutablePacker packer = new ExecutablePacker(runtime);

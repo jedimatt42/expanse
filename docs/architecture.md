@@ -2,7 +2,9 @@
 
 ## Overview
 
-The compiler is split into host-side Java components and TI-target runtime components.
+The compiler now targets native TMS9900 machine code directly.
+
+There is no bytecode module and no bundled VM runtime. The Java compiler owns the full pipeline from source text through target-specific code generation and executable packing. The generated program runs as native code under the existing Force Command loader environment.
 
 Host-side Java responsibilities:
 
@@ -10,17 +12,19 @@ Host-side Java responsibilities:
 - tokenize source text
 - parse tokens into an AST
 - validate and lower the AST into compiler IR
-- generate bytecode modules
-- pack bytecode with the TI runtime image
-- emit a Force Command compatible TIFILES PROGRAM file
+- lower IR into TMS9900-oriented operations
+- assign stack-frame layout and symbol addresses
+- encode native instructions and data
+- resolve relocations and external API references
+- pack a Force Command compatible executable image
+- emit a TIFILES PROGRAM file
 
-TI-target responsibilities:
+Target-side responsibilities:
 
-- provide the bytecode interpreter
-- map SAMS pages
-- bridge bytecode calls into Force Command APIs
+- execute the generated native code
+- provide the Force Command loader and API entry points already present on the machine
 
-## Host Pipeline
+## Compiler Pipeline
 
 ```mermaid
 flowchart LR
@@ -31,9 +35,10 @@ flowchart LR
     AST[AST]
     SEMA[Semantic Analyzer]
     IR[IR / Module IR]
-    BCG[Bytecode Generator]
-    BCM[Bytecode Module]
-    LNK[Linker / Executable Packer]
+    LOW[TMS9900 Lowering]
+    CG[Machine Code Generator]
+    OBJ[Code/Data + Relocations]
+    PAK[Executable Packer]
     TIF[TIFILES Writer]
     OUT[FC PROGRAM File]
 
@@ -43,49 +48,42 @@ flowchart LR
     PAR --> AST
     AST --> SEMA
     SEMA --> IR
-    IR --> BCG
-    BCG --> BCM
-    BCM --> LNK
-    LNK --> TIF
+    IR --> LOW
+    LOW --> CG
+    CG --> OBJ
+    OBJ --> PAK
+    PAK --> TIF
     TIF --> OUT
 ```
 
-## Runtime Packaging Relationship
+## Native Packaging Relationship
 
 ```mermaid
 flowchart TB
-    BCM[Bytecode Module]
-    RT[TI Runtime / Interpreter Image]
+    OBJ[Native Code and Data]
+    API[FC API Metadata]
     HDR[FC Executable Header]
     PAK[Executable Packer]
     IMG[Executable Image]
     TIF[TIFILES Writer]
     FILE[Loadable PROGRAM File]
 
-    BCM --> PAK
-    RT --> PAK
+    OBJ --> PAK
+    API --> PAK
     HDR --> PAK
     PAK --> IMG
     IMG --> TIF
     TIF --> FILE
 ```
 
-## Current Code Organization
+## Design Direction
 
-```text
-src/main/java/com/ti994a/compiler/
-  cli/       command-line entry and orchestration
-  lexer/     tokenization
-  parser/    recursive-descent parser
-  ast/       syntax tree nodes
-  sema/      semantic analysis and symbol checking
-  ir/        lowered compiler IR
-  bytecode/  bytecode model and generator
-  api/       Force Command API metadata
-  pack/      executable linking/packing
-  tifiles/   TIFILES PROGRAM writer
-  util/      shared helpers
-```
+- Keep the AST and semantic-analysis stages target-independent.
+- Keep `ModuleIr` as the machine-neutral handoff between language semantics and backend work.
+- Introduce a TMS9900 backend that handles calling convention, register usage, stack layout, instruction selection, and relocation records.
+- Use the FC-compatible ABI baseline documented in `docs/tms9900-abi.md`, starting with `R10` as stack pointer, `R1-R7` argument registers, and `R1` 16-bit return values.
+- Treat Force Command API calls as normal external symbol references from native code, not VM import opcodes.
+- Let the executable packer work with native sections and entry-point metadata instead of a runtime image plus bytecode payload.
 
 ## Component Responsibilities
 
@@ -118,20 +116,26 @@ src/main/java/com/ti994a/compiler/
 ### IR
 
 - provides a simpler, compiler-oriented representation than the AST
-- separates syntax concerns from code generation concerns
-- is the handoff point to bytecode generation
+- separates syntax concerns from backend concerns
+- is the handoff point to target lowering
 
-### Bytecode Generator
+### TMS9900 Lowering
 
-- lowers IR into VM bytecode
-- produces function tables, literal pools, and import references
-- uses the bytecode specification in `docs/bytecode-spec.md`
+- maps IR operations onto backend-ready control flow, storage classes, and calling conventions
+- decides where values live before final instruction encoding
+- introduces relocation sites for symbols, literals, globals, and external calls
+
+### Machine Code Generator
+
+- emits TMS9900 instructions and native data records
+- builds text/data/bss-style sections or an equivalent internal model
+- records fixups that must be resolved during final layout
 
 ### Linker / Executable Packer
 
-- combines the FC executable header, TI runtime image, and bytecode module
-- assigns final layout for the generated executable image
-- is currently represented by `pack/ExecutablePacker`
+- assigns final addresses for code, literals, globals, and stack-related entry metadata
+- resolves internal relocations and external Force Command API bindings
+- builds the Force Command executable image
 - may later split into separate linker and packer stages if layout rules become more complex
 
 ### TIFILES Writer
@@ -139,37 +143,41 @@ src/main/java/com/ti994a/compiler/
 - wraps the raw executable payload in a TIFILES header
 - emits a PROGRAM file directly loadable by Force Command environments
 
-## Boundary Between Host Compiler And TI Runtime
+## Host/Target Boundary
 
 ```mermaid
 flowchart LR
     subgraph Host[Java Host Compiler]
         PAR[Parser]
         SEMA[Semantic Analyzer]
-        BCG[Bytecode Generator]
+        LOW[TMS9900 Lowering]
+        CG[Machine Code Generator]
         PAK[Executable Packer]
     end
 
-    subgraph Target[TI Runtime]
-        INT[Bytecode Interpreter]
-        SAMS[SAMS Page Manager]
-        API[FC API Bridge]
+    subgraph Target[TI-99/4A Execution]
+        FC[Force Command Loader]
+        API[FC APIs]
+        PRG[Generated Native Program]
     end
 
     PAR --> SEMA
-    SEMA --> BCG
-    BCG --> PAK
-    PAK --> INT
-    INT --> SAMS
-    INT --> API
+    SEMA --> LOW
+    LOW --> CG
+    CG --> PAK
+    PAK --> FC
+    FC --> PRG
+    PRG --> API
 ```
+
+## Repository Note
+
+The current Java package layout still reflects the VM-oriented implementation in places. As the migration continues, VM-specific packages and concepts should be replaced by native-backend concepts such as TMS9900 lowering, machine-code emission, relocation handling, and native executable layout.
 
 ## Near-Term Implementation Order
 
-1. lexer
-2. parser
-3. semantic analysis skeleton
-4. IR shape
-5. bytecode generation
-6. executable packing and TIFILES emission
-7. TI runtime integration
+1. remove VM-specific documentation and runtime assets
+2. define the TMS9900 backend contract and calling convention
+3. replace bytecode generation with native lowering and code emission
+4. update executable packing to consume native sections and relocations
+5. restore end-to-end compilation and sample-program validation

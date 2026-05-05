@@ -292,7 +292,11 @@ public final class SemanticAnalyzer {
                 throw error("assignment target is not assignable");
             }
             ExpressionInfo value = analyzeExpression(assignmentExpression.value(), true);
-            requireAssignable(target.type(), value.type(), "assignment");
+            if (assignmentExpression.operator().equals("=")) {
+                requireAssignable(target.type(), value.type(), "assignment");
+            } else {
+                requireCompoundAssignment(assignmentExpression.operator(), target.type().decayIfNeeded(true), value.type());
+            }
             return ExpressionInfo.value(target.type().decayIfNeeded(true));
         }
 
@@ -443,6 +447,21 @@ public final class SemanticAnalyzer {
         if (!assignTarget.isNumeric() || !value.decayIfNeeded(true).isNumeric()) {
             throw error(context + " requires scalar-compatible types");
         }
+    }
+
+    private void requireCompoundAssignment(String operator, SemanticType target, SemanticType value) {
+        SemanticType result = switch (operator) {
+            case "+=" -> analyzeAdditiveResult("+", target, value);
+            case "-=" -> analyzeAdditiveResult("-", target, value);
+            case "*=", "/=", "%=" -> {
+                if (!target.isNumeric() || !value.decayIfNeeded(true).isNumeric()) {
+                    throw error("operator '" + operator + "' requires numeric operands");
+                }
+                yield SemanticType.scalar("int");
+            }
+            default -> throw error("unsupported assignment operator '" + operator + "'");
+        };
+        requireAssignable(target, result, "assignment");
     }
 
     private void declareFunction(String name, FunctionType type, boolean definition, boolean fromBody) {

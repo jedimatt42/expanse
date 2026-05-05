@@ -8,8 +8,18 @@ import java.util.Arrays;
 public record RuntimeImage(byte[] payload, int samsPageCount, int entryOffset, boolean screenSafe) {
     private static final int FC_HEADER_SIZE = 8;
     private static final int SAMS_PAGE_SIZE = 0x1000;
-    private static final String BUNDLED_RUNTIME = "/runtime/ti99/runtime.bin";
     private static final byte[] PLACEHOLDER_PAYLOAD = "TSVMRUNTIME".getBytes(StandardCharsets.US_ASCII);
+
+    public enum RuntimeVariant {
+        STANDARD("/runtime/ti99/runtime.bin"),
+        DEBUG("/runtime/ti99/runtime-debug.bin");
+
+        private final String resourcePath;
+
+        RuntimeVariant(String resourcePath) {
+            this.resourcePath = resourcePath;
+        }
+    }
 
     public RuntimeImage {
         payload = Arrays.copyOf(payload, payload.length);
@@ -32,13 +42,24 @@ public record RuntimeImage(byte[] payload, int samsPageCount, int entryOffset, b
     }
 
     public static RuntimeImage bundledOrPlaceholder() {
-        try (InputStream inputStream = RuntimeImage.class.getResourceAsStream(BUNDLED_RUNTIME)) {
+        try (InputStream inputStream = RuntimeImage.class.getResourceAsStream(RuntimeVariant.STANDARD.resourcePath)) {
             if (inputStream == null) {
                 return placeholder();
             }
             return new RuntimeImage(inputStream.readAllBytes(), 4, 0, true);
         } catch (IOException exception) {
             throw new IllegalStateException("Failed to load bundled TI runtime", exception);
+        }
+    }
+
+    public static RuntimeImage bundled(RuntimeVariant variant) {
+        try (InputStream inputStream = RuntimeImage.class.getResourceAsStream(variant.resourcePath)) {
+            if (inputStream == null) {
+                throw new IllegalStateException("Missing bundled TI runtime " + variant.resourcePath);
+            }
+            return new RuntimeImage(inputStream.readAllBytes(), 4, 0, true);
+        } catch (IOException exception) {
+            throw new IllegalStateException("Failed to load bundled TI runtime " + variant.resourcePath, exception);
         }
     }
 

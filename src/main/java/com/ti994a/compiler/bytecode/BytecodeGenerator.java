@@ -453,9 +453,81 @@ public final class BytecodeGenerator {
         }
 
         private void emitBinary(BinaryIr binary) {
+            if (binary.operator().equals("&&")) {
+                emitLogicalAnd(binary);
+                return;
+            }
+            if (binary.operator().equals("||")) {
+                emitLogicalOr(binary);
+                return;
+            }
+
+            IrType leftType = inferType(binary.left());
+            IrType rightType = inferType(binary.right());
             emitExpression(binary.left());
             emitExpression(binary.right());
-            Opcode opcode = switch (binary.operator()) {
+            emitStackBinaryOperation(binary.operator(), leftType, rightType);
+        }
+
+        private void emitAssignment(AssignmentIr assignment) {
+            if (!assignment.operator().equals("=")) {
+                emitExpression(assignment.target());
+                emitExpression(assignment.value());
+                emitStackBinaryOperation(
+                    assignment.operator().substring(0, 1),
+                    inferType(assignment.target()),
+                    inferType(assignment.value())
+                );
+            } else {
+                emitExpression(assignment.value());
+            }
+            emitStoreReference(assignment.target());
+            if (!(assignment.target() instanceof ReferenceIr reference && reference.kind() == ReferenceKind.FUNCTION)) {
+                emitExpression(assignment.target());
+            }
+        }
+
+        private void emitLogicalAnd(BinaryIr binary) {
+            Label falseLabel = label();
+            Label endLabel = label();
+
+            emitExpression(binary.left());
+            emitJump(Opcode.JZ, falseLabel);
+            emitExpression(binary.right());
+            emitJump(Opcode.JZ, falseLabel);
+            emitSimple(Opcode.PUSH_TRUE);
+            pushValue();
+            emitJump(Opcode.JMP, endLabel);
+            mark(falseLabel);
+            emitSimple(Opcode.PUSH_FALSE);
+            pushValue();
+            mark(endLabel);
+        }
+
+        private void emitLogicalOr(BinaryIr binary) {
+            Label trueLabel = label();
+            Label endLabel = label();
+
+            emitExpression(binary.left());
+            emitJump(Opcode.JNZ, trueLabel);
+            emitExpression(binary.right());
+            emitJump(Opcode.JNZ, trueLabel);
+            emitSimple(Opcode.PUSH_FALSE);
+            pushValue();
+            emitJump(Opcode.JMP, endLabel);
+            mark(trueLabel);
+            emitSimple(Opcode.PUSH_TRUE);
+            pushValue();
+            mark(endLabel);
+        }
+
+        private void emitStackBinaryOperation(String operator, IrType leftType, IrType rightType) {
+            if ((operator.equals("+") || operator.equals("-")) && (isPointerLike(leftType) || isPointerLike(rightType))) {
+                emitPointerArithmetic(operator, leftType, rightType);
+                return;
+            }
+
+            Opcode opcode = switch (operator) {
                 case "+" -> Opcode.ADD_I16;
                 case "-" -> Opcode.SUB_I16;
                 case "*" -> Opcode.MUL_I16;
@@ -467,20 +539,28 @@ public final class BytecodeGenerator {
                 case "<=" -> Opcode.LE_I16;
                 case ">" -> Opcode.GT_I16;
                 case ">=" -> Opcode.GE_I16;
-                case "&&" -> Opcode.MUL_I16;
-                case "||" -> Opcode.ADD_I16;
-                default -> throw new IllegalStateException("Unsupported binary operator " + binary.operator());
+                default -> throw new IllegalStateException("Unsupported binary operator " + operator);
             };
             emitSimple(opcode);
             popValue();
         }
 
-        private void emitAssignment(AssignmentIr assignment) {
-            emitExpression(assignment.value());
-            emitStoreReference(assignment.target());
-            if (!(assignment.target() instanceof ReferenceIr reference && reference.kind() == ReferenceKind.FUNCTION)) {
-                emitExpression(assignment.target());
+        private void emitPointerArithmetic(String operator, IrType leftType, IrType rightType) {
+            if (isPointerLike(leftType) && isNumeric(rightType)) {
+                if (operator.equals("-")) {
+                    emitSimple(Opcode.NEG_I16);
+                }
+                emit(Opcode.INDEX_ADDR, elementScale(leftType));
+                popValue();
+                return;
             }
+            if (operator.equals("+") && isNumeric(leftType) && isPointerLike(rightType)) {
+                emitSimple(Opcode.SWAP);
+                emit(Opcode.INDEX_ADDR, elementScale(rightType));
+                popValue();
+                return;
+            }
+            throw new IllegalStateException("Unsupported pointer arithmetic for operator " + operator);
         }
 
         private void emitCall(CallIr call) {
@@ -620,7 +700,8 @@ public final class BytecodeGenerator {
             }
             if (expression instanceof BinaryIr binary) {
                 return switch (binary.operator()) {
-                    case "+", "-" -> inferType(binary.left());
+                    case "+" -> additiveResultType(inferType(binary.left()), inferType(binary.right()));
+                    case "-" -> subtractiveResultType(inferType(binary.left()), inferType(binary.right()));
                     case "*", "/", "%" -> new IrType("int", 0, List.of());
                     case "==", "!=", "<", "<=", ">", ">=", "&&", "||" -> new IrType("bool", 0, List.of());
                     default -> throw new IllegalStateException();
@@ -648,6 +729,39 @@ public final class BytecodeGenerator {
 
         private IrType addressType(IrType type) {
             return new IrType(type.base(), type.pointerDepth() + 1, List.of());
+        }
+
+        private IrType additiveResultType(IrType left, IrType right) {
+            if (isPointerLike(left) && isNumeric(right)) {
+                return left;
+            }
+            if (isNumeric(left) && isPointerLike(right)) {
+                return right;
+            }
+            if (isNumeric(left) && isNumeric(right)) {
+                return new IrType("int", 0, List.of());
+            }
+            throw new IllegalStateException("Unsupported additive expression types");
+        }
+
+        private IrType subtractiveResultType(IrType left, IrType right) {
+            if (isPointerLike(left) && isNumeric(right)) {
+                return left;
+            }
+            if (isNumeric(left) && isNumeric(right)) {
+                return new IrType("int", 0, List.of());
+            }
+            throw new IllegalStateException("Unsupported subtractive expression types");
+        }
+
+        private boolean isPointerLike(IrType type) {
+            return type.pointerDepth() > 0 || !type.arrayLengths().isEmpty();
+        }
+
+        private boolean isNumeric(IrType type) {
+            return type.pointerDepth() == 0
+                && type.arrayLengths().isEmpty()
+                && (type.base().equals("int") || type.base().equals("char") || type.base().equals("bool"));
         }
 
         private IrType elementType(ExpressionIr target) {
