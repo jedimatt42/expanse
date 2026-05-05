@@ -172,7 +172,7 @@ flowchart LR
 
 ## Repository Note
 
-The current Java package layout still reflects the VM-oriented implementation in places. As the migration continues, VM-specific packages and concepts should be replaced by native-backend concepts such as TMS9900 lowering, machine-code emission, relocation handling, and native executable layout.
+The main compiler path now uses the native TMS9900 backend directly. Future cleanup should continue to remove any remaining VM-era concepts outside historical documentation.
 
 ## Near-Term Implementation Order
 

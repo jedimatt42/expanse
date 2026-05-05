@@ -8,7 +8,7 @@ Version 1 is intentionally limited. It is not full C.
 
 Primary goals:
 
-- predictable compilation to bytecode
+- predictable compilation to native TMS9900 code
 - simple pointer and array semantics
 - explicit control flow
 - easy mapping to Force Command APIs

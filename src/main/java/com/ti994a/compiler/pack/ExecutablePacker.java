@@ -1,38 +1,27 @@
 package com.ti994a.compiler.pack;
 
-import com.ti994a.compiler.bytecode.BytecodeModule;
-import com.ti994a.compiler.bytecode.BytecodeSerializer;
+import com.ti994a.compiler.backend.tms9900.Tms9900Module;
 import com.ti994a.compiler.tifiles.TiFilesProgram;
 import com.ti994a.compiler.tifiles.TiFilesWriter;
 
 import java.io.ByteArrayOutputStream;
 
 public final class ExecutablePacker {
-    private final RuntimeImage runtimeImage;
+    private static final int LOAD_BASE = 0xA000;
 
-    public ExecutablePacker() {
-        this(RuntimeImage.bundledOrPlaceholder());
-    }
-
-    public ExecutablePacker(RuntimeImage runtimeImage) {
-        this.runtimeImage = runtimeImage;
-    }
-
-    public ExecutableImage pack(BytecodeModule module) {
-        byte[] vmModule = new BytecodeSerializer().serialize(module);
-        byte[] runtimePayload = runtimeImage.paddedPayload();
+    public ExecutableImage pack(Tms9900Module module) {
+        byte[] payload = module.payloadBytes();
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         writeWord(out, 0xFCFC);
-        writeWord(out, runtimeImage.samsPageCount());
-        writeWord(out, runtimeImage.screenSafe() ? 0xFCFC : 0x0000);
-        writeWord(out, runtimeImage.programStartAddress());
-        out.writeBytes(runtimePayload);
-        out.writeBytes(vmModule);
+        writeWord(out, 0x0000);
+        writeWord(out, 0xFCFC);
+        writeWord(out, LOAD_BASE + 8 + module.entryOffset());
+        out.writeBytes(payload);
         return new ExecutableImage(out.toByteArray());
     }
 
-    public byte[] packProgramFile(String fileName, BytecodeModule module) {
+    public byte[] packProgramFile(String fileName, Tms9900Module module) {
         ExecutableImage executable = pack(module);
         return new TiFilesWriter().write(new TiFilesProgram(fileName, executable.bytes()));
     }

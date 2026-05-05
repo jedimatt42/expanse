@@ -1,12 +1,9 @@
 package com.ti994a.compiler.cli;
 
 import com.ti994a.compiler.CompilerPipeline;
-import com.ti994a.compiler.bytecode.BytecodeModule;
-import com.ti994a.compiler.bytecode.BytecodeModuleDumper;
-import com.ti994a.compiler.pack.RuntimeImage;
+import com.ti994a.compiler.backend.tms9900.Tms9900Module;
+import com.ti994a.compiler.backend.tms9900.Tms9900ModuleDumper;
 import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -31,31 +28,18 @@ public final class CompilerCli {
     }
 
     private int compile(String[] args) {
-        boolean debugRuntime = false;
-        List<String> positional = new ArrayList<>();
-        for (int i = 1; i < args.length; i++) {
-            if (args[i].equals("--debug-runtime")) {
-                debugRuntime = true;
-            } else {
-                positional.add(args[i]);
-            }
-        }
-
-        if (positional.size() < 2 || positional.size() > 3) {
+        if (args.length < 3 || args.length > 4) {
             printUsage();
             return 1;
         }
 
-        Path sourcePath = Path.of(positional.get(0));
-        Path programPath = Path.of(positional.get(1));
-        Path rawPath = positional.size() == 3 ? Path.of(positional.get(2)) : defaultRawPath(programPath);
+        Path sourcePath = Path.of(args[1]);
+        Path programPath = Path.of(args[2]);
+        Path rawPath = args.length == 4 ? Path.of(args[3]) : defaultRawPath(programPath);
 
         try {
             String sourceText = Files.readString(sourcePath, StandardCharsets.UTF_8);
-            RuntimeImage runtimeImage = debugRuntime
-                ? RuntimeImage.bundled(RuntimeImage.RuntimeVariant.DEBUG)
-                : RuntimeImage.bundledOrPlaceholder();
-            CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline(runtimeImage).compile(
+            CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
                 sourcePath.toString(),
                 sourceText,
                 programPath.getFileName().toString()
@@ -70,9 +54,8 @@ public final class CompilerCli {
 
             System.out.println("wrote program: " + programPath);
             System.out.println("wrote raw image: " + rawPath);
-            System.out.println("runtime: " + (debugRuntime ? "debug" : "standard"));
-            System.out.println("functions: " + artifacts.bytecodeModule().functions().size());
-            System.out.println("imports: " + artifacts.bytecodeModule().imports().size());
+            System.out.println("functions: " + artifacts.nativeModule().functions().size());
+            System.out.println("imports: " + artifacts.nativeModule().imports().size());
             return 0;
         } catch (IOException exception) {
             System.err.println("I/O error: " + exception.getMessage());
@@ -92,8 +75,8 @@ public final class CompilerCli {
         Path sourcePath = Path.of(args[1]);
         try {
             String sourceText = Files.readString(sourcePath, StandardCharsets.UTF_8);
-            BytecodeModule module = new CompilerPipeline().buildBytecodeModule(sourcePath.toString(), sourceText);
-            System.out.print(new BytecodeModuleDumper().dump(module));
+            Tms9900Module module = new CompilerPipeline().buildNativeModule(sourcePath.toString(), sourceText);
+            System.out.print(new Tms9900ModuleDumper().dump(module));
             return 0;
         } catch (IOException exception) {
             System.err.println("I/O error: " + exception.getMessage());
@@ -118,7 +101,7 @@ public final class CompilerCli {
 
     private static void printUsage() {
         System.out.println("Usage:");
-        System.out.println("  compiler-sams compile [--debug-runtime] <source.tc> <output-program> [output-bin]");
+        System.out.println("  compiler-sams compile <source.tc> <output-program> [output-bin]");
         System.out.println("  compiler-sams dump-module <source.tc>");
     }
 }

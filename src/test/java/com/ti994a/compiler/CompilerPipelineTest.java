@@ -15,8 +15,9 @@ class CompilerPipelineTest {
             "HELLO"
         );
 
-        assertEquals(1, artifacts.bytecodeModule().functions().size());
-        assertEquals(1, artifacts.bytecodeModule().imports().size());
+        assertTrue(artifacts.nativeModule().functions().size() >= 2);
+        assertEquals(1, artifacts.nativeModule().imports().size());
+        assertEquals("fc_tputs", artifacts.nativeModule().imports().get(0).name());
         assertEquals(0xFCFC, ((artifacts.executableImage().bytes()[0] & 0xFF) << 8) | (artifacts.executableImage().bytes()[1] & 0xFF));
         assertEquals(0x07, artifacts.tifilesProgram()[0] & 0xFF);
         assertEquals("TIFILES", new String(artifacts.tifilesProgram(), 1, 7, StandardCharsets.US_ASCII));

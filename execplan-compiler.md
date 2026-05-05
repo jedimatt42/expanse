@@ -27,7 +27,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - The parser is implemented for the current version 1 subset and covered by focused unit tests.
 - The semantic analyzer is implemented for symbol resolution, scoping, basic type checking, and control-flow validation.
 - The compiler-oriented IR and AST-to-IR lowering are implemented and covered by focused unit tests.
-- The current backend, packer integration, and several tests still reflect the retired bytecode-plus-runtime design and now need to be migrated.
+- The main compile pipeline, packer integration, and CLI now use the native TMS9900 backend.
+- The retired bytecode package and its tests have been removed from the active codebase.
 - `docs/bytecode-spec.md` and the TI runtime assets have been removed as part of the native-code pivot.
 - `docs/architecture.md` now describes the direct TMS9900 code-generation architecture.
 - `docs/tms9900-abi.md` now records the initial native ABI baseline, including `R10` as stack pointer, `R1-R7` argument passing, and `R1` 16-bit return values.
@@ -90,6 +91,9 @@ Reason: the old host/runtime split no longer matched the intended backend design
 
 - Added `docs/tms9900-abi.md` with the initial FC-compatible native calling-convention baseline.
 Reason: backend work needs an explicit ABI contract, and the current environment already establishes `R10` as stack pointer, `R1-R7` argument passing, and `R1` as the version 1 scalar return register, while wider scalars remain deferred.
+
+- Removed the old `bytecode/` Java package, its tests, and the obsolete `RuntimeImage` helper.
+Reason: the native backend now owns the active compiler path, so the VM-era implementation surface was dead code and a maintenance hazard.
 
 - Rewrote `execplan-compiler.md` for a native-code backend plan.
 Reason: the previous plan was organized around a bytecode VM, which is now a retired direction.
@@ -472,6 +476,7 @@ Create and maintain these design docs alongside the implementation:
 - `docs/language-grammar.md`
 - `docs/architecture.md`
 - `docs/tms9900-abi.md`
+- `docs/tms9900.md`
 
 The compiler implementation should follow these documents unless the target ABI changes, in which case the docs must be updated first or in the same change.
 
@@ -613,6 +618,7 @@ Add host-side debug outputs instead of runtime tracing:
 - frame-layout dump
 
 These diagnostics should make backend bring-up visible without depending on a separate runtime.
+When practical, keep generated assembly listings and disassembly output easy to compare against `/home/matthew/toolchains/xdt99-3.6.5/xas99.py` and `/home/matthew/toolchains/xdt99-3.6.5/xda99.py` behavior.
 
 ## Main Risks
 
@@ -716,3 +722,5 @@ External references used during planning:
 - TMS9900 architecture manuals
 - SuperAMS technical notes
 - TIFILES format documentation
+- `/home/matthew/toolchains/xdt99-3.6.5/xas99.py` assembler
+- `/home/matthew/toolchains/xdt99-3.6.5/xda99.py` disassembler
