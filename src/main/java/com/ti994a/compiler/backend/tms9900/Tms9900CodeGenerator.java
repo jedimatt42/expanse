@@ -49,26 +49,6 @@ public final class Tms9900CodeGenerator {
     private static final int PAYLOAD_BASE_ADDRESS = 0xA008;
     private static final int FC_API_DISPATCH = 0x2000;
 
-    private static final int OP_AI = 0x0220;
-    private static final int OP_CI = 0x0280;
-    private static final int OP_LI = 0x0200;
-    private static final int OP_MOV = 0xC000;
-    private static final int OP_A = 0xA000;
-    private static final int OP_S = 0x6000;
-    private static final int OP_C = 0x8000;
-    private static final int OP_BL = 0x0680;
-    private static final int OP_B = 0x0440;
-    private static final int OP_CLR = 0x04C0;
-    private static final int OP_NEG = 0x0500;
-    private static final int OP_JEQ = 0x1300;
-    private static final int OP_JGT = 0x1500;
-    private static final int OP_JHE = 0x1400;
-    private static final int OP_JL = 0x1A00;
-    private static final int OP_JLE = 0x1200;
-    private static final int OP_JLT = 0x1100;
-    private static final int OP_JMP = 0x1000;
-    private static final int OP_JNE = 0x1600;
-
     private static final int REG_ORDINAL = 0;
     private static final int REG_RESULT = 1;
     private static final int REG_WORK = 2;
@@ -196,16 +176,16 @@ public final class Tms9900CodeGenerator {
 
     private FunctionBuilder buildEntryWrapper(String mainTarget) {
         FunctionBuilder builder = new FunctionBuilder("fc_main", 1, 0);
-        builder.emitImmediateReg(OP_AI, "AI", REG_STACK, -2, null);
-        builder.emitTwoOperand(OP_MOV, "MOV", RegisterOperand.of(REG_RETURN), IndirectOperand.of(REG_STACK), null);
+        builder.emit(Asm.ai(REG_STACK, -2), null);
+        builder.emit(Asm.mov(Asm.r(REG_RETURN), Asm.ind(REG_STACK)), null);
         if (mainTarget != null) {
-            builder.emitSingleOperand(OP_BL, "BL", SymbolOperand.of(mainTarget), null);
+            builder.emit(Asm.bl(Asm.sym(mainTarget)), null);
         } else {
-            builder.emitSingleOperand(OP_CLR, "CLR", RegisterOperand.of(REG_RESULT), null);
+            builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
         }
-        builder.emitTwoOperand(OP_MOV, "MOV", IndirectOperand.of(REG_STACK), RegisterOperand.of(REG_RETURN), null);
-        builder.emitImmediateReg(OP_AI, "AI", REG_STACK, 2, null);
-        builder.emitSingleOperand(OP_B, "B", IndirectOperand.of(REG_RETURN), null);
+        builder.emit(Asm.mov(Asm.ind(REG_STACK), Asm.r(REG_RETURN)), null);
+        builder.emit(Asm.ai(REG_STACK, 2), null);
+        builder.emit(Asm.b(Asm.ind(REG_RETURN)), null);
         return builder;
     }
 
@@ -468,32 +448,26 @@ public final class Tms9900CodeGenerator {
             emitPrologue();
             emitBlock(function.body());
             if (isVoid(function.returnType())) {
-                builder.emitSingleOperand(OP_CLR, "CLR", RegisterOperand.of(REG_RESULT), null);
+                builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
                 emitEpilogue();
             }
         }
 
         private void emitPrologue() {
-            builder.emitImmediateReg(OP_AI, "AI", REG_STACK, -frameSize, null);
-            builder.emitTwoOperand(OP_MOV, "MOV", RegisterOperand.of(REG_FRAME), IndexedOperand.of(0, REG_STACK), null);
-            builder.emitTwoOperand(OP_MOV, "MOV", RegisterOperand.of(REG_STACK), RegisterOperand.of(REG_FRAME), null);
+            builder.emit(Asm.ai(REG_STACK, -frameSize), null);
+            builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.idx(0, REG_STACK)), null);
+            builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_FRAME)), null);
             for (int i = 0; i < function.parameters().size(); i++) {
-                builder.emitTwoOperand(
-                    OP_MOV,
-                    "MOV",
-                    RegisterOperand.of(REG_RESULT + i),
-                    IndexedOperand.of(parameterOffsets.get(function.parameters().get(i).name()), REG_FRAME),
-                    null
-                );
+                builder.emit(Asm.mov(Asm.r(REG_RESULT + i), Asm.idx(parameterOffsets.get(function.parameters().get(i).name()), REG_FRAME)), null);
             }
         }
 
         private void emitEpilogue() {
-            builder.emitTwoOperand(OP_MOV, "MOV", IndexedOperand.of(0, REG_FRAME), RegisterOperand.of(REG_SCRATCH), null);
-            builder.emitTwoOperand(OP_MOV, "MOV", RegisterOperand.of(REG_FRAME), RegisterOperand.of(REG_STACK), null);
-            builder.emitImmediateReg(OP_AI, "AI", REG_STACK, frameSize, null);
-            builder.emitTwoOperand(OP_MOV, "MOV", RegisterOperand.of(REG_SCRATCH), RegisterOperand.of(REG_FRAME), null);
-            builder.emitSingleOperand(OP_B, "B", IndirectOperand.of(REG_RETURN), null);
+            builder.emit(Asm.mov(Asm.idx(0, REG_FRAME), Asm.r(REG_SCRATCH)), null);
+            builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.r(REG_STACK)), null);
+            builder.emit(Asm.ai(REG_STACK, frameSize), null);
+            builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.r(REG_FRAME)), null);
+            builder.emit(Asm.b(Asm.ind(REG_RETURN)), null);
         }
 
         private void emitBlock(BlockIr block) {
@@ -513,7 +487,7 @@ public final class Tms9900CodeGenerator {
                 emitBranchIfZero(ifIr.condition(), elseLabel);
                 emitStatement(ifIr.thenBranch());
                 if (ifIr.elseBranch() != null) {
-                    builder.emitJump(OP_JMP, "JMP", endLabel, null);
+                    builder.emit(Asm.jmp(endLabel.id()), null);
                     builder.mark(elseLabel);
                     emitStatement(ifIr.elseBranch());
                     builder.mark(endLabel);
@@ -529,7 +503,7 @@ public final class Tms9900CodeGenerator {
                 builder.mark(start);
                 emitBranchIfZero(whileIr.condition(), end);
                 emitStatement(whileIr.body());
-                builder.emitJump(OP_JMP, "JMP", start, null);
+                builder.emit(Asm.jmp(start.id()), null);
                 builder.mark(end);
                 loopStack.pop();
                 return;
@@ -549,14 +523,14 @@ public final class Tms9900CodeGenerator {
                 if (forIr.update() != null) {
                     emitExpression(forIr.update());
                 }
-                builder.emitJump(OP_JMP, "JMP", start, null);
+                builder.emit(Asm.jmp(start.id()), null);
                 builder.mark(end);
                 loopStack.pop();
                 return;
             }
             if (statement instanceof ReturnIr returnIr) {
                 if (returnIr.expression() == null) {
-                    builder.emitSingleOperand(OP_CLR, "CLR", RegisterOperand.of(REG_RESULT), null);
+                    builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
                 } else {
                     emitExpression(returnIr.expression());
                 }
@@ -564,11 +538,11 @@ public final class Tms9900CodeGenerator {
                 return;
             }
             if (statement instanceof BreakIr) {
-                builder.emitJump(OP_JMP, "JMP", loopStack.peek().breakLabel, null);
+                builder.emit(Asm.jmp(loopStack.peek().breakLabel.id()), null);
                 return;
             }
             if (statement instanceof ContinueIr) {
-                builder.emitJump(OP_JMP, "JMP", loopStack.peek().continueLabel, null);
+                builder.emit(Asm.jmp(loopStack.peek().continueLabel.id()), null);
                 return;
             }
             if (statement instanceof ExpressionStatementIr expressionStatement) {
@@ -602,8 +576,8 @@ public final class Tms9900CodeGenerator {
 
         private void emitBranchIfZero(ExpressionIr condition, Label falseLabel) {
             emitExpression(condition);
-            builder.emitImmediateReg(OP_CI, "CI", REG_RESULT, 0, null);
-            builder.emitJump(OP_JEQ, "JEQ", falseLabel, null);
+            builder.emit(Asm.ci(REG_RESULT, 0), null);
+            builder.emit(Asm.jeq(falseLabel.id()), null);
         }
 
         private void emitExpression(ExpressionIr expression) {
@@ -612,19 +586,19 @@ public final class Tms9900CodeGenerator {
                 return;
             }
             if (expression instanceof IntegerLiteralIr integerLiteral) {
-                builder.emitImmediateReg(OP_LI, "LI", REG_RESULT, parseNumeric(integerLiteral.lexeme()), null);
+                builder.emit(Asm.li(REG_RESULT, parseNumeric(integerLiteral.lexeme())), null);
                 return;
             }
             if (expression instanceof CharacterLiteralIr characterLiteral) {
-                builder.emitImmediateReg(OP_LI, "LI", REG_RESULT, parseCharacter(characterLiteral.lexeme()), null);
+                builder.emit(Asm.li(REG_RESULT, parseCharacter(characterLiteral.lexeme())), null);
                 return;
             }
             if (expression instanceof BooleanLiteralIr booleanLiteral) {
-                builder.emitImmediateReg(OP_LI, "LI", REG_RESULT, booleanLiteral.value() ? 1 : 0, null);
+                builder.emit(Asm.li(REG_RESULT, booleanLiteral.value() ? 1 : 0), null);
                 return;
             }
             if (expression instanceof StringLiteralIr stringLiteral) {
-                builder.emitImmediateReg(OP_LI, "LI", REG_RESULT, 0, literalSymbol(stringLiteral.lexeme()));
+                builder.emit(Asm.li(REG_RESULT, literalSymbol(stringLiteral.lexeme())), null);
                 return;
             }
             if (expression instanceof UnaryIr unary) {
@@ -660,18 +634,18 @@ public final class Tms9900CodeGenerator {
                 case "+" -> emitExpression(unary.operand());
                 case "-" -> {
                     emitExpression(unary.operand());
-                    builder.emitSingleOperand(OP_NEG, "NEG", RegisterOperand.of(REG_RESULT), null);
+                    builder.emit(Asm.neg(Asm.r(REG_RESULT)), null);
                 }
                 case "!" -> {
                     emitExpression(unary.operand());
                     Label trueLabel = builder.label();
                     Label endLabel = builder.label();
-                    builder.emitImmediateReg(OP_CI, "CI", REG_RESULT, 0, null);
-                    builder.emitJump(OP_JEQ, "JEQ", trueLabel, null);
-                    builder.emitSingleOperand(OP_CLR, "CLR", RegisterOperand.of(REG_RESULT), null);
-                    builder.emitJump(OP_JMP, "JMP", endLabel, null);
+                    builder.emit(Asm.ci(REG_RESULT, 0), null);
+                    builder.emit(Asm.jeq(trueLabel.id()), null);
+                    builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
+                    builder.emit(Asm.jmp(endLabel.id()), null);
                     builder.mark(trueLabel);
-                    builder.emitImmediateReg(OP_LI, "LI", REG_RESULT, 1, null);
+                    builder.emit(Asm.li(REG_RESULT, 1), null);
                     builder.mark(endLabel);
                 }
                 default -> throw new UnsupportedOperationException("Unsupported unary operator " + unary.operator());
@@ -691,38 +665,41 @@ public final class Tms9900CodeGenerator {
             }
 
             switch (operator) {
-                case "+" -> builder.emitTwoOperand(OP_A, "A", RegisterOperand.of(REG_WORK), RegisterOperand.of(REG_RESULT), null);
+                case "+" -> builder.emit(Asm.a(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
                 case "-" -> {
-                    builder.emitTwoOperand(OP_S, "S", RegisterOperand.of(REG_RESULT), RegisterOperand.of(REG_WORK), null);
-                    builder.emitTwoOperand(OP_MOV, "MOV", RegisterOperand.of(REG_WORK), RegisterOperand.of(REG_RESULT), null);
+                    builder.emit(Asm.s(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+                    builder.emit(Asm.mov(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
                 }
-                case "==" -> emitComparisonResult(OP_JEQ, "JEQ", null, null);
-                case "!=" -> emitComparisonResult(OP_JNE, "JNE", null, null);
-                case "<" -> emitComparisonResult(OP_JLT, "JLT", null, null);
-                case "<=" -> emitComparisonResult(OP_JLE, "JLE", null, null);
-                case ">" -> emitComparisonResult(OP_JLE, "JLE", OP_JMP, "JMP");
-                case ">=" -> emitComparisonResult(OP_JLT, "JLT", OP_JMP, "JMP");
+                case "==" -> emitComparisonResult(Asm::jeq, null);
+                case "!=" -> emitComparisonResult(Asm::jne, null);
+                case "<" -> emitComparisonResult(Asm::jlt, null);
+                case "<=" -> emitComparisonResult(Asm::jle, null);
+                case ">" -> emitComparisonResult(Asm::jle, Asm::jmp);
+                case ">=" -> emitComparisonResult(Asm::jlt, Asm::jmp);
                 default -> throw new UnsupportedOperationException("Unsupported binary operator " + operator);
             }
         }
 
-        private void emitComparisonResult(int trueOpcode, String trueMnemonic, Integer falseOpcode, String falseMnemonic) {
+        private void emitComparisonResult(
+            java.util.function.IntFunction<Asm.Statement> trueBranch,
+            java.util.function.IntFunction<Asm.Statement> falseBranch
+        ) {
             Label trueLabel = builder.label();
             Label endLabel = builder.label();
-            builder.emitTwoOperand(OP_C, "C", RegisterOperand.of(REG_RESULT), RegisterOperand.of(REG_WORK), null);
-            if (falseOpcode == null) {
-                builder.emitJump(trueOpcode, trueMnemonic, trueLabel, null);
-                builder.emitSingleOperand(OP_CLR, "CLR", RegisterOperand.of(REG_RESULT), null);
-                builder.emitJump(OP_JMP, "JMP", endLabel, null);
+            builder.emit(Asm.c(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+            if (falseBranch == null) {
+                builder.emit(trueBranch.apply(trueLabel.id()), null);
+                builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
+                builder.emit(Asm.jmp(endLabel.id()), null);
                 builder.mark(trueLabel);
-                builder.emitImmediateReg(OP_LI, "LI", REG_RESULT, 1, null);
+                builder.emit(Asm.li(REG_RESULT, 1), null);
             } else {
                 Label falseLabel = builder.label();
-                builder.emitJump(trueOpcode, trueMnemonic, falseLabel, null);
-                builder.emitImmediateReg(OP_LI, "LI", REG_RESULT, 1, null);
-                builder.emitJump(falseOpcode, falseMnemonic, endLabel, null);
+                builder.emit(trueBranch.apply(falseLabel.id()), null);
+                builder.emit(Asm.li(REG_RESULT, 1), null);
+                builder.emit(falseBranch.apply(endLabel.id()), null);
                 builder.mark(falseLabel);
-                builder.emitSingleOperand(OP_CLR, "CLR", RegisterOperand.of(REG_RESULT), null);
+                builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
             }
             builder.mark(endLabel);
         }
@@ -752,77 +729,41 @@ public final class Tms9900CodeGenerator {
 
             Tms9900Module.NativeImport importEntry = importsByName.get(call.functionName());
             if (importEntry != null) {
-                builder.emitImmediateReg(OP_LI, "LI", REG_ORDINAL, importEntry.ordinal(), null);
-                builder.emitSingleOperand(OP_BL, "BL", AbsoluteOperand.of(FC_API_DISPATCH), "fc_api");
+                builder.emit(Asm.li(REG_ORDINAL, importEntry.ordinal()), null);
+                builder.emit(Asm.bl(Asm.absAddr(FC_API_DISPATCH)), "fc_api");
                 return;
             }
             if (!internalFunctions.containsKey(call.functionName())) {
                 throw new IllegalArgumentException("Unknown function " + call.functionName());
             }
-            builder.emitSingleOperand(OP_BL, "BL", SymbolOperand.of(call.functionName()), null);
+            builder.emit(Asm.bl(Asm.sym(call.functionName())), null);
         }
 
         private void loadReference(ReferenceIr reference) {
             switch (reference.kind()) {
-                case LOCAL -> builder.emitTwoOperand(
-                    OP_MOV,
-                    "MOV",
-                    IndexedOperand.of(localOffsets.get(reference.name()), REG_FRAME),
-                    RegisterOperand.of(REG_RESULT),
-                    null
-                );
-                case PARAMETER -> builder.emitTwoOperand(
-                    OP_MOV,
-                    "MOV",
-                    IndexedOperand.of(parameterOffsets.get(reference.name()), REG_FRAME),
-                    RegisterOperand.of(REG_RESULT),
-                    null
-                );
-                case GLOBAL -> builder.emitTwoOperand(
-                    OP_MOV,
-                    "MOV",
-                    SymbolOperand.of(reference.name()),
-                    RegisterOperand.of(REG_RESULT),
-                    null
-                );
-                case FUNCTION -> builder.emitImmediateReg(OP_LI, "LI", REG_RESULT, 0, reference.name());
+                case LOCAL -> builder.emit(Asm.mov(Asm.idx(localOffsets.get(reference.name()), REG_FRAME), Asm.r(REG_RESULT)), null);
+                case PARAMETER -> builder.emit(Asm.mov(Asm.idx(parameterOffsets.get(reference.name()), REG_FRAME), Asm.r(REG_RESULT)), null);
+                case GLOBAL -> builder.emit(Asm.mov(Asm.sym(reference.name()), Asm.r(REG_RESULT)), null);
+                case FUNCTION -> builder.emit(Asm.li(REG_RESULT, reference.name()), null);
             }
         }
 
         private void storeReference(ReferenceIr reference) {
             switch (reference.kind()) {
-                case LOCAL -> builder.emitTwoOperand(
-                    OP_MOV,
-                    "MOV",
-                    RegisterOperand.of(REG_RESULT),
-                    IndexedOperand.of(localOffsets.get(reference.name()), REG_FRAME),
-                    null
-                );
-                case PARAMETER -> builder.emitTwoOperand(
-                    OP_MOV,
-                    "MOV",
-                    RegisterOperand.of(REG_RESULT),
-                    IndexedOperand.of(parameterOffsets.get(reference.name()), REG_FRAME),
-                    null
-                );
-                case GLOBAL -> builder.emitTwoOperand(
-                    OP_MOV,
-                    "MOV",
-                    RegisterOperand.of(REG_RESULT),
-                    SymbolOperand.of(reference.name()),
-                    null
-                );
+                case LOCAL -> builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.idx(localOffsets.get(reference.name()), REG_FRAME)), null);
+                case PARAMETER -> builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.idx(parameterOffsets.get(reference.name()), REG_FRAME)), null);
+                case GLOBAL -> builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.sym(reference.name())), null);
                 case FUNCTION -> throw new UnsupportedOperationException("Cannot assign to function reference");
             }
         }
 
         private void pushResult() {
-            builder.emitImmediateReg(OP_AI, "AI", REG_STACK, -2, null);
-            builder.emitTwoOperand(OP_MOV, "MOV", RegisterOperand.of(REG_RESULT), IndirectOperand.of(REG_STACK), null);
+            builder.emit(Asm.ai(REG_STACK, -2), null);
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.ind(REG_STACK)), null);
         }
 
         private void popInto(int register) {
-            builder.emitTwoOperand(OP_MOV, "MOV", AutoIncrementOperand.of(REG_STACK), RegisterOperand.of(register), null);
+            builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(register)), null);
         }
 
         private static boolean isVoid(IrType type) {
@@ -860,62 +801,24 @@ public final class Tms9900CodeGenerator {
             labels.put(label.id, words.size() * 2);
         }
 
-        private void emitImmediateReg(int opcode, String mnemonic, int register, int value, String symbol) {
+        private void emit(Asm.Statement statement, String comment) {
             int start = words.size();
-            words.add((opcode | register) & 0xFFFF);
-            words.add(value & 0xFFFF);
-            if (symbol != null) {
-                patches.add(Patch.absolute(start + 1, symbol));
-            }
-            instructions.add(new InstructionSeed(start * 2, words.size() - start, mnemonic, List.of("R" + register, formatImmediate(value, symbol)), null));
+            appendEncoded(start, statement.encoded());
+            instructions.add(new InstructionSeed(start * 2, words.size() - start, statement.mnemonic(), statement.operands(), comment));
         }
 
-        private void emitSingleOperand(int opcode, String mnemonic, Operand operand, String comment) {
-            int start = words.size();
-            OperandEncoding encoding = encodeOperand(operand, start + 1);
-            words.add((opcode | (encoding.type << 4) | encoding.register) & 0xFFFF);
-            if (encoding.extraWord != null) {
-                words.add(encoding.extraWord);
+        private void appendEncoded(int start, Tms9900Assembler.EncodedInstruction encoded) {
+            words.addAll(encoded.words());
+            for (Tms9900Assembler.Patch patch : encoded.patches()) {
+                patches.add(new Patch(patch.kind(), start + patch.wordOffset(), patch.symbol(), patch.labelId()));
             }
-            if (encoding.symbol != null) {
-                patches.add(Patch.absolute(start + 1, encoding.symbol));
-            }
-            instructions.add(new InstructionSeed(start * 2, words.size() - start, mnemonic, List.of(operand.render()), comment));
-        }
-
-        private void emitTwoOperand(int opcode, String mnemonic, Operand source, Operand destination, String comment) {
-            int start = words.size();
-            OperandEncoding src = encodeOperand(source, start + 1);
-            int dstExtraIndex = start + 1 + (src.extraWord == null ? 0 : 1);
-            OperandEncoding dst = encodeOperand(destination, dstExtraIndex);
-            words.add((opcode | (dst.type << 10) | (dst.register << 6) | (src.type << 4) | src.register) & 0xFFFF);
-            if (src.extraWord != null) {
-                words.add(src.extraWord);
-            }
-            if (dst.extraWord != null) {
-                words.add(dst.extraWord);
-            }
-            if (src.symbol != null) {
-                patches.add(Patch.absolute(start + 1, src.symbol));
-            }
-            if (dst.symbol != null) {
-                patches.add(Patch.absolute(dstExtraIndex, dst.symbol));
-            }
-            instructions.add(new InstructionSeed(start * 2, words.size() - start, mnemonic, List.of(source.render(), destination.render()), comment));
-        }
-
-        private void emitJump(int opcode, String mnemonic, Label target, String comment) {
-            int start = words.size();
-            words.add(opcode & 0xFF00);
-            patches.add(Patch.relativeByte(start, target.id));
-            instructions.add(new InstructionSeed(start * 2, 1, mnemonic, List.of("L" + target.id), comment));
         }
 
         private FinalizedFunction finalize(Map<String, Integer> symbolAddresses) {
             int[] resolved = words.stream().mapToInt(Integer::intValue).toArray();
             int baseAddress = PAYLOAD_BASE_ADDRESS + entryOffset;
             for (Patch patch : patches) {
-                if (patch.kind == PatchKind.ABSOLUTE) {
+                if (patch.kind == Tms9900Assembler.PatchKind.ABSOLUTE) {
                     Integer address = symbolAddresses.get(patch.symbol);
                     if (address == null) {
                         throw new IllegalStateException("Unknown symbol " + patch.symbol);
@@ -954,26 +857,6 @@ public final class Tms9900CodeGenerator {
             return new FinalizedFunction(bytes, finalizedInstructions);
         }
 
-        private OperandEncoding encodeOperand(Operand operand, int extraWordIndex) {
-            if (operand instanceof RegisterOperand registerOperand) {
-                return new OperandEncoding(0, registerOperand.register, null, null, extraWordIndex);
-            }
-            if (operand instanceof IndirectOperand indirectOperand) {
-                return new OperandEncoding(1, indirectOperand.register, null, null, extraWordIndex);
-            }
-            if (operand instanceof SymbolOperand symbolOperand) {
-                return new OperandEncoding(2, 0, 0, symbolOperand.symbol, extraWordIndex);
-            }
-            if (operand instanceof IndexedOperand indexedOperand) {
-                return new OperandEncoding(2, indexedOperand.register, indexedOperand.offset & 0xFFFF, null, extraWordIndex);
-            }
-            if (operand instanceof AutoIncrementOperand autoIncrementOperand) {
-                return new OperandEncoding(3, autoIncrementOperand.register, null, null, extraWordIndex);
-            }
-            AbsoluteOperand absoluteOperand = (AbsoluteOperand) operand;
-            return new OperandEncoding(2, 0, absoluteOperand.address & 0xFFFF, null, extraWordIndex);
-        }
-
         private static String formatImmediate(int value, String symbol) {
             if (symbol != null) {
                 return symbol;
@@ -982,95 +865,10 @@ public final class Tms9900CodeGenerator {
         }
     }
 
-    private sealed interface Operand permits RegisterOperand, IndirectOperand, SymbolOperand, IndexedOperand, AutoIncrementOperand, AbsoluteOperand {
-        String render();
-    }
-
-    private record RegisterOperand(int register) implements Operand {
-        private static RegisterOperand of(int register) {
-            return new RegisterOperand(register);
-        }
-
-        @Override
-        public String render() {
-            return "R" + register;
-        }
-    }
-
-    private record IndirectOperand(int register) implements Operand {
-        private static IndirectOperand of(int register) {
-            return new IndirectOperand(register);
-        }
-
-        @Override
-        public String render() {
-            return "*R" + register;
-        }
-    }
-
-    private record AutoIncrementOperand(int register) implements Operand {
-        private static AutoIncrementOperand of(int register) {
-            return new AutoIncrementOperand(register);
-        }
-
-        @Override
-        public String render() {
-            return "*R" + register + "+";
-        }
-    }
-
-    private record SymbolOperand(String symbol) implements Operand {
-        private static SymbolOperand of(String symbol) {
-            return new SymbolOperand(symbol);
-        }
-
-        @Override
-        public String render() {
-            return "@" + symbol;
-        }
-    }
-
-    private record AbsoluteOperand(int address) implements Operand {
-        private static AbsoluteOperand of(int address) {
-            return new AbsoluteOperand(address);
-        }
-
-        @Override
-        public String render() {
-            return String.format("@>%04X", address & 0xFFFF);
-        }
-    }
-
-    private record IndexedOperand(int offset, int register) implements Operand {
-        private static IndexedOperand of(int offset, int register) {
-            return new IndexedOperand(offset, register);
-        }
-
-        @Override
-        public String render() {
-            return String.format("@>%04X(R%d)", offset & 0xFFFF, register);
-        }
-    }
-
-    private record OperandEncoding(int type, int register, Integer extraWord, String symbol, int extraWordIndex) {
-    }
-
     private record InstructionSeed(int offset, int wordCount, String mnemonic, List<String> operands, String comment) {
     }
 
-    private enum PatchKind {
-        ABSOLUTE,
-        RELATIVE_BYTE
-    }
-
-    private record Patch(PatchKind kind, int wordIndex, String symbol, int labelId) {
-        private static Patch absolute(int wordIndex, String symbol) {
-            return new Patch(PatchKind.ABSOLUTE, wordIndex, symbol, -1);
-        }
-
-        private static Patch relativeByte(int wordIndex, int labelId) {
-            return new Patch(PatchKind.RELATIVE_BYTE, wordIndex, null, labelId);
-        }
+    private record Patch(Tms9900Assembler.PatchKind kind, int wordIndex, String symbol, int labelId) {
     }
 
     private record Label(int id) {
