@@ -37,7 +37,8 @@ class Tms9900CodeGeneratorTest {
             .filter(function -> function.name().equals("main"))
             .findFirst()
             .orElseThrow();
-        assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("BL") && instruction.operands().contains("@>2000")));
+        assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("MOV") && instruction.operands().equals(java.util.List.of("@>2000", "R9"))));
+        assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("BL") && instruction.operands().equals(java.util.List.of("*R9"))));
     }
 
     private Tms9900Module generate(String source) {

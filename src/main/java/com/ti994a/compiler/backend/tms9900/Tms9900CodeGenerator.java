@@ -730,7 +730,8 @@ public final class Tms9900CodeGenerator {
             Tms9900Module.NativeImport importEntry = importsByName.get(call.functionName());
             if (importEntry != null) {
                 builder.emit(Asm.li(REG_ORDINAL, importEntry.ordinal()), null);
-                builder.emit(Asm.bl(Asm.absAddr(FC_API_DISPATCH)), "fc_api");
+                builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(REG_SCRATCH)), "fc_api dispatch pointer");
+                builder.emit(Asm.bl(Asm.ind(REG_SCRATCH)), "fc_api");
                 return;
             }
             if (!internalFunctions.containsKey(call.functionName())) {

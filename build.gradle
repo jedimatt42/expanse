@@ -33,3 +33,38 @@ dependencies {
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
+
+def exampleSources = fileTree(dir: 'examples', include: '*.tc')
+
+def exampleCompileTasks = exampleSources.files.collect { source ->
+    def dot = source.name.lastIndexOf('.')
+    def baseName = dot > 0 ? source.name.substring(0, dot) : source.name
+    def taskSuffix = baseName.replaceAll(/[^A-Za-z0-9]/, '_').capitalize()
+    def tiName = baseName.toUpperCase()
+    def outputDir = layout.buildDirectory.dir('examples')
+
+    tasks.register("compileExample${taskSuffix}", JavaExec) {
+        group = 'build'
+        description = "Compiles examples/${source.name} into PROGRAM and raw images."
+        dependsOn tasks.named('classes')
+        classpath = sourceSets.main.runtimeClasspath
+        mainClass = application.mainClass
+        inputs.file(source)
+        outputs.files(
+            outputDir.map { it.file(tiName) },
+            outputDir.map { it.file(tiName + '.bin') }
+        )
+        doFirst {
+            outputDir.get().asFile.mkdirs()
+        }
+        args 'compile', source.path, outputDir.map { it.file(tiName).asFile.path }.get(), outputDir.map { it.file(tiName + '.bin').asFile.path }.get()
+    }
+}
+
+tasks.register('compileExamples') {
+    group = 'build'
+    description = 'Compiles example source files into PROGRAM and raw images.'
+    inputs.files(exampleSources)
+    outputs.dir(layout.buildDirectory.dir('examples'))
+    dependsOn exampleCompileTasks
+}
