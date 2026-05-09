@@ -36,12 +36,19 @@ These rules are the starting point for version 1 generated code.
 - Word-sized return values should be placed in `R1`.
 - Version 1 return values should stay 16-bit unless a later backend pass introduces wider scalar types.
 - Larger or non-scalar return conventions remain to be specified when those language features are introduced.
+- Executable return status should remain in `R1` until the final `B *R11` back to Force Command.
+
+### Link Register
+
+- `R11` is the active link register for `BL` calls.
+- Generated functions should preserve `R11` in their prologue and restore it in their epilogue before returning with `B *R11`.
 
 ### `main` Entry Model
 
 - Source programs continue to define `main`.
 - The compiler emits the loader-facing startup stub.
 - That startup stub is responsible for preparing the argument pointer for `main` using the same native register/stack convention.
+- The loader-facing startup stub must restore the caller-visible register state it disturbs before returning to Force Command, while leaving the final status code in `R1`.
 
 ### FC API Calls
 

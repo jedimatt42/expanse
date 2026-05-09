@@ -56,6 +56,17 @@ public final class Tms9900CodeGenerator {
     private static final int REG_SCRATCH = 9;
     private static final int REG_STACK = 10;
     private static final int REG_RETURN = 11;
+    private static final int[] ENTRY_SAVED_REGISTERS = {
+        REG_RETURN,
+        REG_SCRATCH,
+        REG_FRAME,
+        7,
+        6,
+        5,
+        4,
+        3,
+        REG_WORK
+    };
 
     private final ApiRegistry apiRegistry = new ApiRegistry();
 
@@ -176,15 +187,18 @@ public final class Tms9900CodeGenerator {
 
     private FunctionBuilder buildEntryWrapper(String mainTarget) {
         FunctionBuilder builder = new FunctionBuilder("fc_main", 1, 0);
-        builder.emit(Asm.ai(REG_STACK, -2), null);
-        builder.emit(Asm.mov(Asm.r(REG_RETURN), Asm.ind(REG_STACK)), null);
+        for (int register : ENTRY_SAVED_REGISTERS) {
+            builder.emit(Asm.ai(REG_STACK, -2), null);
+            builder.emit(Asm.mov(Asm.r(register), Asm.ind(REG_STACK)), null);
+        }
         if (mainTarget != null) {
             builder.emit(Asm.bl(Asm.sym(mainTarget)), null);
         } else {
             builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
         }
-        builder.emit(Asm.mov(Asm.ind(REG_STACK), Asm.r(REG_RETURN)), null);
-        builder.emit(Asm.ai(REG_STACK, 2), null);
+        for (int i = ENTRY_SAVED_REGISTERS.length - 1; i >= 0; i--) {
+            builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(ENTRY_SAVED_REGISTERS[i])), null);
+        }
         builder.emit(Asm.b(Asm.ind(REG_RETURN)), null);
         return builder;
     }
@@ -454,6 +468,8 @@ public final class Tms9900CodeGenerator {
         }
 
         private void emitPrologue() {
+            builder.emit(Asm.ai(REG_STACK, -2), null);
+            builder.emit(Asm.mov(Asm.r(REG_RETURN), Asm.ind(REG_STACK)), null);
             builder.emit(Asm.ai(REG_STACK, -frameSize), null);
             builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.idx(0, REG_STACK)), null);
             builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_FRAME)), null);
@@ -467,6 +483,7 @@ public final class Tms9900CodeGenerator {
             builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.r(REG_STACK)), null);
             builder.emit(Asm.ai(REG_STACK, frameSize), null);
             builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.r(REG_FRAME)), null);
+            builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(REG_RETURN)), null);
             builder.emit(Asm.b(Asm.ind(REG_RETURN)), null);
         }
 
