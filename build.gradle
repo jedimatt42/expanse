@@ -1,6 +1,7 @@
 plugins {
     id 'java'
     id 'application'
+    id 'org.graalvm.buildtools.native' version '0.10.6'
 }
 
 group = 'com.ti994a'
@@ -8,7 +9,7 @@ version = '0.1.0-SNAPSHOT'
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(17)
+        languageVersion = JavaLanguageVersion.of(21)
     }
 }
 
@@ -20,12 +21,25 @@ application {
     mainClass = 'com.ti994a.compiler.Main'
 }
 
+graalvmNative {
+    binaries {
+        main {
+            imageName = 'compiler-sams'
+            mainClass = application.mainClass.get()
+        }
+    }
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }
 
 tasks.named('test') {
     useJUnitPlatform()
+}
+
+tasks.named('assemble') {
+    dependsOn tasks.named('nativeCompile')
 }
 
 dependencies {

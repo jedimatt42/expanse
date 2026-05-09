@@ -1,0 +1,74 @@
+# compiler-sams
+
+`compiler-sams` is a Java-based cross compiler for the TI-99/4A Force Command environment. It compiles a small C-like language (`.tc` sources) into native TMS9900 machine code, packages the result as a Force Command executable image, and emits a TIFILES `PROGRAM` file that can be loaded on the target system.
+
+The current compiler pipeline is:
+
+`source -> lexer -> parser -> semantic analysis -> IR -> TMS9900 code generation -> executable packing -> TIFILES output`
+
+## Build Requirements
+
+- Java 21. The Gradle build declares a Java 21 toolchain.
+- GraalVM Native Image if you want to build the native host executable with `nativeCompile` or `assemble`.
+- No standalone Gradle install is required; the repository includes the Gradle wrapper in `gradlew` and `gradlew.bat`.
+
+## Build
+
+Run the test suite:
+
+```sh
+./gradlew test
+```
+
+Build the native host compiler executable:
+
+```sh
+./gradlew nativeCompile
+```
+
+This writes the native executable to:
+
+`build/native/nativeCompile/compiler-sams`
+
+Compile the bundled example sources:
+
+```sh
+./gradlew compileExamples
+```
+
+This writes sample outputs under:
+
+`build/examples/`
+
+Because `assemble` depends on `nativeCompile`, a full assemble build also requires Native Image support.
+
+## High-Level Project Layout
+
+| Path | Purpose |
+| --- | --- |
+| `docs/` | Architecture, ABI, grammar, and TMS9900 reference documentation. |
+| `examples/` | Sample `.tc` source files used for smoke testing and example output generation. |
+| `src/main/java/com/ti994a/compiler/cli/` | Command-line entrypoints and argument handling. |
+| `src/main/java/com/ti994a/compiler/lexer/` | Source loading, tokenization, and lexer diagnostics. |
+| `src/main/java/com/ti994a/compiler/parser/` | Recursive-descent parsing and parser diagnostics. |
+| `src/main/java/com/ti994a/compiler/ast/` | Abstract syntax tree nodes for declarations, statements, and expressions. |
+| `src/main/java/com/ti994a/compiler/sema/` | Semantic analysis, type checking, and scope validation. |
+| `src/main/java/com/ti994a/compiler/ir/` | Machine-neutral intermediate representation. |
+| `src/main/java/com/ti994a/compiler/backend/tms9900/` | Native TMS9900 code generation, assembly modeling, and module dumping. |
+| `src/main/java/com/ti994a/compiler/api/` | Force Command API symbol metadata used during native packaging. |
+| `src/main/java/com/ti994a/compiler/pack/` | Executable image construction and Force Command packing. |
+| `src/main/java/com/ti994a/compiler/tifiles/` | TIFILES `PROGRAM` file encoding. |
+| `src/test/java/com/ti994a/compiler/` | Unit and pipeline tests across the compiler stages. |
+| `build.gradle` | Gradle build definition, native-image configuration, and example compile tasks. |
+| `execplan-compiler.md` | Working implementation plan and decision log for the project. |
+
+## Documentation Inventory
+
+- [`docs/architecture.md`](docs/architecture.md): Compiler architecture, pipeline stages, and native packaging flow.
+- [`docs/language-grammar.md`](docs/language-grammar.md): The source language grammar and version 1 language constraints.
+- [`docs/tms9900-abi.md`](docs/tms9900-abi.md): Current ABI baseline for generated native code under Force Command.
+- [`docs/tms9900.md`](docs/tms9900.md): TMS9900 instruction and encoding reference used by the backend.
+
+## Related Project Notes
+
+- [`execplan-compiler.md`](execplan-compiler.md): Ongoing design notes, decisions, and change history.
