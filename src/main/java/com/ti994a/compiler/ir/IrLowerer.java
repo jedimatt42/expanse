@@ -166,7 +166,11 @@ public final class IrLowerer {
     private List<ModuleIr.ParameterIr> lowerParameters(List<Parameter> parameters) {
         List<ModuleIr.ParameterIr> lowered = new ArrayList<>();
         for (Parameter parameter : parameters) {
-            lowered.add(new ModuleIr.ParameterIr(parameter.declarator().name(), toIrType(parameter.type(), parameter.declarator())));
+            ModuleIr.IrType type = toIrType(parameter.type(), parameter.declarator());
+            if (!type.arrayLengths().isEmpty()) {
+                type = new ModuleIr.IrType(type.base(), type.pointerDepth() + 1, List.of());
+            }
+            lowered.add(new ModuleIr.ParameterIr(parameter.declarator().name(), type));
         }
         return List.copyOf(lowered);
     }

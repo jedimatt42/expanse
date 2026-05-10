@@ -48,10 +48,14 @@ import java.util.Map;
 public final class Tms9900CodeGenerator {
     private static final int PAYLOAD_BASE_ADDRESS = 0xA008;
     private static final int FC_API_DISPATCH = 0x2000;
+    private static final IrType INT_TYPE = new IrType("int", 0, List.of());
+    private static final IrType BOOL_TYPE = new IrType("bool", 0, List.of());
+    private static final IrType CHAR_TYPE = new IrType("char", 0, List.of());
 
     private static final int REG_ORDINAL = 0;
     private static final int REG_RESULT = 1;
     private static final int REG_WORK = 2;
+    private static final int REG_TEMP = 3;
     private static final int REG_FRAME = 8;
     private static final int REG_SCRATCH = 9;
     private static final int REG_STACK = 10;
@@ -78,10 +82,13 @@ public final class Tms9900CodeGenerator {
 
     public Tms9900Module generate(ModuleIr module) {
         Map<String, Tms9900Module.NativeImport> importsByName = new LinkedHashMap<>();
+        Map<String, FunctionIr> functionsByName = new LinkedHashMap<>();
+        Map<String, GlobalIr> globalsByName = new LinkedHashMap<>();
         Map<String, FunctionIr> internalFunctions = new LinkedHashMap<>();
         LiteralPool literalPool = new LiteralPool();
 
         for (FunctionIr function : module.functions()) {
+            functionsByName.put(function.name(), function);
             if (function.external()) {
                 importsByName.put(
                     function.name(),
@@ -98,7 +105,8 @@ public final class Tms9900CodeGenerator {
         }
 
         for (GlobalIr global : module.globals()) {
-            scanInitializerForLiterals(global.initializer(), literalPool);
+            globalsByName.put(global.name(), global);
+            scanGlobalInitializerForLiterals(global, literalPool);
         }
 
         String mainTarget = internalFunctions.containsKey("main")
@@ -110,7 +118,7 @@ public final class Tms9900CodeGenerator {
         functions.add(entryWrapper);
 
         for (FunctionIr function : internalFunctions.values()) {
-            functions.add(lowerFunction(function, importsByName, internalFunctions));
+            functions.add(lowerFunction(function, importsByName, functionsByName, globalsByName));
         }
 
         int nextTextOffset = 0;
@@ -142,6 +150,7 @@ public final class Tms9900CodeGenerator {
                 continue;
             }
             int storageSize = storageSize(global.type());
+            globalOffset = align(globalOffset, storageAlignment(global.type()));
             globals.add(new GlobalLayout(global, globalOffset, storageSize));
             symbolAddresses.put(global.name(), PAYLOAD_BASE_ADDRESS + nextTextOffset + globalOffset);
             globalOffset += storageSize;
@@ -212,14 +221,15 @@ public final class Tms9900CodeGenerator {
     private FunctionBuilder lowerFunction(
         FunctionIr function,
         Map<String, Tms9900Module.NativeImport> importsByName,
-        Map<String, FunctionIr> internalFunctions
+        Map<String, FunctionIr> functionsByName,
+        Map<String, GlobalIr> globalsByName
     ) {
         if (function.parameters().size() > 7) {
             throw new UnsupportedOperationException("Functions with more than 7 parameters are not yet supported");
         }
 
         FunctionBuilder builder = new FunctionBuilder(function.name(), function.parameters().size(), function.locals().size());
-        FunctionEmitter emitter = new FunctionEmitter(function, builder, importsByName, internalFunctions);
+        FunctionEmitter emitter = new FunctionEmitter(function, builder, importsByName, functionsByName, globalsByName);
         emitter.emitFunction();
         return builder;
     }
@@ -289,6 +299,15 @@ public final class Tms9900CodeGenerator {
         }
     }
 
+    private void scanGlobalInitializerForLiterals(GlobalIr global, LiteralPool literals) {
+        if (global.initializer() instanceof ExpressionInitializerIr expressionInitializer
+            && expressionInitializer.expression() instanceof StringLiteralIr
+            && isCharArray(global.type())) {
+            return;
+        }
+        scanInitializerForLiterals(global.initializer(), literals);
+    }
+
     private void scanExpressionForLiterals(ExpressionIr expression, LiteralPool literals) {
         if (expression instanceof StringLiteralIr stringLiteral) {
             literals.intern(stringLiteral.lexeme());
@@ -319,20 +338,50 @@ public final class Tms9900CodeGenerator {
         if (global.initializer() == null) {
             return bytes;
         }
-        if (!(global.initializer() instanceof ExpressionInitializerIr expressionInitializer)) {
-            throw new UnsupportedOperationException("Non-scalar global initializers are not yet supported: " + global.name());
+        writeGlobalInitializer(global.type(), global.initializer(), bytes, 0, symbolAddresses);
+        return bytes;
+    }
+
+    private void writeGlobalInitializer(
+        IrType targetType,
+        InitializerIr initializer,
+        byte[] bytes,
+        int offset,
+        Map<String, Integer> symbolAddresses
+    ) {
+        if (initializer instanceof ExpressionInitializerIr expressionInitializer) {
+            if (isArray(targetType)) {
+                if (isCharArray(targetType) && expressionInitializer.expression() instanceof StringLiteralIr stringLiteral) {
+                    byte[] encoded = decodeStringLiteral(stringLiteral.lexeme()).getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+                    if (encoded.length > storageSize(targetType)) {
+                        throw new UnsupportedOperationException("String initializer is too large for array");
+                    }
+                    System.arraycopy(encoded, 0, bytes, offset, encoded.length);
+                    if (encoded.length < storageSize(targetType)) {
+                        bytes[offset + encoded.length] = 0;
+                    }
+                    return;
+                }
+                throw new UnsupportedOperationException("Array initializer requires a brace list or string literal");
+            }
+            writeScalar(bytes, offset, targetType, evaluateConstantExpression(expressionInitializer.expression(), symbolAddresses));
+            return;
         }
 
-        int value = evaluateConstantExpression(expressionInitializer.expression(), symbolAddresses);
-        if (storageSize == 1) {
-            bytes[0] = (byte) (value & 0xFF);
-        } else if (storageSize == 2) {
-            bytes[0] = (byte) ((value >>> 8) & 0xFF);
-            bytes[1] = (byte) (value & 0xFF);
-        } else {
-            throw new UnsupportedOperationException("Global initializer width not yet supported for " + global.name());
+        if (!isArray(targetType)) {
+            throw new UnsupportedOperationException("Brace initializer requires an array type");
         }
-        return bytes;
+
+        InitializerListIr initializerList = (InitializerListIr) initializer;
+        IrType elementType = elementType(targetType);
+        int elementCount = targetType.arrayLengths().get(0);
+        if (initializerList.initializers().size() > elementCount) {
+            throw new UnsupportedOperationException("Too many initializers for array");
+        }
+        int elementSize = storageSize(elementType);
+        for (int i = 0; i < initializerList.initializers().size(); i++) {
+            writeGlobalInitializer(elementType, initializerList.initializers().get(i), bytes, offset + (i * elementSize), symbolAddresses);
+        }
     }
 
     private int evaluateConstantExpression(ExpressionIr expression, Map<String, Integer> symbolAddresses) {
@@ -348,15 +397,62 @@ public final class Tms9900CodeGenerator {
         if (expression instanceof StringLiteralIr stringLiteral) {
             return symbolAddresses.get(literalSymbol(stringLiteral.lexeme()));
         }
+        if (expression instanceof ReferenceIr reference) {
+            Integer symbolAddress = symbolAddresses.get(reference.name());
+            if (symbolAddress == null) {
+                throw new UnsupportedOperationException("Unsupported global initializer reference " + reference.name());
+            }
+            if (reference.kind() == ReferenceKind.FUNCTION || isArray(reference.type()) || reference.type().pointerDepth() > 0) {
+                return symbolAddress;
+            }
+            throw new UnsupportedOperationException("Scalar global references are not constant initializers");
+        }
         if (expression instanceof UnaryIr unary) {
-            int value = evaluateConstantExpression(unary.operand(), symbolAddresses);
             return switch (unary.operator()) {
-                case "+" -> value;
-                case "-" -> -value;
+                case "+" -> evaluateConstantExpression(unary.operand(), symbolAddresses);
+                case "-" -> -evaluateConstantExpression(unary.operand(), symbolAddresses);
+                case "&" -> evaluateAddressConstant(unary.operand(), symbolAddresses);
                 default -> throw new UnsupportedOperationException("Unsupported constant unary operator " + unary.operator());
             };
         }
+        if (expression instanceof BinaryIr binary) {
+            int left = evaluateConstantExpression(binary.left(), symbolAddresses);
+            int right = evaluateConstantExpression(binary.right(), symbolAddresses);
+            return switch (binary.operator()) {
+                case "+" -> left + right;
+                case "-" -> left - right;
+                case "*" -> left * right;
+                case "/" -> right == 0 ? 0 : left / right;
+                case "%" -> right == 0 ? 0 : left % right;
+                default -> throw new UnsupportedOperationException("Unsupported global initializer binary operator " + binary.operator());
+            };
+        }
         throw new UnsupportedOperationException("Unsupported global initializer expression");
+    }
+
+    private int evaluateAddressConstant(ExpressionIr expression, Map<String, Integer> symbolAddresses) {
+        if (expression instanceof ReferenceIr reference) {
+            Integer symbolAddress = symbolAddresses.get(reference.name());
+            if (symbolAddress == null) {
+                throw new UnsupportedOperationException("Unsupported address constant " + reference.name());
+            }
+            return symbolAddress;
+        }
+        throw new UnsupportedOperationException("Unsupported address constant expression");
+    }
+
+    private void writeScalar(byte[] bytes, int offset, IrType type, int value) {
+        int width = storageSize(type);
+        if (width == 1) {
+            bytes[offset] = (byte) (value & 0xFF);
+            return;
+        }
+        if (width == 2) {
+            bytes[offset] = (byte) ((value >>> 8) & 0xFF);
+            bytes[offset + 1] = (byte) (value & 0xFF);
+            return;
+        }
+        throw new UnsupportedOperationException("Global initializer width not yet supported");
     }
 
     private static int storageSize(IrType type) {
@@ -379,6 +475,65 @@ public final class Tms9900CodeGenerator {
             case "void" -> 0;
             default -> 2;
         };
+    }
+
+    private static int storageAlignment(IrType type) {
+        if (!type.arrayLengths().isEmpty()) {
+            return storageAlignment(elementType(type));
+        }
+        return elementSize(type) >= 2 ? 2 : 1;
+    }
+
+    private static int align(int value, int alignment) {
+        if (alignment <= 1) {
+            return value;
+        }
+        int mask = alignment - 1;
+        return (value + mask) & ~mask;
+    }
+
+    private static boolean isArray(IrType type) {
+        return !type.arrayLengths().isEmpty();
+    }
+
+    private static boolean isCharArray(IrType type) {
+        return isArray(type) && type.pointerDepth() == 0 && type.base().equals("char");
+    }
+
+    private static boolean isNumeric(IrType type) {
+        return type.pointerDepth() == 0 && !isArray(type) && (type.base().equals("int") || type.base().equals("char") || type.base().equals("bool"));
+    }
+
+    private static boolean isPointerLike(IrType type) {
+        return type.pointerDepth() > 0 || isArray(type);
+    }
+
+    private static boolean isByteSized(IrType type) {
+        return !isArray(type) && type.pointerDepth() == 0 && type.base().equals("char");
+    }
+
+    private static IrType decayIfNeeded(IrType type) {
+        if (!isArray(type)) {
+            return type;
+        }
+        return new IrType(type.base(), type.pointerDepth() + 1, List.of());
+    }
+
+    private static IrType elementType(IrType type) {
+        if (isArray(type)) {
+            if (type.arrayLengths().size() == 1) {
+                return new IrType(type.base(), type.pointerDepth(), List.of());
+            }
+            return new IrType(type.base(), type.pointerDepth(), type.arrayLengths().subList(1, type.arrayLengths().size()));
+        }
+        if (type.pointerDepth() > 0) {
+            return new IrType(type.base(), type.pointerDepth() - 1, List.of());
+        }
+        throw new IllegalStateException("Type is not indexable");
+    }
+
+    private static IrType addressOf(IrType type) {
+        return new IrType(type.base(), type.pointerDepth() + 1, List.of());
     }
 
     private static int parseNumeric(String lexeme) {
@@ -435,7 +590,8 @@ public final class Tms9900CodeGenerator {
         private final FunctionIr function;
         private final FunctionBuilder builder;
         private final Map<String, Tms9900Module.NativeImport> importsByName;
-        private final Map<String, FunctionIr> internalFunctions;
+        private final Map<String, FunctionIr> functionsByName;
+        private final Map<String, GlobalIr> globalsByName;
         private final Map<String, Integer> parameterOffsets = new LinkedHashMap<>();
         private final Map<String, Integer> localOffsets = new LinkedHashMap<>();
         private final Deque<LoopLabels> loopStack = new ArrayDeque<>();
@@ -445,23 +601,28 @@ public final class Tms9900CodeGenerator {
             FunctionIr function,
             FunctionBuilder builder,
             Map<String, Tms9900Module.NativeImport> importsByName,
-            Map<String, FunctionIr> internalFunctions
+            Map<String, FunctionIr> functionsByName,
+            Map<String, GlobalIr> globalsByName
         ) {
             this.function = function;
             this.builder = builder;
             this.importsByName = importsByName;
-            this.internalFunctions = internalFunctions;
+            this.functionsByName = functionsByName;
+            this.globalsByName = globalsByName;
 
             int offset = 2;
             for (ParameterIr parameter : function.parameters()) {
+                IrType parameterType = parameterStorageType(parameter.type());
+                offset = align(offset, storageAlignment(parameterType));
                 parameterOffsets.put(parameter.name(), offset);
-                offset += 2;
+                offset += storageSize(parameterType);
             }
             for (LocalIr local : function.locals()) {
+                offset = align(offset, storageAlignment(local.type()));
                 localOffsets.put(local.name(), offset);
-                offset += 2;
+                offset += storageSize(local.type());
             }
-            this.frameSize = Math.max(2, offset);
+            this.frameSize = Math.max(2, align(offset, 2));
         }
 
         private void emitFunction() {
@@ -480,7 +641,8 @@ public final class Tms9900CodeGenerator {
             builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.idx(0, REG_STACK)), null);
             builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_FRAME)), null);
             for (int i = 0; i < function.parameters().size(); i++) {
-                builder.emit(Asm.mov(Asm.r(REG_RESULT + i), Asm.idx(parameterOffsets.get(function.parameters().get(i).name()), REG_FRAME)), null);
+                ParameterIr parameter = function.parameters().get(i);
+                emitStoreToFrame(parameterStorageType(parameter.type()), REG_RESULT + i, parameterOffsets.get(parameter.name()));
             }
         }
 
@@ -579,7 +741,9 @@ public final class Tms9900CodeGenerator {
             for (VariableInitIr declaration : declarationStatement.declarations()) {
                 if (declaration.initializer() instanceof ExpressionInitializerIr expressionInitializer) {
                     emitExpression(expressionInitializer.expression());
-                    storeReference(new ReferenceIr(declaration.name(), ReferenceKind.LOCAL, declaration.type()));
+                    storeLValue(new ReferenceIr(declaration.name(), ReferenceKind.LOCAL, declaration.type()), declaration.type());
+                } else if (declaration.initializer() != null) {
+                    throw new UnsupportedOperationException("Non-scalar local initializers are not yet supported");
                 }
             }
         }
@@ -591,7 +755,9 @@ public final class Tms9900CodeGenerator {
                 for (VariableInitIr declaration : declarationInitializer.declarations()) {
                     if (declaration.initializer() instanceof ExpressionInitializerIr expressionInitializer) {
                         emitExpression(expressionInitializer.expression());
-                        storeReference(new ReferenceIr(declaration.name(), ReferenceKind.LOCAL, declaration.type()));
+                        storeLValue(new ReferenceIr(declaration.name(), ReferenceKind.LOCAL, declaration.type()), declaration.type());
+                    } else if (declaration.initializer() != null) {
+                        throw new UnsupportedOperationException("Non-scalar local initializers are not yet supported");
                     }
                 }
             }
@@ -605,7 +771,7 @@ public final class Tms9900CodeGenerator {
 
         private void emitExpression(ExpressionIr expression) {
             if (expression instanceof ReferenceIr reference) {
-                loadReference(reference);
+                emitReferenceValue(reference);
                 return;
             }
             if (expression instanceof IntegerLiteralIr integerLiteral) {
@@ -646,8 +812,9 @@ public final class Tms9900CodeGenerator {
                 }
                 return;
             }
-            if (expression instanceof IndexIr) {
-                throw new UnsupportedOperationException("Indexed native code generation is not yet implemented");
+            if (expression instanceof IndexIr index) {
+                emitIndexedValue(index);
+                return;
             }
             throw new UnsupportedOperationException("Unsupported expression " + expression.getClass().getSimpleName());
         }
@@ -671,28 +838,71 @@ public final class Tms9900CodeGenerator {
                     builder.emit(Asm.li(REG_RESULT, 1), null);
                     builder.mark(endLabel);
                 }
+                case "&" -> emitAddress(unary.operand());
+                case "*" -> {
+                    IrType rawType = lvalueType(unary);
+                    emitExpression(unary.operand());
+                    if (!isArray(rawType)) {
+                        builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+                        emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
+                    }
+                }
                 default -> throw new UnsupportedOperationException("Unsupported unary operator " + unary.operator());
             }
         }
 
         private void emitBinary(BinaryIr binary) {
-            String operator = binary.operator();
-            if (operator.equals("+") || operator.equals("-")
-                || operator.equals("==") || operator.equals("!=")
-                || operator.equals("<") || operator.equals("<=")
-                || operator.equals(">") || operator.equals(">=")) {
-                emitExpression(binary.left());
-                pushResult();
-                emitExpression(binary.right());
-                popInto(REG_WORK);
+            if (binary.operator().equals("&&") || binary.operator().equals("||")) {
+                emitLogicalBinary(binary);
+                return;
             }
 
+            emitExpression(binary.left());
+            pushResult();
+            emitExpression(binary.right());
+            popInto(REG_WORK);
+            emitBinaryOperation(binary.operator(), valueType(binary.left()), valueType(binary.right()));
+        }
+
+        private void emitLogicalBinary(BinaryIr binary) {
+            Label shortCircuit = builder.label();
+            Label endLabel = builder.label();
+
+            emitExpression(binary.left());
+            builder.emit(Asm.ci(REG_RESULT, 0), null);
+            if (binary.operator().equals("&&")) {
+                builder.emit(Asm.jeq(shortCircuit.id()), null);
+            } else {
+                builder.emit(Asm.jne(shortCircuit.id()), null);
+            }
+
+            emitExpression(binary.right());
+            builder.emit(Asm.ci(REG_RESULT, 0), null);
+            if (binary.operator().equals("&&")) {
+                builder.emit(Asm.jeq(shortCircuit.id()), null);
+                builder.emit(Asm.li(REG_RESULT, 1), null);
+            } else {
+                builder.emit(Asm.jne(shortCircuit.id()), null);
+                builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
+            }
+            builder.emit(Asm.jmp(endLabel.id()), null);
+
+            builder.mark(shortCircuit);
+            if (binary.operator().equals("&&")) {
+                builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
+            } else {
+                builder.emit(Asm.li(REG_RESULT, 1), null);
+            }
+            builder.mark(endLabel);
+        }
+
+        private void emitBinaryOperation(String operator, IrType leftType, IrType rightType) {
             switch (operator) {
-                case "+" -> builder.emit(Asm.a(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
-                case "-" -> {
-                    builder.emit(Asm.s(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
-                    builder.emit(Asm.mov(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
-                }
+                case "+" -> emitAddOrSubtract(true, leftType, rightType);
+                case "-" -> emitAddOrSubtract(false, leftType, rightType);
+                case "*" -> emitMultiply();
+                case "/" -> emitDivisionOrModulo(false);
+                case "%" -> emitDivisionOrModulo(true);
                 case "==" -> emitComparisonResult(Asm::jeq, null);
                 case "!=" -> emitComparisonResult(Asm::jne, null);
                 case "<" -> emitComparisonResult(Asm::jlt, null);
@@ -701,6 +911,128 @@ public final class Tms9900CodeGenerator {
                 case ">=" -> emitComparisonResult(Asm::jlt, Asm::jmp);
                 default -> throw new UnsupportedOperationException("Unsupported binary operator " + operator);
             }
+        }
+
+        private void emitAddOrSubtract(boolean addition, IrType leftType, IrType rightType) {
+            if (isPointerLike(leftType) && isNumeric(rightType)) {
+                emitMultiplyRegisterByConstant(REG_RESULT, storageSize(elementType(leftType)));
+                if (addition) {
+                    builder.emit(Asm.a(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+                } else {
+                    builder.emit(Asm.s(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+                }
+                builder.emit(Asm.mov(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+                return;
+            }
+            if (addition && isNumeric(leftType) && isPointerLike(rightType)) {
+                emitMultiplyRegisterByConstant(REG_WORK, storageSize(elementType(rightType)));
+                builder.emit(Asm.a(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+                return;
+            }
+            if (addition) {
+                builder.emit(Asm.a(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+            } else {
+                builder.emit(Asm.s(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+                builder.emit(Asm.mov(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+            }
+        }
+
+        private void emitMultiplyRegisterByConstant(int register, int factor) {
+            if (factor <= 1) {
+                return;
+            }
+            builder.emit(Asm.mov(Asm.r(register), Asm.r(REG_SCRATCH)), null);
+            for (int i = 1; i < factor; i++) {
+                builder.emit(Asm.a(Asm.r(REG_SCRATCH), Asm.r(register)), null);
+            }
+        }
+
+        private void emitMultiply() {
+            Label leftNegative = builder.label();
+            Label rightCheck = builder.label();
+            Label rightNegative = builder.label();
+            Label multiply = builder.label();
+            Label finish = builder.label();
+
+            builder.emit(Asm.clr(Asm.r(REG_SCRATCH)), null);
+            builder.emit(Asm.ci(REG_WORK, 0), null);
+            builder.emit(Asm.jlt(leftNegative.id()), null);
+            builder.emit(Asm.jmp(rightCheck.id()), null);
+            builder.mark(leftNegative);
+            builder.emit(Asm.neg(Asm.r(REG_WORK)), null);
+            builder.emit(Asm.inc(Asm.r(REG_SCRATCH)), null);
+            builder.mark(rightCheck);
+            builder.emit(Asm.ci(REG_RESULT, 0), null);
+            builder.emit(Asm.jlt(rightNegative.id()), null);
+            builder.emit(Asm.jmp(multiply.id()), null);
+            builder.mark(rightNegative);
+            builder.emit(Asm.neg(Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.inc(Asm.r(REG_SCRATCH)), null);
+            builder.mark(multiply);
+            builder.emit(Asm.andi(REG_SCRATCH, 1), null);
+            builder.emit(Asm.mpy(Asm.r(REG_RESULT), REG_WORK), null);
+            builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.ci(REG_SCRATCH, 0), null);
+            builder.emit(Asm.jeq(finish.id()), null);
+            builder.emit(Asm.neg(Asm.r(REG_RESULT)), null);
+            builder.mark(finish);
+        }
+
+        private void emitDivisionOrModulo(boolean modulo) {
+            Label dividendNegative = builder.label();
+            Label divisorCheck = builder.label();
+            Label divisorNegative = builder.label();
+            Label divide = builder.label();
+            Label zeroDivisor = builder.label();
+            Label applySign = builder.label();
+            Label finish = builder.label();
+
+            builder.emit(Asm.clr(Asm.r(REG_SCRATCH)), null);
+            builder.emit(Asm.clr(Asm.r(REG_TEMP)), null);
+            builder.emit(Asm.ci(REG_WORK, 0), null);
+            builder.emit(Asm.jlt(dividendNegative.id()), null);
+            builder.emit(Asm.jmp(divisorCheck.id()), null);
+            builder.mark(dividendNegative);
+            builder.emit(Asm.neg(Asm.r(REG_WORK)), null);
+            builder.emit(Asm.inc(Asm.r(REG_SCRATCH)), null);
+            builder.emit(Asm.li(REG_TEMP, 1), null);
+            builder.mark(divisorCheck);
+            builder.emit(Asm.ci(REG_RESULT, 0), null);
+            builder.emit(Asm.jeq(zeroDivisor.id()), null);
+            builder.emit(Asm.jlt(divisorNegative.id()), null);
+            builder.emit(Asm.jmp(divide.id()), null);
+            builder.mark(divisorNegative);
+            builder.emit(Asm.neg(Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.inc(Asm.r(REG_SCRATCH)), null);
+            builder.mark(divide);
+            builder.emit(Asm.andi(REG_SCRATCH, 1), null);
+            pushRegister(REG_SCRATCH);
+            pushRegister(REG_TEMP);
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+            builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.mov(Asm.r(REG_WORK), Asm.r(REG_TEMP)), null);
+            builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.r(REG_WORK)), null);
+            builder.emit(Asm.div(Asm.r(REG_SCRATCH), REG_RESULT), null);
+            popInto(REG_TEMP);
+            popInto(REG_SCRATCH);
+            builder.emit(Asm.jmp(applySign.id()), null);
+
+            builder.mark(zeroDivisor);
+            builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.clr(Asm.r(REG_WORK)), null);
+
+            builder.mark(applySign);
+            if (modulo) {
+                builder.emit(Asm.mov(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+                builder.emit(Asm.ci(REG_TEMP, 0), null);
+                builder.emit(Asm.jeq(finish.id()), null);
+                builder.emit(Asm.neg(Asm.r(REG_RESULT)), null);
+            } else {
+                builder.emit(Asm.ci(REG_SCRATCH, 0), null);
+                builder.emit(Asm.jeq(finish.id()), null);
+                builder.emit(Asm.neg(Asm.r(REG_RESULT)), null);
+            }
+            builder.mark(finish);
         }
 
         private void emitComparisonResult(
@@ -728,14 +1060,29 @@ public final class Tms9900CodeGenerator {
         }
 
         private void emitAssignment(AssignmentIr assignment) {
-            if (!(assignment.target() instanceof ReferenceIr reference)) {
-                throw new UnsupportedOperationException("Only simple reference assignments are currently supported");
+            IrType targetType = lvalueType(assignment.target());
+            emitAddress(assignment.target());
+            pushResult();
+
+            if (assignment.operator().equals("=")) {
+                emitExpression(assignment.value());
+                popInto(REG_SCRATCH);
+                emitStoreToAddress(targetType, REG_SCRATCH, REG_RESULT);
+                return;
             }
-            if (!assignment.operator().equals("=")) {
-                throw new UnsupportedOperationException("Compound native assignments are not yet supported");
-            }
+
             emitExpression(assignment.value());
-            storeReference(reference);
+            popInto(REG_SCRATCH);
+            pushRegister(REG_SCRATCH);
+            pushResult();
+            emitLoadFromAddress(targetType, REG_SCRATCH, REG_RESULT);
+            popInto(REG_WORK);
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+            builder.emit(Asm.mov(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.r(REG_WORK)), null);
+            emitBinaryOperation(assignment.operator().substring(0, assignment.operator().length() - 1), decayIfNeeded(targetType), valueType(assignment.value()));
+            popInto(REG_SCRATCH);
+            emitStoreToAddress(targetType, REG_SCRATCH, REG_RESULT);
         }
 
         private void emitCall(CallIr call) {
@@ -770,28 +1117,190 @@ public final class Tms9900CodeGenerator {
             for (int i = 0; i < call.arguments().size(); i++) {
                 popInto(REG_RESULT + i);
             }
-            if (!internalFunctions.containsKey(call.functionName())) {
+            FunctionIr target = functionsByName.get(call.functionName());
+            if (target == null || target.external()) {
                 throw new IllegalArgumentException("Unknown function " + call.functionName());
             }
             builder.emit(Asm.bl(Asm.sym(call.functionName())), null);
         }
 
-        private void loadReference(ReferenceIr reference) {
+        private void emitReferenceValue(ReferenceIr reference) {
+            if (reference.kind() == ReferenceKind.FUNCTION || isArray(reference.type())) {
+                emitAddress(reference);
+                return;
+            }
+            emitAddress(reference);
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+            emitLoadFromAddress(reference.kind() == ReferenceKind.PARAMETER ? parameterStorageType(reference.type()) : reference.type(), REG_SCRATCH, REG_RESULT);
+        }
+
+        private void emitIndexedValue(IndexIr index) {
+            IrType rawType = lvalueType(index);
+            emitAddress(index);
+            if (isArray(rawType)) {
+                return;
+            }
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+            emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
+        }
+
+        private void storeLValue(ExpressionIr target, IrType type) {
+            pushResult();
+            emitAddress(target);
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+            popInto(REG_RESULT);
+            emitStoreToAddress(type, REG_SCRATCH, REG_RESULT);
+        }
+
+        private void emitAddress(ExpressionIr expression) {
+            if (expression instanceof ReferenceIr reference) {
+                emitReferenceAddress(reference);
+                return;
+            }
+            if (expression instanceof UnaryIr unary && unary.operator().equals("*")) {
+                emitExpression(unary.operand());
+                return;
+            }
+            if (expression instanceof IndexIr index) {
+                emitIndexedAddress(index);
+                return;
+            }
+            throw new UnsupportedOperationException("Expression is not addressable");
+        }
+
+        private void emitReferenceAddress(ReferenceIr reference) {
             switch (reference.kind()) {
-                case LOCAL -> builder.emit(Asm.mov(Asm.idx(localOffsets.get(reference.name()), REG_FRAME), Asm.r(REG_RESULT)), null);
-                case PARAMETER -> builder.emit(Asm.mov(Asm.idx(parameterOffsets.get(reference.name()), REG_FRAME), Asm.r(REG_RESULT)), null);
-                case GLOBAL -> builder.emit(Asm.mov(Asm.sym(reference.name()), Asm.r(REG_RESULT)), null);
+                case LOCAL -> {
+                    builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.r(REG_RESULT)), null);
+                    builder.emit(Asm.ai(REG_RESULT, localOffsets.get(reference.name())), null);
+                }
+                case PARAMETER -> {
+                    builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.r(REG_RESULT)), null);
+                    builder.emit(Asm.ai(REG_RESULT, parameterOffsets.get(reference.name())), null);
+                }
+                case GLOBAL -> builder.emit(Asm.li(REG_RESULT, reference.name()), null);
                 case FUNCTION -> builder.emit(Asm.li(REG_RESULT, reference.name()), null);
             }
         }
 
-        private void storeReference(ReferenceIr reference) {
-            switch (reference.kind()) {
-                case LOCAL -> builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.idx(localOffsets.get(reference.name()), REG_FRAME)), null);
-                case PARAMETER -> builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.idx(parameterOffsets.get(reference.name()), REG_FRAME)), null);
-                case GLOBAL -> builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.sym(reference.name())), null);
-                case FUNCTION -> throw new UnsupportedOperationException("Cannot assign to function reference");
+        private void emitIndexedAddress(IndexIr index) {
+            IrType targetType = valueType(index.target());
+            emitExpression(index.target());
+            pushResult();
+            emitExpression(index.index());
+            popInto(REG_WORK);
+            emitMultiplyRegisterByConstant(REG_RESULT, storageSize(elementType(targetType)));
+            builder.emit(Asm.a(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+            builder.emit(Asm.mov(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+        }
+
+        private void emitLoadFromAddress(IrType type, int addressRegister, int destinationRegister) {
+            if (isByteSized(type)) {
+                builder.emit(Asm.clr(Asm.r(destinationRegister)), null);
+                builder.emit(Asm.movb(Asm.ind(addressRegister), Asm.r(destinationRegister)), null);
+                builder.emit(Asm.srl(destinationRegister, 8), null);
+                return;
             }
+            builder.emit(Asm.mov(Asm.ind(addressRegister), Asm.r(destinationRegister)), null);
+        }
+
+        private void emitStoreToAddress(IrType type, int addressRegister, int sourceRegister) {
+            if (isByteSized(type)) {
+                if (sourceRegister != REG_TEMP) {
+                    builder.emit(Asm.mov(Asm.r(sourceRegister), Asm.r(REG_TEMP)), null);
+                }
+                builder.emit(Asm.swpb(Asm.r(REG_TEMP)), null);
+                builder.emit(Asm.movb(Asm.r(REG_TEMP), Asm.ind(addressRegister)), null);
+                return;
+            }
+            builder.emit(Asm.mov(Asm.r(sourceRegister), Asm.ind(addressRegister)), null);
+        }
+
+        private void emitStoreToFrame(IrType type, int sourceRegister, int frameOffset) {
+            if (isByteSized(type)) {
+                if (sourceRegister != REG_TEMP) {
+                    builder.emit(Asm.mov(Asm.r(sourceRegister), Asm.r(REG_TEMP)), null);
+                }
+                builder.emit(Asm.swpb(Asm.r(REG_TEMP)), null);
+                builder.emit(Asm.movb(Asm.r(REG_TEMP), Asm.idx(frameOffset, REG_FRAME)), null);
+                return;
+            }
+            builder.emit(Asm.mov(Asm.r(sourceRegister), Asm.idx(frameOffset, REG_FRAME)), null);
+        }
+
+        private IrType valueType(ExpressionIr expression) {
+            if (expression instanceof ReferenceIr reference) {
+                return reference.kind() == ReferenceKind.PARAMETER ? parameterStorageType(reference.type()) : decayIfNeeded(reference.type());
+            }
+            if (expression instanceof IntegerLiteralIr) {
+                return INT_TYPE;
+            }
+            if (expression instanceof CharacterLiteralIr) {
+                return CHAR_TYPE;
+            }
+            if (expression instanceof BooleanLiteralIr) {
+                return BOOL_TYPE;
+            }
+            if (expression instanceof StringLiteralIr) {
+                return new IrType("char", 1, List.of());
+            }
+            if (expression instanceof UnaryIr unary) {
+                return switch (unary.operator()) {
+                    case "+", "-" -> INT_TYPE;
+                    case "!" -> BOOL_TYPE;
+                    case "&" -> addressOf(lvalueType(unary.operand()));
+                    case "*" -> decayIfNeeded(lvalueType(unary));
+                    default -> throw new UnsupportedOperationException("Unsupported unary operator " + unary.operator());
+                };
+            }
+            if (expression instanceof BinaryIr binary) {
+                IrType left = valueType(binary.left());
+                IrType right = valueType(binary.right());
+                return switch (binary.operator()) {
+                    case "+" -> isPointerLike(left) && isNumeric(right) ? left : isPointerLike(right) && isNumeric(left) ? right : INT_TYPE;
+                    case "-" -> isPointerLike(left) && isNumeric(right) ? left : INT_TYPE;
+                    case "*", "/", "%" -> INT_TYPE;
+                    case "<", "<=", ">", ">=", "==", "!=", "&&", "||" -> BOOL_TYPE;
+                    default -> throw new UnsupportedOperationException("Unsupported binary operator " + binary.operator());
+                };
+            }
+            if (expression instanceof AssignmentIr assignment) {
+                return decayIfNeeded(lvalueType(assignment.target()));
+            }
+            if (expression instanceof CallIr call) {
+                FunctionIr calledFunction = functionsByName.get(call.functionName());
+                if (calledFunction == null) {
+                    throw new IllegalArgumentException("Unknown function " + call.functionName());
+                }
+                return decayIfNeeded(calledFunction.returnType());
+            }
+            if (expression instanceof IndexIr index) {
+                return decayIfNeeded(lvalueType(index));
+            }
+            if (expression instanceof CommaIr comma) {
+                return valueType(comma.expressions().get(comma.expressions().size() - 1));
+            }
+            throw new UnsupportedOperationException("Cannot infer expression type");
+        }
+
+        private IrType lvalueType(ExpressionIr expression) {
+            if (expression instanceof ReferenceIr reference) {
+                if (reference.kind() == ReferenceKind.FUNCTION) {
+                    throw new UnsupportedOperationException("Function references are not assignable");
+                }
+                return reference.kind() == ReferenceKind.PARAMETER ? parameterStorageType(reference.type()) : reference.type();
+            }
+            if (expression instanceof UnaryIr unary && unary.operator().equals("*")) {
+                return elementType(valueType(unary.operand()));
+            }
+            if (expression instanceof IndexIr index) {
+                return elementType(valueType(index.target()));
+            }
+            throw new UnsupportedOperationException("Expression is not an lvalue");
+        }
+
+        private IrType parameterStorageType(IrType type) {
+            return decayIfNeeded(type);
         }
 
         private void pushResult() {

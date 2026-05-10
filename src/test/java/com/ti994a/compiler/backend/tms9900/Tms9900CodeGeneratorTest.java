@@ -1,5 +1,6 @@
 package com.ti994a.compiler.backend.tms9900;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -140,6 +141,39 @@ class Tms9900CodeGeneratorTest {
             instruction("MOV", "@>2000", "R9"),
             instruction("BL", "*R9")
         ));
+    }
+
+    @Test
+    void generatesIndexedAccessPointerArithmeticAndExtendedArithmetic() {
+        Tms9900Module module = generate(
+            "int values[4]; int main() { int* p = values; values[1] = 7; p += 2; values[2] *= 3; return (p[0] / 2) % 5; }"
+        );
+
+        Tms9900Module.NativeFunction main = function(module, "main");
+
+        assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("MPY")));
+        assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("DIV")));
+        assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("A")));
+        assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("MOV") && instruction.operands().contains("*R9")));
+    }
+
+    @Test
+    void laysOutGlobalArrayAndStringInitializers() {
+        Tms9900Module module = generate(
+            "int numbers[3] = {1, 2, 3}; char message[6] = \"hello\"; int main() { return numbers[1]; }"
+        );
+
+        assertEquals(2, module.globals().size());
+        assertEquals("numbers", module.globals().get(0).name());
+        assertEquals(0, module.globals().get(0).storageOffset());
+        assertEquals(6, module.globals().get(0).storageSize());
+        assertEquals("message", module.globals().get(1).name());
+        assertEquals(6, module.globals().get(1).storageOffset());
+        assertEquals(6, module.globals().get(1).storageSize());
+        assertArrayEquals(
+            new byte[] {0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 'h', 'e', 'l', 'l', 'o', 0x00},
+            module.dataBytes()
+        );
     }
 
     private Tms9900Module generate(String source) {

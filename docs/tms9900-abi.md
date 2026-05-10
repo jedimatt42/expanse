@@ -30,7 +30,9 @@ These rules are the starting point for version 1 generated code.
 ### Argument Registers
 
 - Force Command GCC code accepts arguments starting at `R1` and may continue through `R8`.
-- Version 1 compiler-generated functions currently stop at `R7`; FC API imports may additionally use `R8`, and larger arity remains unsupported rather than silently using a mismatched convention.
+- Version 1 compiler-generated internal calls currently use `R1-R7`.
+- FC API imports may additionally use `R8` for an eighth argument.
+- Larger arity remains unsupported rather than silently using a mismatched convention.
 - Version 1 should prefer simple word-sized argument passing first, then extend the ABI rules for larger aggregates only when those language features are introduced.
 
 ### Return Values
@@ -45,12 +47,29 @@ These rules are the starting point for version 1 generated code.
 - `R11` is the active link register for `BL` calls.
 - Generated functions should preserve `R11` in their prologue and restore it in their epilogue before returning with `B *R11`.
 
+### Register Save Policy
+
+- Generated internal calls treat `R1-R7` and `R9` as caller-saved.
+- Generated functions preserve `R8` as the frame pointer, restore `R10` to the caller-visible stack position, and preserve `R11` as the link register.
+- The current backend does not rely on `R12` in normal generated code.
+- FC API call sites save `R8` and `R13-R15` before dispatching through Force Command and restore them after the call returns.
+
+### Stack Frame Layout
+
+- After the function prologue, `R8` points at the base of the current frame.
+- `0(R8)` holds the caller frame pointer value that must be restored in the epilogue.
+- Parameters are copied from argument registers into positive offsets from `R8`.
+- Locals follow the parameter area at higher positive offsets from `R8`.
+- `char` storage may occupy one byte, while word-sized values use two bytes.
+- The total frame size is rounded up to an even byte count so `R10` stays word-aligned for pushes, pops, and word loads/stores.
+
 ### `main` Entry Model
 
 - Source programs continue to define `main`.
 - The compiler emits the loader-facing startup stub.
 - That startup stub is responsible for preparing the argument pointer for `main` using the same native register/stack convention.
 - The loader-facing startup stub must restore the caller-visible register state it disturbs before returning to Force Command, while leaving the final status code in `R1`.
+- The current startup wrapper saves and restores `R2-R9` plus `R11` around the `main` call.
 
 ### FC API Calls
 
@@ -65,16 +84,9 @@ These rules are the starting point for version 1 generated code.
 - A 32-bit return value should use `R1:R2`.
 - This adjacent-register rule matches the general TMS9900 pattern used by instructions such as `MPY`.
 - Floating-point support is deferred and is expected to integrate with the high-speed ROM routines available through Force Command.
-
-## Open Items
-
-These points still need to be fixed before the backend is complete:
-
 - 32-bit argument and return rules when wider scalar support is added
 - non-scalar return-value rules
-- caller-saved versus callee-saved register policy
-- workspace-register expectations across generated calls
-- exact stack-frame layout for locals, saved registers, and outgoing stack arguments
+- any future outgoing-stack-argument convention once calls beyond the current register-only limit are implemented
 
 ## Design Rule
 

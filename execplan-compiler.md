@@ -4,6 +4,40 @@
 
 Build a portable Java cross compiler for the TI-99/4A that emits Force Command compatible executables, targets TMS9900 machine code directly, and produces directly loadable FIAD/TIFILES PROGRAM files.
 
+## Version 1 Bring-Up Checklist
+
+### Phase 1: Spec And Front-End Baseline
+
+- [x] Native backend plan, architecture doc, and ABI baseline are written.
+- [x] Lexer, parser, semantic analysis, and `ModuleIr` are implemented and covered by tests.
+- [x] The active compile pipeline has been migrated off the retired bytecode/runtime path.
+
+### Phase 2: Flat Native Backend Bring-Up
+
+- [x] TMS9900 backend scaffolding, assembler support, and flat-image packing are in place.
+- [x] Compiler-generated startup entry, internal calls, scalar locals/globals, control flow, and FC API calls work in the native path.
+- [x] The CLI can emit raw Force Command images and TIFILES PROGRAM files.
+- [x] `examples/hello.tc` remains the end-to-end smoke target.
+
+### Phase 3: Finish Version 1 Native Coverage
+
+- [x] Implement native code generation for indexed array access so version 1 arrays are usable end-to-end.
+- [x] Expand native code generation beyond the current `+`, `-`, and comparison subset to cover the intended version 1 arithmetic surface.
+- [x] Support non-scalar global initializers and broader global data cases needed by the planned version 1 language model.
+- [x] Close the remaining ABI documentation gaps still listed as open items in `docs/tms9900-abi.md`.
+
+### Phase 4: Samples And Validation
+
+- [ ] Add the remaining planned samples: `args`, `counter`, `globals`, and `execdemo`.
+- [ ] Add golden/backend validation for startup code, instruction encoding, and produced file structure beyond the current focused tests.
+- [ ] Run emulator or hardware validation for produced PROGRAM files under Force Command.
+
+### Phase 5: SAMS-Aware Layout
+
+- [ ] Implement banked text layout for `0xA000-0xBFFF`.
+- [ ] Support calls and branches across final SAMS layout boundaries.
+- [ ] Teach the packer to emit SAMS-native executable images.
+
 ## Confirmed Decisions
 
 - The compiler itself should be written in Java.
@@ -31,7 +65,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - The retired bytecode package and its tests have been removed from the active codebase.
 - `docs/bytecode-spec.md` and the TI runtime assets have been removed as part of the native-code pivot.
 - `docs/architecture.md` now describes the direct TMS9900 code-generation architecture.
-- `docs/tms9900-abi.md` now records the initial native ABI baseline, including `R10` as stack pointer, `R1-R7` argument passing, and `R1` 16-bit return values.
+- `docs/tms9900-abi.md` now records the native ABI baseline, including register-save policy, frame layout, startup wrapper preservation, `R10` as stack pointer, `R1-R7` internal argument passing, and `R1` 16-bit return values.
+- The native backend now supports indexed array access, pointer arithmetic, `*`, `/`, `%`, logical `&&` and `||`, compound assignments, and non-scalar global initializers for arrays and `char` strings.
 - A minimal sample source still exists under `examples/hello.tc` and remains the first end-to-end smoke target.
 
 ## Working Agreement
@@ -77,6 +112,14 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-05-09
+
+- Added a phased version 1 bring-up checklist near the top of `execplan-compiler.md` and marked the completed native-backend milestones.
+Reason: the repository now has enough implemented native functionality that the remaining version 1 work is easier to track as an explicit checklist.
+
+- Completed the phase 3 native-backend bring-up items and updated the ABI and grammar docs to match the implementation.
+Reason: version 1 native coverage now includes indexed arrays, broader arithmetic/codegen, richer global initializers, and documented frame/register rules.
 
 ### 2026-05-04
 
@@ -692,10 +735,9 @@ Mitigation:
 
 ## Immediate Next Step
 
-1. Flesh out `docs/tms9900-abi.md` with return registers, saved-register rules, frame layout, and startup-call details.
-2. Replace the bytecode backend scaffolding with native backend scaffolding under `src/main/java/com/ti994a/compiler/`.
-3. Change `CompilerPipeline` and `ExecutablePacker` to stop depending on runtime images and bytecode serialization.
-4. Bring up the smallest possible native program that can enter, call one FC API, and return.
+1. Add the remaining bring-up samples: `args`, `counter`, `globals`, and `execdemo`.
+2. Expand validation with more golden/backend tests plus emulator or hardware Force Command runs.
+3. Implement the planned SAMS-aware native layout and executable packing path.
 
 ## References Used For This Plan
 

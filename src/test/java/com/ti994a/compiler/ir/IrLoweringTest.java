@@ -95,6 +95,17 @@ class IrLoweringTest {
         assertEquals("i", indexRef.name());
     }
 
+    @Test
+    void decaysArrayParametersToPointersInIr() {
+        ModuleIr module = analyze("int sum(int items[4]) { return items[0]; }");
+
+        ModuleIr.FunctionIr sum = module.functions().get(0);
+        assertEquals(1, sum.parameters().size());
+        assertEquals("items", sum.parameters().get(0).name());
+        assertEquals(1, sum.parameters().get(0).type().pointerDepth());
+        assertTrue(sum.parameters().get(0).type().arrayLengths().isEmpty());
+    }
+
     private ModuleIr analyze(String source) {
         TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.tc", source)));
         return analyzer.analyze(unit);

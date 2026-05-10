@@ -184,8 +184,9 @@ initializer-list =
 
 Version 1 restriction:
 
-- only simple constant initializers for globals
+- globals may use scalar constant expressions, brace initializers for arrays, and string literals for `char` arrays
 - local initializers may be arbitrary expressions
+- local brace initializers remain deferred
 
 ## Statements
 

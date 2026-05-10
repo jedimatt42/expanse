@@ -23,4 +23,18 @@ class CompilerPipelineTest {
         assertEquals("TIFILES", new String(artifacts.tifilesProgram(), 1, 7, StandardCharsets.US_ASCII));
         assertTrue(artifacts.tifilesProgram().length > artifacts.executableImage().bytes().length);
     }
+
+    @Test
+    void compilesArraysGlobalsAndExtendedArithmetic() {
+        CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
+            "phase3.tc",
+            "int numbers[3] = {1, 2, 3}; char message[6] = \"hello\"; int main(char* args) { int values[2]; values[0] = numbers[1] * 3; return (values[0] / 2) % 5; }",
+            "PHASE3"
+        );
+
+        assertTrue(artifacts.nativeModule().globals().size() >= 2);
+        assertTrue(artifacts.nativeModule().functions().stream().anyMatch(function -> function.name().equals("main")));
+        assertTrue(artifacts.nativeModule().functions().stream().flatMap(function -> function.instructions().stream()).anyMatch(instruction -> instruction.mnemonic().equals("MPY")));
+        assertTrue(artifacts.nativeModule().functions().stream().flatMap(function -> function.instructions().stream()).anyMatch(instruction -> instruction.mnemonic().equals("DIV")));
+    }
 }
