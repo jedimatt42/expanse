@@ -98,7 +98,7 @@ Notes:
 - `int` is 16-bit signed
 - `char` is 8-bit unsigned for storage, promoted to `int` in expressions
 - `bool` is represented as `0` or `1`
-- pointers are logical VM addresses, not native CPU addresses
+- pointers are native 16-bit CPU addresses in version 1
 
 ## Translation Unit Grammar
 

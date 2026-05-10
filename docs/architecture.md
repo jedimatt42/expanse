@@ -2,9 +2,9 @@
 
 ## Overview
 
-The compiler now targets native TMS9900 machine code directly.
+The compiler targets native TMS9900 machine code directly.
 
-There is no bytecode module and no bundled VM runtime. The Java compiler owns the full pipeline from source text through target-specific code generation and executable packing. The generated program runs as native code under the existing Force Command loader environment.
+The Java compiler owns the full pipeline from source text through target-specific code generation and executable packing. The generated program runs as native code under the existing Force Command loader environment.
 
 Host-side Java responsibilities:
 
@@ -82,8 +82,8 @@ flowchart TB
 - Keep `ModuleIr` as the machine-neutral handoff between language semantics and backend work.
 - Introduce a TMS9900 backend that handles calling convention, register usage, stack layout, instruction selection, and relocation records.
 - Use the FC-compatible ABI baseline documented in `docs/tms9900-abi.md`, starting with `R10` as stack pointer, `R1-R7` argument registers, and `R1` 16-bit return values.
-- Treat Force Command API calls as normal external symbol references from native code, not VM import opcodes.
-- Let the executable packer work with native sections and entry-point metadata instead of a runtime image plus bytecode payload.
+- Treat Force Command API calls as normal external symbol references from generated native code.
+- Let the executable packer work with native sections and entry-point metadata.
 
 ## Component Responsibilities
 
@@ -172,12 +172,12 @@ flowchart LR
 
 ## Repository Note
 
-The main compiler path now uses the native TMS9900 backend directly. Future cleanup should continue to remove any remaining VM-era concepts outside historical documentation.
+The repository should document the native TMS9900 backend as the primary compiler path.
 
 ## Near-Term Implementation Order
 
-1. remove VM-specific documentation and runtime assets
+1. keep the native backend documentation and contracts aligned
 2. define the TMS9900 backend contract and calling convention
-3. replace bytecode generation with native lowering and code emission
+3. refine native lowering and code emission
 4. update executable packing to consume native sections and relocations
 5. restore end-to-end compilation and sample-program validation
