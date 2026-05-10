@@ -21,7 +21,7 @@ class Tms9900CodeGeneratorTest {
     @Test
     void generatesNativeEntryCallAndLiteralData() {
         Tms9900Module module = generate(
-            "extern int fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\\n\"); return 0; }"
+            "extern int fc_tputs(char* msg); int main(char* args) { int status = 0; fc_tputs(\"hi\\n\"); return status; }"
         );
 
         assertEquals(0, module.entryOffset());
@@ -55,13 +55,28 @@ class Tms9900CodeGeneratorTest {
         assertStartsWith(main, List.of(
             instruction("AI", "R10", ">FFFE"),
             instruction("MOV", "R11", "*R10"),
-            instruction("AI", "R10", ">FFFC"),
+            instruction("AI", "R10", ">FFFA"),
             instruction("MOV", "R8", "@>0000(R10)")
         ));
-        assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("MOV") && instruction.operands().equals(java.util.List.of("@>2000", "R9"))));
-        assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("BL") && instruction.operands().equals(java.util.List.of("*R9"))));
+        assertContainsSequence(main, List.of(
+            instruction("AI", "R10", ">FFFE"),
+            instruction("MOV", "R8", "*R10"),
+            instruction("AI", "R10", ">FFFE"),
+            instruction("MOV", "R13", "*R10"),
+            instruction("AI", "R10", ">FFFE"),
+            instruction("MOV", "R14", "*R10"),
+            instruction("AI", "R10", ">FFFE"),
+            instruction("MOV", "R15", "*R10"),
+            instruction("LI", "R0", ">0001"),
+            instruction("MOV", "@>2000", "R9"),
+            instruction("BL", "*R9"),
+            instruction("MOV", "*R10+", "R15"),
+            instruction("MOV", "*R10+", "R14"),
+            instruction("MOV", "*R10+", "R13"),
+            instruction("MOV", "*R10+", "R8")
+        ));
         assertEndsWith(main, List.of(
-            instruction("AI", "R10", ">0004"),
+            instruction("AI", "R10", ">0006"),
             instruction("MOV", "R9", "R8"),
             instruction("MOV", "*R10+", "R11"),
             instruction("B", "*R11")
@@ -94,6 +109,39 @@ class Tms9900CodeGeneratorTest {
         ));
     }
 
+    @Test
+    void passesEighthExternalArgumentInR8() {
+        Tms9900Module module = generate(
+            "extern int fc_exec(int a, int b, int c, int d, int e, int f, int g, int h); "
+                + "int main(char* args) { return fc_exec(1, 2, 3, 4, 5, 6, 7, 8); }"
+        );
+
+        Tms9900Module.NativeFunction main = function(module, "main");
+
+        assertContainsSequence(main, List.of(
+            instruction("MOV", "*R10+", "R1"),
+            instruction("MOV", "*R10+", "R2"),
+            instruction("MOV", "*R10+", "R3"),
+            instruction("MOV", "*R10+", "R4"),
+            instruction("MOV", "*R10+", "R5"),
+            instruction("MOV", "*R10+", "R6"),
+            instruction("MOV", "*R10+", "R7"),
+            instruction("MOV", "*R10+", "R9"),
+            instruction("AI", "R10", ">FFFE"),
+            instruction("MOV", "R8", "*R10"),
+            instruction("AI", "R10", ">FFFE"),
+            instruction("MOV", "R13", "*R10"),
+            instruction("AI", "R10", ">FFFE"),
+            instruction("MOV", "R14", "*R10"),
+            instruction("AI", "R10", ">FFFE"),
+            instruction("MOV", "R15", "*R10"),
+            instruction("MOV", "R9", "R8"),
+            instruction("LI", "R0", ">000C"),
+            instruction("MOV", "@>2000", "R9"),
+            instruction("BL", "*R9")
+        ));
+    }
+
     private Tms9900Module generate(String source) {
         TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.tc", source)));
         ModuleIr ir = analyzer.analyze(unit);
@@ -120,6 +168,23 @@ class Tms9900CodeGeneratorTest {
         for (int i = 0; i < expected.size(); i++) {
             assertEquals(expected.get(i), instructionShape(function.instructions().get(start + i)));
         }
+    }
+
+    private static void assertContainsSequence(Tms9900Module.NativeFunction function, List<List<String>> expected) {
+        List<List<String>> actual = function.instructions().stream().map(Tms9900CodeGeneratorTest::instructionShape).toList();
+        for (int start = 0; start <= actual.size() - expected.size(); start++) {
+            boolean matches = true;
+            for (int i = 0; i < expected.size(); i++) {
+                if (!actual.get(start + i).equals(expected.get(i))) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (matches) {
+                return;
+            }
+        }
+        throw new AssertionError("Expected instruction sequence not found");
     }
 
     private static List<String> instruction(String mnemonic, String... operands) {

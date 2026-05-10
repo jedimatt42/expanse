@@ -10,10 +10,12 @@ It is intentionally small. Only the parts needed for backend bring-up are fixed 
 
 - `R10` is the active stack pointer in the Force Command execution environment.
 - `R0` is restricted by instruction usage and should not be part of the normal parameter-passing set.
-- Native function calls typically pass arguments in `R1-R7`.
+- `R9` is the frame-pointer register used by `tms9900-gcc` generated Force Command code.
+- `tms9900-gcc` generated code may use `R1-R8` and `R12-R15` as general registers.
+- Native function calls pass arguments starting at `R1`; version 1 compiler-generated internal calls currently support up to `R7`, while FC API imports may also use `R8`.
 - `R1` is the primary return-value register.
 - Version 1 generated integer values should be 16-bit.
-- This matches the pattern already used by the GCC-based Force Command environment.
+- External-call boundaries must treat `R8` and `R12-R15` as caller-saved when entering GCC-based Force Command code.
 
 These rules are the starting point for version 1 generated code.
 
@@ -27,8 +29,8 @@ These rules are the starting point for version 1 generated code.
 
 ### Argument Registers
 
-- The first word-sized function arguments should be passed in `R1-R7`.
-- Arguments beyond that register set should spill to the stack.
+- Force Command GCC code accepts arguments starting at `R1` and may continue through `R8`.
+- Version 1 compiler-generated functions currently stop at `R7`; FC API imports may additionally use `R8`, and larger arity remains unsupported rather than silently using a mismatched convention.
 - Version 1 should prefer simple word-sized argument passing first, then extend the ABI rules for larger aggregates only when those language features are introduced.
 
 ### Return Values
@@ -52,8 +54,10 @@ These rules are the starting point for version 1 generated code.
 
 ### FC API Calls
 
-- `extern` Force Command API calls should lower through the same `R1-R7` argument-register convention unless a specific API requires a documented special case.
+- `extern` Force Command API calls should place arguments starting at `R1` unless a specific API requires a documented special case.
 - Pointer arguments are native addresses in version 1.
+- Generated callers must preserve any live frame or workspace state that resides in registers GCC may reuse.
+- In particular, if generated code may have been entered through `BLWP`, it must preserve `R13-R15` before calling GCC-generated Force Command code.
 
 ## Deferred ABI Extensions
 
@@ -71,7 +75,6 @@ These points still need to be fixed before the backend is complete:
 - caller-saved versus callee-saved register policy
 - workspace-register expectations across generated calls
 - exact stack-frame layout for locals, saved registers, and outgoing stack arguments
-- whether any Force Command entry helpers require additional preserved registers
 
 ## Design Rule
 

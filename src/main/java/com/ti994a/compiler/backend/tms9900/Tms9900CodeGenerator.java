@@ -56,6 +56,12 @@ public final class Tms9900CodeGenerator {
     private static final int REG_SCRATCH = 9;
     private static final int REG_STACK = 10;
     private static final int REG_RETURN = 11;
+    private static final int[] EXTERNAL_CALL_SAVED_REGISTERS = {
+        REG_FRAME,
+        13,
+        14,
+        15
+    };
     private static final int[] ENTRY_SAVED_REGISTERS = {
         REG_RETURN,
         REG_SCRATCH,
@@ -733,23 +739,36 @@ public final class Tms9900CodeGenerator {
         }
 
         private void emitCall(CallIr call) {
-            if (call.arguments().size() > 7) {
-                throw new UnsupportedOperationException("Calls with more than 7 arguments are not yet supported");
+            Tms9900Module.NativeImport importEntry = importsByName.get(call.functionName());
+            int maxArguments = importEntry != null ? 8 : 7;
+            if (call.arguments().size() > maxArguments) {
+                throw new UnsupportedOperationException("Calls with more than " + maxArguments + " arguments are not yet supported");
             }
             for (int i = call.arguments().size() - 1; i >= 0; i--) {
                 emitExpression(call.arguments().get(i));
                 pushResult();
             }
-            for (int i = 0; i < call.arguments().size(); i++) {
-                popInto(REG_RESULT + i);
-            }
 
-            Tms9900Module.NativeImport importEntry = importsByName.get(call.functionName());
             if (importEntry != null) {
+                int registerArguments = Math.min(call.arguments().size(), 7);
+                for (int i = 0; i < registerArguments; i++) {
+                    popInto(REG_RESULT + i);
+                }
+                if (call.arguments().size() == 8) {
+                    popInto(REG_SCRATCH);
+                }
+                saveRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
+                if (call.arguments().size() == 8) {
+                    builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.r(REG_FRAME)), "fc_api arg8");
+                }
                 builder.emit(Asm.li(REG_ORDINAL, importEntry.ordinal()), null);
                 builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(REG_SCRATCH)), "fc_api dispatch pointer");
                 builder.emit(Asm.bl(Asm.ind(REG_SCRATCH)), "fc_api");
+                restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
                 return;
+            }
+            for (int i = 0; i < call.arguments().size(); i++) {
+                popInto(REG_RESULT + i);
             }
             if (!internalFunctions.containsKey(call.functionName())) {
                 throw new IllegalArgumentException("Unknown function " + call.functionName());
@@ -776,12 +795,28 @@ public final class Tms9900CodeGenerator {
         }
 
         private void pushResult() {
+            pushRegister(REG_RESULT);
+        }
+
+        private void pushRegister(int register) {
             builder.emit(Asm.ai(REG_STACK, -2), null);
-            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.ind(REG_STACK)), null);
+            builder.emit(Asm.mov(Asm.r(register), Asm.ind(REG_STACK)), null);
         }
 
         private void popInto(int register) {
             builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(register)), null);
+        }
+
+        private void saveRegisters(int[] registers) {
+            for (int register : registers) {
+                pushRegister(register);
+            }
+        }
+
+        private void restoreRegisters(int[] registers) {
+            for (int i = registers.length - 1; i >= 0; i--) {
+                popInto(registers[i]);
+            }
         }
 
         private static boolean isVoid(IrType type) {
