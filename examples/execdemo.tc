@@ -1,0 +1,9 @@
+extern void fc_tputs(char* msg);
+extern int fc_exec(char* path);
+
+int main(char* args) {
+    fc_tputs("Launching editor...\n");
+    fc_exec("DSK1.EDITOR");
+    fc_tputs("Back from editor\n");
+    return 0;
+}

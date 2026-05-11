@@ -1,5 +1,7 @@
 package com.ti994a.compiler.sema;
 
+import com.ti994a.compiler.api.ApiRegistry;
+import com.ti994a.compiler.api.ApiSymbol;
 import com.ti994a.compiler.ast.AssignmentExpression;
 import com.ti994a.compiler.ast.BinaryExpression;
 import com.ti994a.compiler.ast.BooleanLiteralExpression;
@@ -47,6 +49,7 @@ import java.util.List;
 import java.util.Map;
 
 public final class SemanticAnalyzer {
+    private final ApiRegistry apiRegistry = new ApiRegistry();
     private final Map<String, FunctionSymbol> functions = new LinkedHashMap<>();
     private final Map<String, VariableSymbol> globals = new LinkedHashMap<>();
     private final Deque<Map<String, VariableSymbol>> scopes = new ArrayDeque<>();
@@ -73,13 +76,74 @@ public final class SemanticAnalyzer {
     private void collectTopLevelSymbols(TranslationUnit translationUnit) {
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
             if (declaration instanceof FunctionDeclaration functionDeclaration) {
-                declareFunction(functionDeclaration.name(), buildFunctionType(functionDeclaration.returnType(), functionDeclaration.pointerDepth(), functionDeclaration.parameters()), false, false);
+                FunctionType functionType = buildFunctionType(functionDeclaration.returnType(), functionDeclaration.pointerDepth(), functionDeclaration.parameters());
+                validateExternDeclaration(functionDeclaration, functionType);
+                declareFunction(functionDeclaration.name(), functionType, false, false);
             } else if (declaration instanceof FunctionDefinition functionDefinition) {
                 declareFunction(functionDefinition.name(), buildFunctionType(functionDefinition.returnType(), functionDefinition.pointerDepth(), functionDefinition.parameters()), true, false);
             } else if (declaration instanceof GlobalVariableDeclaration globalVariableDeclaration) {
                 declareGlobalVariableDeclaration(globalVariableDeclaration.declaration());
             }
         }
+    }
+
+    private void validateExternDeclaration(FunctionDeclaration declaration, FunctionType declaredType) {
+        if (!apiRegistry.isKnown(declaration.name())) {
+            return;
+        }
+
+        ApiSymbol api = apiRegistry.lookup(declaration.name());
+
+        if (api.unsupported()) {
+            throw error("FC API '" + declaration.name() + "' uses types not yet supported (structs or function pointers)");
+        }
+
+        SemanticType declaredReturn = declaredType.returnType().decayIfNeeded(true);
+        SemanticType expectedReturn = parseApiType(api.returnType());
+        if (!typesCompatible(declaredReturn, expectedReturn)) {
+            throw error("FC API '" + declaration.name() + "' return type mismatch: declared '" + declaredReturn.describe() + "' but expected '" + expectedReturn.describe() + "'");
+        }
+
+        if (declaredType.parameters().size() != api.parameterTypes().size()) {
+            throw error("FC API '" + declaration.name() + "' expects " + api.parameterTypes().size() + " parameters but declared " + declaredType.parameters().size());
+        }
+
+        for (int i = 0; i < api.parameterTypes().size(); i++) {
+            SemanticType expected = parseApiType(api.parameterTypes().get(i));
+            SemanticType declared = declaredType.parameters().get(i).decayIfNeeded(true);
+            if (!typesCompatible(declared, expected)) {
+                throw error("FC API '" + declaration.name() + "' parameter " + i + " type mismatch: declared '" + declared.describe() + "' but expected '" + expected.describe() + "'");
+            }
+        }
+    }
+
+    private SemanticType parseApiType(String typeString) {
+        int pointerDepth = 0;
+        String base = typeString;
+        while (base.endsWith("*")) {
+            pointerDepth++;
+            base = base.substring(0, base.length() - 1);
+        }
+        base = base.trim();
+        if (base.equals("unsigned")) {
+            base = "int";
+        }
+        return new SemanticType(base, pointerDepth, List.of());
+    }
+
+    private boolean typesCompatible(SemanticType declared, SemanticType expected) {
+        SemanticType d = declared.decayIfNeeded(true);
+        SemanticType e = expected.decayIfNeeded(true);
+        if (d.pointerDepth != e.pointerDepth) {
+            return false;
+        }
+        if (d.isArray() || e.isArray()) {
+            return false;
+        }
+        if (d.isNumeric() && e.isNumeric()) {
+            return true;
+        }
+        return d.base.equals(e.base);
     }
 
     private void analyzeExternalDeclaration(ExternalDeclaration declaration) {

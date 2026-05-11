@@ -28,8 +28,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 ### Phase 4: Samples And Validation
 
-- [ ] Add the remaining planned samples: `args`, `counter`, `globals`, and `execdemo`.
-- [ ] Add golden/backend validation for startup code, instruction encoding, and produced file structure beyond the current focused tests.
+- [x] Add the remaining planned samples: `args`, `counter`, `globals`, and `execdemo`.
+- [x] Add golden/backend validation for startup code, instruction encoding, and produced file structure beyond the current focused tests.
 - [ ] Run emulator or hardware validation for produced PROGRAM files under Force Command.
 
 ### Phase 5: SAMS-Aware Layout
@@ -68,6 +68,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - `docs/tms9900-abi.md` now records the native ABI baseline, including register-save policy, frame layout, startup wrapper preservation, `R10` as stack pointer, `R1-R7` internal argument passing, and `R1` 16-bit return values.
 - The native backend now supports indexed array access, pointer arithmetic, `*`, `/`, `%`, logical `&&` and `||`, compound assignments, and non-scalar global initializers for arrays and `char` strings.
 - A minimal sample source still exists under `examples/hello.tc` and remains the first end-to-end smoke target.
+- Phase 4 samples (`args`, `counter`, `globals`, `execdemo`) are implemented and compile end-to-end.
+- Golden validation tests cover FC header structure, TIFILES metadata, startup stub register discipline, main prologue/epilogue, control flow branching, logical short-circuit operators, external call register preservation, and global data initializers.
 
 ## Working Agreement
 
@@ -86,7 +88,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Have the compiler own startup code, frame layout, machine-code emission, relocation handling, and final executable layout.
 - Use native 16-bit CPU addresses for version 1 pointers instead of a VM logical-pointer model.
 - Defer far-pointer semantics and SAMS-paged data access until after the first native backend is working.
-- Bind Force Command APIs as native external calls using compiler-side metadata derived from `../fcmd/fc_api.lst`.
+- Bind Force Command APIs as native external calls using compiler-side metadata derived from `fc_api_signatures.txt`.
 - Keep source-level entry as `main`, but make the executable entry point a compiler-emitted startup stub that prepares the process state and then calls `main`.
 - Match the existing FC/GCC native call baseline by treating `R10` as the stack pointer, `R1-R7` as the primary argument registers, and `R1` as the version 1 scalar return register.
 - Keep version 1 integer semantics intentionally 16-bit and defer 32-bit integer support to a later backend pass.
@@ -112,6 +114,26 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-05-10
+
+- Replaced `fc_api.lst` with `fc_api_signatures.txt` as the FC API metadata source. The new format includes ordinal, return type, function name, parameter types, and an `UNSUPPORTED` flag for APIs that use structs or function pointers not yet available in the language.
+Reason: the compiler now validates extern declarations against known FC API signatures, catching return type mismatches, wrong parameter types, and wrong parameter counts at compile time.
+
+- Added `ApiRegistry.isKnown()` for non-throwing API name checks and updated `ApiSymbol` to carry return type, parameter types, and unsupported status.
+Reason: semantic analysis needs to distinguish known FC APIs from arbitrary extern declarations and reject APIs that use unsupported types.
+
+- Added semantic validation of extern function declarations against known FC API signatures. The compiler now emits errors for return type mismatches, parameter type mismatches, parameter count mismatches, and use of unsupported FC APIs.
+Reason: previously the compiler accepted any extern declaration verbatim, which could produce silent ABI mismatches at runtime if the user's declaration differed from the actual FC API.
+
+- Added `ApiRegistryTest` with focused tests for signature loading, name lookup (with and without `fc_` prefix), unsupported API detection, and signature description formatting. Added semantic analyzer tests for FC API validation error messages and acceptance of correct declarations.
+Reason: the new validation surface needs explicit test coverage for each error path.
+
+- Updated all existing tests and example programs to use correct FC API signatures (e.g. `extern void fc_tputs(char*)` instead of `extern int fc_tputs(char*)`).
+Reason: the new validation catches these mismatches, so the test suite and examples must match the actual FC API contract.
+
+- Added test-only API entry `eight_args` to `fc_api_signatures.txt` for the 8-argument code generation test.
+Reason: the backend test for 8th argument passing in R8 needs a known FC API entry with 8 parameters.
 
 ### 2026-05-09
 
@@ -356,7 +378,7 @@ Do not try to parse `../fcmd/example/gcc/fcsdk/fc_api.h` in version 1.
 
 Instead:
 
-- treat `../fcmd/fc_api.lst` as the source of truth
+- treat `src/main/resources/fc_api_signatures.txt` as the source of truth
 - generate compiler-side API metadata from that list
 - keep accepting both bare API names like `tputs` and source-level names like `fc_tputs`
 - lower `extern` calls to native external-call sites or compiler-generated call veneers
@@ -364,7 +386,7 @@ Instead:
 Why:
 
 - `fc_api.h` is macro-heavy and tied to the GCC/native environment
-- `fc_api.lst` is much easier to consume deterministically
+- `fc_api_signatures.txt` is much easier to consume deterministically and includes full type metadata
 - the list order already acts as the ABI source in the surrounding toolchain
 
 ### API Coverage Plan
@@ -718,7 +740,7 @@ Mitigation:
 
 Risk:
 
-- `fc_api.lst` order changes and invalidates generated API bindings
+- `fc_api_signatures.txt` changes and invalidates generated API bindings
 
 Mitigation:
 
@@ -750,7 +772,7 @@ Local codebase:
 - `../fcmd/b0_fc_api.c`
 - `../fcmd/b0_sams_tramp.asm`
 - `../fcmd/api_data.c`
-- `../fcmd/fc_api.lst`
+- `src/main/resources/fc_api_signatures.txt`
 - `../fcmd/example/gcc/hello/README.md`
 - `../fcmd/example/gcc/samshello/README.md`
 - `../fcmd/example/gcc/samshello/linkfile`

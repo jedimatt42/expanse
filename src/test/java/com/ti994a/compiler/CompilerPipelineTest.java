@@ -11,7 +11,7 @@ class CompilerPipelineTest {
     void compilesHelloWorldThroughToTifilesAndRawImage() {
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
             "hello.tc",
-            "extern int fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\\n\"); return 0; }",
+            "extern void fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\\n\"); return 0; }",
             "HELLO"
         );
 

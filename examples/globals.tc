@@ -1,0 +1,13 @@
+extern void fc_tputs(char* msg);
+extern char* fc_uint2str(int value);
+
+int counter;
+char label[8] = "count=";
+
+int main(char* args) {
+    counter = 42;
+    fc_tputs(label);
+    fc_tputs(fc_uint2str(counter));
+    fc_tputs("\n");
+    return counter;
+}

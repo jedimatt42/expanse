@@ -1,0 +1,117 @@
+# FC API signatures for compiler type validation.
+# Format: ordinal return_type name(type, type, ...)
+# Types use the compiler's type names: int, char, bool, void.
+# Pointers use * suffix (e.g. char*, int*).
+# Lines starting with # are comments. Blank lines are ignored.
+# APIs marked with UNSUPPORTED use struct or function-pointer types
+# not yet available in the language; the compiler will reject them
+# with a clear message.
+
+0 void tputc(int)
+1 void tputs(char*)
+2 void getstr(char*, int, int)
+3 int kscan(int)
+4 void sams_map_page(int, int)
+5 int sams_alloc_pages(int)
+6 int sams_free_pages(int)
+7 UNSUPPORTED sys_info
+8 UNSUPPORTED display_info
+9 UNSUPPORTED sams_info
+10 char* vars_get(char*)
+11 void vars_set(char*, char*)
+12 int exec(char*)
+13 UNSUPPORTED dsr_ea5load
+14 UNSUPPORTED dsr_open
+15 UNSUPPORTED dsr_close
+16 UNSUPPORTED dsr_read
+17 UNSUPPORTED dsr_read_cpu
+18 UNSUPPORTED dsr_write
+19 UNSUPPORTED dsr_status
+20 UNSUPPORTED dsr_reset
+21 UNSUPPORTED dsr_delete
+22 UNSUPPORTED dsr_prg_load
+23 UNSUPPORTED dsr_prg_save
+24 UNSUPPORTED dsr_scratch
+25 UNSUPPORTED dsr_catalog
+26 int path2iocode(char*)
+27 UNSUPPORTED lvl2_input
+28 UNSUPPORTED lvl2_input_cpu
+29 UNSUPPORTED lvl2_output
+30 UNSUPPORTED lvl2_output_cpu
+31 UNSUPPORTED lvl2_protect
+32 UNSUPPORTED lvl2_rename
+33 UNSUPPORTED lvl2_setdir
+34 UNSUPPORTED lvl2_mkdir
+35 UNSUPPORTED lvl2_rmdir
+36 UNSUPPORTED lvl2_rendir
+37 UNSUPPORTED lvl2_sector_read
+38 UNSUPPORTED lvl2_sector_write
+39 UNSUPPORTED lvl2_format
+40 UNSUPPORTED tcp_connect
+41 UNSUPPORTED tcp_close
+42 UNSUPPORTED tcp_read_socket
+43 UNSUPPORTED tcp_send_chars
+44 int tipi_on()
+45 void tipi_off()
+46 void tipi_sendmsg(int, char*)
+47 UNSUPPORTED tipi_recvmsg
+48 UNSUPPORTED datetime
+49 UNSUPPORTED find_dsr
+50 UNSUPPORTED parse_path_param
+51 char* uint2str(int)
+52 char* uint2hex(int)
+53 int atoi(char*)
+54 int htoi(char*)
+55 UNSUPPORTED ftoa
+56 char* strcpy(char*, char*)
+57 char* strncpy(char*, char*, int)
+58 char* strcat(char*, char*)
+59 char* strtok(char*, int)
+60 char* strtokpeek(char*, int)
+61 int strlen(char*)
+62 int strcmp(char*, char*)
+63 int strcmpi(char*, char*)
+64 int indexof(char*, int)
+65 int lindexof(char*, int, int)
+66 int str_startswith(char*, char*)
+67 int str_endswith(char*, char*)
+68 int basicToCstr(char*, char*)
+69 void strset(char*, int, int)
+70 char* next_token(char*, char*, int)
+71 void beep()
+72 void honk()
+73 UNSUPPORTED set_identify_hook
+74 void vdp_setchar(int, int)
+75 int vdp_get_cursor_addr()
+76 void ui_drop_down(int)
+77 void ui_gotoxy(int, int)
+78 void speech_reset()
+79 int detect_speech()
+80 void say_vocab(int)
+81 void say_data(char*, int)
+82 UNSUPPORTED speech_start
+83 UNSUPPORTED speech_continue
+84 void speech_wait()
+85 UNSUPPORTED tipi_mouse
+86 UNSUPPORTED tipi_mouse_move
+87 UNSUPPORTED tipi_mouse_enable
+88 void tipi_mouse_disable()
+89 UNSUPPORTED tls_connect
+90 UNSUPPORTED tls_close
+91 UNSUPPORTED tls_read_socket
+92 UNSUPPORTED tls_send_chars
+93 UNSUPPORTED init_socket_buffer
+94 UNSUPPORTED readline
+95 UNSUPPORTED readstream
+96 UNSUPPORTED list_init
+97 UNSUPPORTED list_push
+98 UNSUPPORTED list_pop
+99 UNSUPPORTED list_get
+100 int textcolor(int)
+101 int bgcolor(int)
+102 int bordercolor(int)
+103 void tipi_log(char*)
+
+# Test-only entries for compiler backend validation.
+# These are not real FC APIs but are used to test code generation edge cases.
+200 int eight_args(int, int, int, int, int, int, int, int)

@@ -18,7 +18,7 @@ class SemanticAnalyzerTest {
     @Test
     void analyzesValidProgramAndProducesModuleSummary() {
         ModuleIr module = analyze(
-            "extern int fc_tputs(char* msg); "
+            "extern void fc_tputs(char* msg); "
                 + "int counter; "
                 + "int main(char* args) { int i = 0; while (i < 2) { fc_tputs(args); i = i + 1; } return i; }"
         );
@@ -64,7 +64,7 @@ class SemanticAnalyzerTest {
     void rejectsWrongArgumentCount() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("extern int fc_tputs(char* msg); int main() { return fc_tputs(); }")
+            () -> analyze("extern void fc_tputs(char* msg); int main() { fc_tputs(); }")
         );
 
         assertEquals("function 'fc_tputs' expects 1 arguments but received 0", exception.getMessage());
@@ -98,6 +98,71 @@ class SemanticAnalyzerTest {
         );
 
         assertEquals("operator '*=' requires numeric operands", exception.getMessage());
+    }
+
+    @Test
+    void rejectsFcApiWithWrongReturnType() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("extern int fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\"); return 0; }")
+        );
+
+        assertEquals("FC API 'fc_tputs' return type mismatch: declared 'int' but expected 'void'", exception.getMessage());
+    }
+
+    @Test
+    void rejectsFcApiWithWrongParameterType() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("extern void fc_tputs(int msg); int main(char* args) { fc_tputs(0); return 0; }")
+        );
+
+        assertEquals("FC API 'fc_tputs' parameter 0 type mismatch: declared 'int' but expected 'char*'", exception.getMessage());
+    }
+
+    @Test
+    void rejectsFcApiWithWrongParameterCount() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("extern void fc_tputs(char* msg, int extra); int main(char* args) { fc_tputs(\"hi\", 0); return 0; }")
+        );
+
+        assertEquals("FC API 'fc_tputs' expects 1 parameters but declared 2", exception.getMessage());
+    }
+
+    @Test
+    void rejectsUnsupportedFcApi() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("extern void fc_sys_info(int* info); int main(char* args) { fc_sys_info(0); return 0; }")
+        );
+
+        assertEquals("FC API 'fc_sys_info' uses types not yet supported (structs or function pointers)", exception.getMessage());
+    }
+
+    @Test
+    void acceptsCorrectFcApiDeclaration() {
+        ModuleIr module = analyze(
+            "extern void fc_tputs(char* msg); extern int fc_strlen(char* s); "
+                + "int main(char* args) { fc_tputs(\"hi\"); return fc_strlen(args); }"
+        );
+
+        assertEquals(3, module.functionNames().size());
+        assertEquals("fc_tputs", module.functionNames().get(0));
+        assertEquals("fc_strlen", module.functionNames().get(1));
+        assertEquals("main", module.functionNames().get(2));
+    }
+
+    @Test
+    void acceptsUnknownExternDeclarationWithoutValidation() {
+        ModuleIr module = analyze(
+            "extern int my_custom_api(int x, char* buf); "
+                + "int main(char* args) { return my_custom_api(0, args); }"
+        );
+
+        assertEquals(2, module.functionNames().size());
+        assertEquals("my_custom_api", module.functionNames().get(0));
+        assertEquals("main", module.functionNames().get(1));
     }
 
     private ModuleIr analyze(String source) {

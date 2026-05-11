@@ -44,7 +44,7 @@ Key package boundaries:
 - `backend/tms9900/` — TMS9900 lowering, instruction encoding, code generation
 - `pack/` — Force Command executable image packing
 - `tifiles/` — TIFILES PROGRAM file encoding
-- `api/` — FC API symbol metadata (from `src/main/resources/fc_api.lst`)
+- `api/` — FC API symbol metadata (from `src/main/resources/fc_api_signatures.txt`)
 
 ## ABI Quick Reference (v1)
 
@@ -92,7 +92,7 @@ Tests are per-package under `src/test/java/com/ti994a/compiler/`:
 ## Gotchas
 
 - `assemble` depends on `nativeCompile` — requires GraalVM Native Image. Use `classes` or `test` if you don't have it.
-- FC API metadata comes from `src/main/resources/fc_api.lst`, not from parsing C headers.
+- FC API metadata comes from `src/main/resources/fc_api_signatures.txt`, not from parsing C headers.
 - The retired bytecode/runtime path has been removed. Do not reference `bytecode/` or any VM concepts.
 - No linter, formatter, or typecheck tool beyond `javac` — just `./gradlew test` for verification.
 - SAMS-aware banked layout (Phase 5) is not yet implemented. Current output is flat image in `0xA000-0xFFFF`.

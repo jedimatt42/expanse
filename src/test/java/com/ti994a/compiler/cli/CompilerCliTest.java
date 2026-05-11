@@ -24,7 +24,7 @@ class CompilerCliTest {
 
         Files.writeString(
             source,
-            "extern int fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\\n\"); return 0; }",
+            "extern void fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\\n\"); return 0; }",
             StandardCharsets.UTF_8
         );
 
@@ -44,7 +44,7 @@ class CompilerCliTest {
         Path source = tempDir.resolve("hello.tc");
         Files.writeString(
             source,
-            "extern int fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\\n\"); return 0; }",
+            "extern void fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\\n\"); return 0; }",
             StandardCharsets.UTF_8
         );
 

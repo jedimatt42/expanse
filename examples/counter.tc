@@ -1,0 +1,11 @@
+extern void fc_tputs(char* msg);
+
+int main(char* args) {
+    int i;
+    i = 0;
+    while (i < 5) {
+        i = i + 1;
+    }
+    fc_tputs("done\n");
+    return i;
+}

@@ -22,7 +22,7 @@ class Tms9900CodeGeneratorTest {
     @Test
     void generatesNativeEntryCallAndLiteralData() {
         Tms9900Module module = generate(
-            "extern int fc_tputs(char* msg); int main(char* args) { int status = 0; fc_tputs(\"hi\\n\"); return status; }"
+            "extern void fc_tputs(char* msg); int main(char* args) { int status = 0; fc_tputs(\"hi\\n\"); return status; }"
         );
 
         assertEquals(0, module.entryOffset());
@@ -113,8 +113,8 @@ class Tms9900CodeGeneratorTest {
     @Test
     void passesEighthExternalArgumentInR8() {
         Tms9900Module module = generate(
-            "extern int fc_exec(int a, int b, int c, int d, int e, int f, int g, int h); "
-                + "int main(char* args) { return fc_exec(1, 2, 3, 4, 5, 6, 7, 8); }"
+            "extern int eight_args(int a, int b, int c, int d, int e, int f, int g, int h); "
+                + "int main(char* args) { return eight_args(1, 2, 3, 4, 5, 6, 7, 8); }"
         );
 
         Tms9900Module.NativeFunction main = function(module, "main");
@@ -137,7 +137,7 @@ class Tms9900CodeGeneratorTest {
             instruction("AI", "R10", ">FFFE"),
             instruction("MOV", "R15", "*R10"),
             instruction("MOV", "R9", "R8"),
-            instruction("LI", "R0", ">000C"),
+            instruction("LI", "R0", ">00C8"),
             instruction("MOV", "@>2000", "R9"),
             instruction("BL", "*R9")
         ));

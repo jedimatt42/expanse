@@ -1,4 +1,4 @@
-extern int fc_tputs(char* msg);
+extern void fc_tputs(char* msg);
 
 int main(char* args) {
     fc_tputs("Hello from compiler-sams\n");

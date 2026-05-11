@@ -21,7 +21,7 @@ class IrLoweringTest {
     @Test
     void lowersGlobalsFunctionsAndLocalReferences() {
         ModuleIr module = analyze(
-            "extern int fc_tputs(char* msg); "
+            "extern void fc_tputs(char* msg); "
                 + "int counter = 1; "
                 + "int main(char* args) { int total = counter; return total; }"
         );
