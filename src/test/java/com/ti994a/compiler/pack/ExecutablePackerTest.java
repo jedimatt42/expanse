@@ -10,12 +10,13 @@ import org.junit.jupiter.api.Test;
 
 class ExecutablePackerTest {
     private final Tms9900Module emptyModule = new Tms9900Module(
+        0,
         2,
         List.of(),
         List.of(),
         List.of(),
         List.of(),
-        new byte[] {0x11, 0x22, 0x33, 0x44},
+        List.of(new Tms9900Module.BankText(0, new byte[] {0x11, 0x22, 0x33, 0x44})),
         new byte[] {0x55, 0x66}
     );
 
@@ -26,10 +27,12 @@ class ExecutablePackerTest {
         byte[] image = packer.pack(emptyModule).bytes();
 
         assertEquals(0xFCFC, readBeWord(image, 0));
-        assertEquals(0, readBeWord(image, 2));
+        assertEquals(0x0002, readBeWord(image, 2));
         assertEquals(0xFCFC, readBeWord(image, 4));
-        assertEquals(0xA00A, readBeWord(image, 6));
-        assertArrayEquals(new byte[] {0x11, 0x22, 0x33, 0x44, 0x55, 0x66}, java.util.Arrays.copyOfRange(image, 8, image.length));
+        assertEquals(0xA008, readBeWord(image, 6));
+        assertArrayEquals(new byte[] {0x11, 0x22, 0x33, 0x44}, java.util.Arrays.copyOfRange(image, 8, 12));
+        assertEquals(0x00, image[12]);
+        assertEquals(0x00, image[13]);
     }
 
     @Test

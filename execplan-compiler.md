@@ -34,9 +34,9 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 ### Phase 5: SAMS-Aware Layout
 
-- [ ] Implement banked text layout for `0xA000-0xBFFF`.
-- [ ] Support calls and branches across final SAMS layout boundaries.
-- [ ] Teach the packer to emit SAMS-native executable images.
+- [x] Implement banked text layout for `0xA000-0xBFFF`.
+- [x] Support calls and branches across final SAMS layout boundaries.
+- [x] Teach the packer to emit SAMS-native executable images.
 
 ## Confirmed Decisions
 
@@ -71,6 +71,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Phase 4 samples (`args`, `counter`, `globals`, `execdemo`) are implemented and compile end-to-end.
 - Golden validation tests cover FC header structure, TIFILES metadata, startup stub register discipline, main prologue/epilogue, control flow branching, logical short-circuit operators, external call register preservation, and global data initializers.
 - Phase 4 is complete: all five samples have been validated under Force Command in MAME emulation.
+- Phase 5 is complete: SAMS-aware native layout is now the default output mode. The compiler always produces SAMS-native executables with banked code in 8K banks at `0xA000-0xBFFF` and data at `0xC000+`. Cross-bank calls use the FC SAMS trampoline (`>2004`). The FC header `sams` field reflects the actual page count.
 - Fixed a comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation`: the `<`, `<=`, `>`, `>=` dispatch entries used the wrong TMS9900 branch mnemonics. Because `C R1,R2` computes `right - left` (R1=right, R2=left from `emitBinary`), `JLT` tests `right < left`, but `<` needs `left < right`. Fixed by swapping to the correct opposite condition: `<` → `JGT`, `<=` → `JHE`, `>` → `JLT`, `>=` → `JLE`.
 
 ## Working Agreement
@@ -118,6 +119,16 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 ## Change Log
 
 ### 2026-05-16
+
+- **Phase 5 complete.** SAMS-aware native layout implemented. All compiler output now uses the SAMS banking model: code is packed into 8K banks (each = 2 SAMS pages) loaded at `0xA000-0xBFFF`, data section goes at `0xC000+`.
+- **Bank assignment:** Greedy first-fit decreasing algorithm packs functions into banks up to 8K each (`bankSize = 0x2000`). `fc_main` (entry wrapper) is always in bank 0.
+- **Cross-bank calls:** For internal calls where callee is in a different bank, the code generator emits a trampoline stub in the caller's bank. The stub saves `R11`, sets `@>2002` to point at a 3-word trampoline data block `{target_bank, return_bank, target_addr}` in the data section, calls `BL @>2004` (FC SAMS trampoline), restores `R11`, and returns. Same-bank calls use direct `BL @func` as before.
+- **FC header:** `header.sams` is now `banks * 2` (2 pages per 8K bank) instead of `0`. Entry address is `0xA008` (bank 0 code start).
+- **Output format:** Binary layout is `bank0 (8K padded) [bank1 (8K padded) ...] data (4K-padded)`, matching the `loadPagedFormat` protocol in `b11_handleExecutable.c`.
+- **Key change:** `Tms9900Module` replaces flat `byte[] textBytes` with `List<BankText> banks`, where each `BankText` holds per-bank code bytes. `NativeFunction` gains a `bankId` field. Static helpers `bankBaseAddress()`, `bankCodeStartOffset()` provide bank-aware address computation. `DATA_BASE_ADDRESS = 0xC000` is now explicit.
+- `Tms9900CodeGenerator.generate()` restructured into phases: scan, first-pass code gen, bank assignment, trampoline stub generation, bank-aware layout, data section layout, finalize.
+- `ExecutablePacker.pack()` produces SAMS-native images via `buildSamsPayload()` which pads each bank to 8K and the data section to 4K.
+- All 100 tests pass.
 
 - **Phase 4 complete.** All five samples (`hello`, `args`, `counter`, `globals`, `execdemo`) have been compiled and validated under Force Command in MAME emulation.
 - Fixed comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation` (lines 908-911) where `<`, `<=`, `>`, `>=` used the wrong TMS9900 branch mnemonics due to the R1=right/R2=left register assignment from `emitBinary`. The dispatch table entries for `<` and `<=` used `JLT`/`JLE` (which test `right < left`/`right <= left`) instead of `JGT`/`JHE` (`right > left`/`right >= left` = `left < right`/`left <= right`). Fixed `>` and `>=` as well. All tests pass.
@@ -765,7 +776,15 @@ Mitigation:
 
 ## Immediate Next Step
 
-1. Implement the planned SAMS-aware native layout and executable packing path (Phase 5).
+Phase 5 is complete. Next areas to consider:
+
+| Area | Description |
+|------|-------------|
+| Multi-bank test | Write a test that generates >8K of code to exercise cross-bank trampolines |
+| Emulator validation | Run the SAMS output under MAME/Force Command |
+| Language features | `struct`, `switch`, `++`/`--`, 32-bit arithmetic |
+| Data banking | Far pointers for data access beyond 64K |
+| Compiler self-hosting | Ability to compile its own source |
 
 ## References Used For This Plan
 

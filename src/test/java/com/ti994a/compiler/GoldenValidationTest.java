@@ -25,7 +25,7 @@ class GoldenValidationTest {
 
         byte[] image = artifacts.executableImage().bytes();
         assertEquals(0xFCFC, readBeWord(image, 0), "FC magic");
-        assertEquals(0, readBeWord(image, 2), "SAMS page count");
+        assertEquals(2, readBeWord(image, 2), "SAMS page count (=2 pages, 1 bank)");
         assertEquals(0xFCFC, readBeWord(image, 4), "screen-safe flag");
         assertEquals(0xA008, readBeWord(image, 6), "entry address");
     }

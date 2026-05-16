@@ -40,14 +40,21 @@ import com.ti994a.compiler.ir.ModuleIr.WhileIr;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class Tms9900CodeGenerator {
     private static final int PAYLOAD_BASE_ADDRESS = 0xA008;
     private static final int FC_API_DISPATCH = 0x2000;
+    private static final int FC_SAMS_TRAMPDATA = 0x2002;
+    private static final int FC_SAMS_TRAMPOLINE = 0x2004;
+    private static final int SAMS_BANK_SIZE = 0x2000;
     private static final IrType INT_TYPE = new IrType("int", 0, List.of());
     private static final IrType BOOL_TYPE = new IrType("bool", 0, List.of());
     private static final IrType CHAR_TYPE = new IrType("char", 0, List.of());
@@ -60,6 +67,7 @@ public final class Tms9900CodeGenerator {
     private static final int REG_SCRATCH = 9;
     private static final int REG_STACK = 10;
     private static final int REG_RETURN = 11;
+    private static final int REG_SAMS = 12;
     private static final int[] EXTERNAL_CALL_SAVED_REGISTERS = {
         REG_FRAME,
         13,
@@ -113,32 +121,80 @@ public final class Tms9900CodeGenerator {
             ? "main"
             : internalFunctions.keySet().stream().findFirst().orElse(null);
 
-        List<FunctionBuilder> functions = new ArrayList<>();
-        FunctionBuilder entryWrapper = buildEntryWrapper(mainTarget);
-        functions.add(entryWrapper);
-
+        List<FunctionBuilder> allBuilders = new ArrayList<>();
+        allBuilders.add(buildEntryWrapper(mainTarget));
         for (FunctionIr function : internalFunctions.values()) {
-            functions.add(lowerFunction(function, importsByName, functionsByName, globalsByName));
+            allBuilders.add(lowerFunction(function, importsByName, functionsByName, globalsByName));
         }
 
-        int nextTextOffset = 0;
-        for (FunctionBuilder function : functions) {
-            function.entryOffset = nextTextOffset;
-            nextTextOffset += function.byteLength();
+        Map<String, Integer> functionBankMap = assignBanks(allBuilders);
+
+        TrampolineData trampolineData = new TrampolineData();
+        for (FunctionBuilder builder : allBuilders) {
+            int callerBank = functionBankMap.getOrDefault(builder.name, 0);
+            for (int i = 0; i < builder.patches.size(); i++) {
+                Patch p = builder.patches.get(i);
+                if (p.kind != Tms9900Assembler.PatchKind.ABSOLUTE || p.symbol == null) {
+                    continue;
+                }
+                Integer calleeBank = functionBankMap.get(p.symbol);
+                if (calleeBank != null && calleeBank != callerBank) {
+                    trampolineData.addTarget(p.symbol, callerBank);
+                    String trampName = trampolineData.stubName(callerBank, p.symbol);
+                    builder.patches.set(i, new Patch(p.kind, p.wordIndex, trampName, p.labelId));
+                }
+            }
         }
+
+        List<FunctionBuilder> stubBuilders = new ArrayList<>();
+        for (TrampolineEntry entry : trampolineData.allEntries()) {
+            FunctionBuilder stub = createTrampolineStub(
+                trampolineData.stubName(entry.callerBank(), entry.targetName()),
+                trampolineData.dataSymbol(entry.callerBank(), entry.targetName())
+            );
+            stubBuilders.add(stub);
+            functionBankMap.put(stub.name, entry.callerBank());
+        }
+        allBuilders.addAll(stubBuilders);
+
+        Map<Integer, List<FunctionBuilder>> bankedFunctions = new HashMap<>();
+        for (FunctionBuilder builder : allBuilders) {
+            int bankId = functionBankMap.getOrDefault(builder.name, 0);
+            bankedFunctions.computeIfAbsent(bankId, k -> new ArrayList<>()).add(builder);
+        }
+        for (Map.Entry<Integer, List<FunctionBuilder>> entry : bankedFunctions.entrySet()) {
+            int bankId = entry.getKey();
+            int offset = 0;
+            for (FunctionBuilder builder : entry.getValue()) {
+                builder.entryOffset = offset;
+                offset += builder.byteLength();
+            }
+        }
+
+        int totalTextSize = bankedFunctions.values().stream()
+            .flatMap(List::stream)
+            .mapToInt(FunctionBuilder::byteLength)
+            .sum();
 
         Map<String, Integer> symbolAddresses = new LinkedHashMap<>();
-        for (FunctionBuilder function : functions) {
-            symbolAddresses.put(function.name, PAYLOAD_BASE_ADDRESS + function.entryOffset);
+        for (FunctionBuilder builder : allBuilders) {
+            int bankId = functionBankMap.getOrDefault(builder.name, 0);
+            int base = Tms9900Module.bankBaseAddress(bankId);
+            symbolAddresses.put(builder.name, base + builder.entryOffset);
         }
 
-        int literalBaseOffset = nextTextOffset;
+        int literalBaseOffset = totalTextSize;
         byte[] literalBytes = literalPool.toBytes();
         int runningLiteralOffset = 0;
         List<Tms9900Module.StringLiteral> stringLiterals = new ArrayList<>();
         for (LiteralPool.Entry entry : literalPool.entries()) {
-            symbolAddresses.put(entry.symbol(), PAYLOAD_BASE_ADDRESS + literalBaseOffset + runningLiteralOffset);
-            stringLiterals.add(new Tms9900Module.StringLiteral(runningLiteralOffset, entry.lexeme(), entry.decoded()));
+            symbolAddresses.put(
+                entry.symbol(),
+                Tms9900Module.DATA_BASE_ADDRESS + literalBaseOffset + runningLiteralOffset
+            );
+            stringLiterals.add(new Tms9900Module.StringLiteral(
+                runningLiteralOffset, entry.lexeme(), entry.decoded()
+            ));
             runningLiteralOffset += entry.encodedLength();
         }
 
@@ -152,32 +208,71 @@ public final class Tms9900CodeGenerator {
             int storageSize = storageSize(global.type());
             globalOffset = align(globalOffset, storageAlignment(global.type()));
             globals.add(new GlobalLayout(global, globalOffset, storageSize));
-            symbolAddresses.put(global.name(), PAYLOAD_BASE_ADDRESS + nextTextOffset + globalOffset);
+            symbolAddresses.put(
+                global.name(),
+                Tms9900Module.DATA_BASE_ADDRESS + literalBaseOffset + globalOffset
+            );
             globalOffset += storageSize;
         }
 
-        byte[] globalBytes = new byte[globalOffset];
-        System.arraycopy(literalBytes, 0, globalBytes, 0, literalBytes.length);
+        int trampolineDataBase = globalOffset;
+        List<TrampolineEntry> trampEntries = trampolineData.allEntries();
+        int trampDataEntry = 0;
+        for (TrampolineEntry entry : trampEntries) {
+            int dataAddr = Tms9900Module.DATA_BASE_ADDRESS + literalBaseOffset + trampolineDataBase + trampDataEntry * 6;
+            symbolAddresses.put(trampolineData.dataSymbol(entry.callerBank(), entry.targetName()), dataAddr);
+            trampDataEntry++;
+        }
+
+        int dataTotalSize = trampolineDataBase + trampEntries.size() * 6;
+        byte[] dataBytes = new byte[dataTotalSize];
+        System.arraycopy(literalBytes, 0, dataBytes, 0, literalBytes.length);
         for (GlobalLayout layout : globals) {
             if (layout.global.external()) {
                 continue;
             }
-            byte[] initializerBytes = lowerGlobalInitializer(layout.global, layout.storageSize, symbolAddresses);
-            System.arraycopy(initializerBytes, 0, globalBytes, layout.storageOffset, initializerBytes.length);
+            byte[] initializerBytes = lowerGlobalInitializer(
+                layout.global, layout.storageSize, symbolAddresses
+            );
+            System.arraycopy(initializerBytes, 0, dataBytes, layout.storageOffset, initializerBytes.length);
         }
 
-        byte[] textBytes = new byte[nextTextOffset];
+        trampDataEntry = 0;
+        for (TrampolineEntry entry : trampEntries) {
+            int dataOff = trampolineDataBase + trampDataEntry * 6;
+            int targetBank = functionBankMap.get(entry.targetName());
+            int callerBank = entry.callerBank();
+            int targetBankEncoded = 0x6000 | (targetBank << 1);
+            int returnBankEncoded = 0x6000 | (callerBank << 1);
+            Integer funcAddr = symbolAddresses.get(entry.targetName());
+            writeWord(dataBytes, dataOff, targetBankEncoded);
+            writeWord(dataBytes, dataOff + 2, returnBankEncoded);
+            writeWord(dataBytes, dataOff + 4, funcAddr != null ? funcAddr : 0);
+            trampDataEntry++;
+        }
+
+        int maxBankId = functionBankMap.values().stream().max(Integer::compareTo).orElse(0);
         List<Tms9900Module.NativeFunction> nativeFunctions = new ArrayList<>();
-        for (FunctionBuilder function : functions) {
-            FinalizedFunction finalized = function.finalize(symbolAddresses);
-            System.arraycopy(finalized.bytes(), 0, textBytes, function.entryOffset, finalized.bytes().length);
-            nativeFunctions.add(new Tms9900Module.NativeFunction(
-                function.name,
-                function.parameterCount,
-                function.localCount,
-                function.entryOffset,
-                finalized.instructions()
-            ));
+        List<Tms9900Module.BankText> banks = new ArrayList<>();
+
+        for (int bankId = 0; bankId <= maxBankId; bankId++) {
+            byte[] bankBytes = new byte[bankedFunctions.getOrDefault(bankId, List.of()).stream()
+                .mapToInt(FunctionBuilder::byteLength).sum()];
+            int bankOffset = 0;
+            for (FunctionBuilder builder : bankedFunctions.getOrDefault(bankId, List.of())) {
+                FinalizedFunction finalized = builder.finalize(symbolAddresses);
+                System.arraycopy(finalized.bytes(), 0, bankBytes, bankOffset, finalized.bytes().length);
+                nativeFunctions.add(new Tms9900Module.NativeFunction(
+                    builder.name,
+                    builder.parameterCount,
+                    builder.localCount,
+                    bankId,
+                    builder.entryOffset,
+                    finalized.instructions()
+                ));
+                bankOffset += finalized.bytes().length;
+            }
+            banks.add(new Tms9900Module.BankText(bankId, bankBytes));
         }
 
         List<Tms9900Module.NativeGlobal> nativeGlobals = globals.stream()
@@ -189,15 +284,70 @@ public final class Tms9900CodeGenerator {
             ))
             .toList();
 
+        int pageCount = (maxBankId + 1) * 2;
+
         return new Tms9900Module(
             0,
+            pageCount,
             nativeFunctions,
             List.copyOf(importsByName.values()),
             nativeGlobals,
             stringLiterals,
-            textBytes,
-            globalBytes
+            banks,
+            dataBytes
         );
+    }
+
+    private Map<String, Integer> assignBanks(List<FunctionBuilder> builders) {
+        List<SizeEntry> entries = new ArrayList<>();
+        for (FunctionBuilder b : builders) {
+            entries.add(new SizeEntry(b.name, b.byteLength()));
+        }
+        entries.sort(Comparator.comparingInt((SizeEntry e) -> e.size).reversed());
+
+        Map<String, Integer> result = new LinkedHashMap<>();
+        List<Integer> bankSizes = new ArrayList<>();
+        bankSizes.add(0);
+
+        for (SizeEntry entry : entries) {
+            boolean placed = false;
+            for (int i = 0; i < bankSizes.size(); i++) {
+                if (bankSizes.get(i) + entry.size <= SAMS_BANK_SIZE) {
+                    if (i > 0 && entry.name.equals("fc_main")) {
+                        continue;
+                    }
+                    bankSizes.set(i, bankSizes.get(i) + entry.size);
+                    result.put(entry.name, i);
+                    placed = true;
+                    break;
+                }
+            }
+            if (!placed) {
+                if (entry.name.equals("fc_main")) {
+                    throw new IllegalStateException("Entry wrapper too large for bank 0");
+                }
+                bankSizes.add(entry.size);
+                result.put(entry.name, bankSizes.size() - 1);
+            }
+        }
+        return result;
+    }
+
+    private FunctionBuilder createTrampolineStub(String stubName, String trampDataSymbol) {
+        FunctionBuilder stub = new FunctionBuilder(stubName, 0, 0);
+        stub.emit(Asm.ai(REG_STACK, -2), null);
+        stub.emit(Asm.mov(Asm.r(REG_RETURN), Asm.ind(REG_STACK)), null);
+        stub.emit(Asm.li(REG_SAMS, trampDataSymbol), null);
+        stub.emit(Asm.mov(Asm.r(REG_SAMS), Asm.absAddr(FC_SAMS_TRAMPDATA)), null);
+        stub.emit(Asm.bl(Asm.absAddr(FC_SAMS_TRAMPOLINE)), null);
+        stub.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(REG_RETURN)), null);
+        stub.emit(Asm.b(Asm.ind(REG_RETURN)), null);
+        return stub;
+    }
+
+    private static void writeWord(byte[] bytes, int offset, int value) {
+        bytes[offset] = (byte) ((value >>> 8) & 0xFF);
+        bytes[offset + 1] = (byte) (value & 0xFF);
     }
 
     private FunctionBuilder buildEntryWrapper(String mainTarget) {
@@ -1378,7 +1528,7 @@ public final class Tms9900CodeGenerator {
 
         private FinalizedFunction finalize(Map<String, Integer> symbolAddresses) {
             int[] resolved = words.stream().mapToInt(Integer::intValue).toArray();
-            int baseAddress = PAYLOAD_BASE_ADDRESS + entryOffset;
+            int baseAddress = symbolAddresses.getOrDefault(name, 0xA008);
             for (Patch patch : patches) {
                 if (patch.kind == Tms9900Assembler.PatchKind.ABSOLUTE) {
                     Integer address = symbolAddresses.get(patch.symbol);
@@ -1443,6 +1593,38 @@ public final class Tms9900CodeGenerator {
     }
 
     private record FinalizedFunction(byte[] bytes, List<Tms9900Module.NativeInstruction> instructions) {
+    }
+
+    private record SizeEntry(String name, int size) {
+    }
+
+    private static final class TrampolineData {
+        private final Map<String, Set<Integer>> targetToCallerBanks = new LinkedHashMap<>();
+
+        private void addTarget(String targetName, int callerBank) {
+            targetToCallerBanks.computeIfAbsent(targetName, k -> new LinkedHashSet<>()).add(callerBank);
+        }
+
+        private String stubName(int callerBank, String targetName) {
+            return "$$stub_b" + callerBank + "_" + targetName;
+        }
+
+        private String dataSymbol(int callerBank, String targetName) {
+            return "$$td_b" + callerBank + "_" + targetName;
+        }
+
+        private List<TrampolineEntry> allEntries() {
+            List<TrampolineEntry> result = new ArrayList<>();
+            for (Map.Entry<String, Set<Integer>> e : targetToCallerBanks.entrySet()) {
+                for (int bankId : e.getValue()) {
+                    result.add(new TrampolineEntry(bankId, e.getKey()));
+                }
+            }
+            return result;
+        }
+    }
+
+    private record TrampolineEntry(int callerBank, String targetName) {
     }
 
     private static final class LiteralPool {

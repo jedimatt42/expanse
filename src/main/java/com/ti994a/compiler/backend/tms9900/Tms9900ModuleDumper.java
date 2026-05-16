@@ -7,11 +7,26 @@ public final class Tms9900ModuleDumper {
         StringBuilder out = new StringBuilder();
         out.append("module entryOffset=")
             .append(String.format("0x%04X", module.entryOffset()))
-            .append(" textBytes=")
-            .append(module.textBytes().length)
-            .append(" dataBytes=")
-            .append(module.dataBytes().length)
+            .append(" samsPageCount=")
+            .append(module.samsPageCount())
             .append('\n');
+
+        out.append("banks\n");
+        if (module.banks().isEmpty()) {
+            out.append("  (none)\n");
+        } else {
+            for (int i = 0; i < module.banks().size(); i++) {
+                Tms9900Module.BankText bank = module.banks().get(i);
+                int baseAddr = module.bankBaseAddress(bank.bankId());
+                out.append("  bank")
+                    .append(bank.bankId())
+                    .append(" size=")
+                    .append(bank.bytes().length)
+                    .append(" base=")
+                    .append(String.format("0x%04X", baseAddr))
+                    .append('\n');
+            }
+        }
 
         out.append("imports\n");
         if (module.imports().isEmpty()) {
@@ -68,18 +83,21 @@ public final class Tms9900ModuleDumper {
             out.append("  (none)\n");
         } else {
             for (Tms9900Module.NativeFunction function : module.functions()) {
+                int baseAddr = module.bankBaseAddress(function.bankId());
                 out.append("  ")
                     .append(function.name())
                     .append(" params=")
                     .append(function.parameterCount())
                     .append(" locals=")
                     .append(function.localCount())
+                    .append(" bank=")
+                    .append(function.bankId())
                     .append(" entry=")
-                    .append(String.format("0x%04X", function.entryOffset()))
+                    .append(String.format("0x%04X", baseAddr + function.entryOffset()))
                     .append('\n');
                 for (Tms9900Module.NativeInstruction instruction : function.instructions()) {
                     out.append("    ")
-                        .append(String.format("%04X", 0xA008 + function.entryOffset() + instruction.offset()))
+                        .append(String.format("%04X", baseAddr + function.entryOffset() + instruction.offset()))
                         .append(": ")
                         .append(instruction.words().stream().map(word -> String.format("%04X", word)).collect(Collectors.joining(" ")))
                         .append("  ")

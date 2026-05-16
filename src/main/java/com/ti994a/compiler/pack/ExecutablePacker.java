@@ -5,18 +5,23 @@ import com.ti994a.compiler.tifiles.TiFilesProgram;
 import com.ti994a.compiler.tifiles.TiFilesWriter;
 
 import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 public final class ExecutablePacker {
     private static final int LOAD_BASE = 0xA000;
+    private static final int BANK_SIZE = 0x2000;
+    private static final int PAGE_SIZE = 0x1000;
+    private static final int HEADER_SIZE = 8;
 
     public ExecutableImage pack(Tms9900Module module) {
-        byte[] payload = module.payloadBytes();
+        byte[] payload = buildSamsPayload(module);
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         writeWord(out, 0xFCFC);
-        writeWord(out, 0x0000);
+        writeWord(out, module.samsPageCount() & 0xFFFF);
         writeWord(out, 0xFCFC);
-        writeWord(out, LOAD_BASE + 8 + module.entryOffset());
+        writeWord(out, LOAD_BASE + HEADER_SIZE + module.entryOffset());
         out.writeBytes(payload);
         return new ExecutableImage(out.toByteArray());
     }
@@ -24,6 +29,34 @@ public final class ExecutablePacker {
     public byte[] packProgramFile(String fileName, Tms9900Module module) {
         ExecutableImage executable = pack(module);
         return new TiFilesWriter().write(new TiFilesProgram(fileName, executable.bytes()));
+    }
+
+    private byte[] buildSamsPayload(Tms9900Module module) {
+        List<byte[]> banks = new ArrayList<>();
+        for (Tms9900Module.BankText bank : module.banks()) {
+            byte[] padded = padToSize(bank.bytes(), BANK_SIZE);
+            banks.add(padded);
+        }
+        byte[] dataSection = padToSize(module.dataBytes(), PAGE_SIZE);
+
+        int totalSize = banks.stream().mapToInt(b -> b.length).sum() + dataSection.length;
+        byte[] payload = new byte[totalSize];
+        int offset = 0;
+        for (byte[] bank : banks) {
+            System.arraycopy(bank, 0, payload, offset, bank.length);
+            offset += bank.length;
+        }
+        System.arraycopy(dataSection, 0, payload, offset, dataSection.length);
+        return payload;
+    }
+
+    private static byte[] padToSize(byte[] data, int size) {
+        if (data.length >= size) {
+            return data.clone();
+        }
+        byte[] padded = new byte[size];
+        System.arraycopy(data, 0, padded, 0, data.length);
+        return padded;
     }
 
     private static void writeWord(ByteArrayOutputStream out, int value) {
