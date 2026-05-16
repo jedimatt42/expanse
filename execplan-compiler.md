@@ -120,7 +120,12 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 ### 2026-05-16
 
-- **Phase 5 complete.** SAMS-aware native layout implemented. All compiler output now uses the SAMS banking model: code is packed into 8K banks (each = 2 SAMS pages) loaded at `0xA000-0xBFFF`, data section goes at `0xC000+`.
+- **Phase 5 complete with critical bug fix for string literal loading.** SAMS-aware native layout is now the default output mode. The compiler always produces SAMS-native executables with banked code in 8K banks at `0xA000-0xBFFF` and data at `0xC000+`.
+- **Bug fix: String literals appeared as empty strings (`""`) under Force Command.** Root cause: the FC header (8 bytes at the start of the file) shifted bank 0's code within the first SAMS page. The SAMS loader reads consecutive sectors, so 8 bytes of the padded bank spilled into the `0xC000` area, offsetting the entire data section. Combined with `literalBaseOffset = totalTextSize` (a leftover from the flat-image format), data addresses were doubly wrong.
+  - Fixed by padding bank 0 to `BANK_SIZE - HEADER_SIZE` (8184) instead of `BANK_SIZE` (8192), so the header + bank fit exactly in 2 SAMS pages (8192 bytes = 32 sectors). The data section now starts precisely at `0xC000`.
+  - Fixed by changing `literalBaseOffset` from `totalTextSize` to `0`, since the data section is now independent of the code section in the SAMS format.
+  - Added capacity limit for bank 0 in `assignBanks`: `SAMS_BANK_SIZE - FC_HEADER_SIZE` (8184) instead of `SAMS_BANK_SIZE` (8192).
+- Cross-bank calls use the FC SAMS trampoline (`>2004`). The FC header `sams` field reflects the actual page count.
 - **Bank assignment:** Greedy first-fit decreasing algorithm packs functions into banks up to 8K each (`bankSize = 0x2000`). `fc_main` (entry wrapper) is always in bank 0.
 - **Cross-bank calls:** For internal calls where callee is in a different bank, the code generator emits a trampoline stub in the caller's bank. The stub saves `R11`, sets `@>2002` to point at a 3-word trampoline data block `{target_bank, return_bank, target_addr}` in the data section, calls `BL @>2004` (FC SAMS trampoline), restores `R11`, and returns. Same-bank calls use direct `BL @func` as before.
 - **FC header:** `header.sams` is now `banks * 2` (2 pages per 8K bank) instead of `0`. Entry address is `0xA008` (bank 0 code start).

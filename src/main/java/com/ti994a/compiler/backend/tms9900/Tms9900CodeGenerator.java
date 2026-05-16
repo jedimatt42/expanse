@@ -55,6 +55,7 @@ public final class Tms9900CodeGenerator {
     private static final int FC_SAMS_TRAMPDATA = 0x2002;
     private static final int FC_SAMS_TRAMPOLINE = 0x2004;
     private static final int SAMS_BANK_SIZE = 0x2000;
+    private static final int FC_HEADER_SIZE = 8;
     private static final IrType INT_TYPE = new IrType("int", 0, List.of());
     private static final IrType BOOL_TYPE = new IrType("bool", 0, List.of());
     private static final IrType CHAR_TYPE = new IrType("char", 0, List.of());
@@ -171,11 +172,6 @@ public final class Tms9900CodeGenerator {
             }
         }
 
-        int totalTextSize = bankedFunctions.values().stream()
-            .flatMap(List::stream)
-            .mapToInt(FunctionBuilder::byteLength)
-            .sum();
-
         Map<String, Integer> symbolAddresses = new LinkedHashMap<>();
         for (FunctionBuilder builder : allBuilders) {
             int bankId = functionBankMap.getOrDefault(builder.name, 0);
@@ -183,7 +179,7 @@ public final class Tms9900CodeGenerator {
             symbolAddresses.put(builder.name, base + builder.entryOffset);
         }
 
-        int literalBaseOffset = totalTextSize;
+        int literalBaseOffset = 0;
         byte[] literalBytes = literalPool.toBytes();
         int runningLiteralOffset = 0;
         List<Tms9900Module.StringLiteral> stringLiterals = new ArrayList<>();
@@ -312,7 +308,8 @@ public final class Tms9900CodeGenerator {
         for (SizeEntry entry : entries) {
             boolean placed = false;
             for (int i = 0; i < bankSizes.size(); i++) {
-                if (bankSizes.get(i) + entry.size <= SAMS_BANK_SIZE) {
+                int limit = i == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE : SAMS_BANK_SIZE;
+                if (bankSizes.get(i) + entry.size <= limit) {
                     if (i > 0 && entry.name.equals("fc_main")) {
                         continue;
                     }

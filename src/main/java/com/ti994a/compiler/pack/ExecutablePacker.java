@@ -34,7 +34,8 @@ public final class ExecutablePacker {
     private byte[] buildSamsPayload(Tms9900Module module) {
         List<byte[]> banks = new ArrayList<>();
         for (Tms9900Module.BankText bank : module.banks()) {
-            byte[] padded = padToSize(bank.bytes(), BANK_SIZE);
+            int padSize = bank.bankId() == 0 ? BANK_SIZE - HEADER_SIZE : BANK_SIZE;
+            byte[] padded = padToSize(bank.bytes(), padSize);
             banks.add(padded);
         }
         byte[] dataSection = padToSize(module.dataBytes(), PAGE_SIZE);
