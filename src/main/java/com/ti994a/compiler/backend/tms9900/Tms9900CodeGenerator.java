@@ -905,10 +905,10 @@ public final class Tms9900CodeGenerator {
                 case "%" -> emitDivisionOrModulo(true);
                 case "==" -> emitComparisonResult(Asm::jeq, null);
                 case "!=" -> emitComparisonResult(Asm::jne, null);
-                case "<" -> emitComparisonResult(Asm::jlt, null);
-                case "<=" -> emitComparisonResult(Asm::jle, null);
-                case ">" -> emitComparisonResult(Asm::jle, Asm::jmp);
-                case ">=" -> emitComparisonResult(Asm::jlt, Asm::jmp);
+                case "<" -> emitComparisonResult(Asm::jgt, null);
+                case "<=" -> emitComparisonResult(Asm::jhe, null);
+                case ">" -> emitComparisonResult(Asm::jlt, null);
+                case ">=" -> emitComparisonResult(Asm::jle, null);
                 default -> throw new UnsupportedOperationException("Unsupported binary operator " + operator);
             }
         }
