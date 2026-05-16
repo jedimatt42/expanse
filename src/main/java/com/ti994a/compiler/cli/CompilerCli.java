@@ -7,6 +7,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 public final class CompilerCli {
     public int run(String[] args) {
@@ -28,21 +30,56 @@ public final class CompilerCli {
     }
 
     private int compile(String[] args) {
-        if (args.length < 3 || args.length > 4) {
+        if (args.length < 3) {
             printUsage();
             return 1;
         }
 
         Path sourcePath = Path.of(args[1]);
         Path programPath = Path.of(args[2]);
-        Path rawPath = args.length == 4 ? Path.of(args[3]) : defaultRawPath(programPath);
+
+        // Parse optional [output-bin] and --bank flags
+        Path rawPath = null;
+        Map<String, Integer> forcedBanks = new LinkedHashMap<>();
+        for (int i = 3; i < args.length; i++) {
+            String arg = args[i];
+            if (arg.equals("--bank")) {
+                i++;
+                if (i >= args.length) {
+                    System.err.println("error: --bank requires <function>:<bankId>");
+                    return 1;
+                }
+                String[] parts = args[i].split(":");
+                if (parts.length != 2) {
+                    System.err.println("error: --bank requires <function>:<bankId>, got " + args[i]);
+                    return 1;
+                }
+                try {
+                    int bankId = Integer.parseInt(parts[1]);
+                    forcedBanks.put(parts[0], bankId);
+                } catch (NumberFormatException e) {
+                    System.err.println("error: invalid bank ID in " + args[i]);
+                    return 1;
+                }
+            } else if (rawPath == null) {
+                rawPath = Path.of(arg);
+            } else {
+                System.err.println("error: unexpected argument " + arg);
+                printUsage();
+                return 1;
+            }
+        }
+        if (rawPath == null) {
+            rawPath = defaultRawPath(programPath);
+        }
 
         try {
             String sourceText = Files.readString(sourcePath, StandardCharsets.UTF_8);
             CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
                 sourcePath.toString(),
                 sourceText,
-                programPath.getFileName().toString()
+                programPath.getFileName().toString(),
+                forcedBanks
             );
 
             Path programParent = parentOrCurrent(programPath);
@@ -56,6 +93,12 @@ public final class CompilerCli {
             System.out.println("wrote raw image: " + rawPath);
             System.out.println("functions: " + artifacts.nativeModule().functions().size());
             System.out.println("imports: " + artifacts.nativeModule().imports().size());
+            if (!forcedBanks.isEmpty()) {
+                System.out.println("banks: " + artifacts.nativeModule().samsPageCount() / 2);
+                for (var fn : artifacts.nativeModule().functions()) {
+                    System.out.println("  " + fn.name() + " -> bank " + fn.bankId());
+                }
+            }
             return 0;
         } catch (IOException exception) {
             System.err.println("I/O error: " + exception.getMessage());
@@ -67,15 +110,43 @@ public final class CompilerCli {
     }
 
     private int dumpModule(String[] args) {
-        if (args.length != 2) {
+        if (args.length < 2) {
             printUsage();
             return 1;
         }
 
         Path sourcePath = Path.of(args[1]);
+        Map<String, Integer> forcedBanks = new LinkedHashMap<>();
+        for (int i = 2; i < args.length; i++) {
+            String arg = args[i];
+            if (arg.equals("--bank")) {
+                i++;
+                if (i >= args.length) {
+                    System.err.println("error: --bank requires <function>:<bankId>");
+                    return 1;
+                }
+                String[] parts = args[i].split(":");
+                if (parts.length != 2) {
+                    System.err.println("error: --bank requires <function>:<bankId>, got " + args[i]);
+                    return 1;
+                }
+                try {
+                    int bankId = Integer.parseInt(parts[1]);
+                    forcedBanks.put(parts[0], bankId);
+                } catch (NumberFormatException e) {
+                    System.err.println("error: invalid bank ID in " + args[i]);
+                    return 1;
+                }
+            } else {
+                System.err.println("error: unexpected argument " + arg);
+                printUsage();
+                return 1;
+            }
+        }
+
         try {
             String sourceText = Files.readString(sourcePath, StandardCharsets.UTF_8);
-            Tms9900Module module = new CompilerPipeline().buildNativeModule(sourcePath.toString(), sourceText);
+            Tms9900Module module = new CompilerPipeline().buildNativeModule(sourcePath.toString(), sourceText, forcedBanks);
             System.out.print(new Tms9900ModuleDumper().dump(module));
             return 0;
         } catch (IOException exception) {
@@ -101,7 +172,10 @@ public final class CompilerCli {
 
     private static void printUsage() {
         System.out.println("Usage:");
-        System.out.println("  compiler-sams compile <source.tc> <output-program> [output-bin]");
-        System.out.println("  compiler-sams dump-module <source.tc>");
+        System.out.println("  compiler-sams compile <source.tc> <output-program> [output-bin] [--bank <function>:<bankId>]...");
+        System.out.println("  compiler-sams dump-module <source.tc> [--bank <function>:<bankId>]...");
+        System.out.println();
+        System.out.println("Options:");
+        System.out.println("  --bank <function>:<bankId>   Force function into a specific SAMS bank (repeatable)");
     }
 }

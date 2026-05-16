@@ -90,6 +90,10 @@ public final class Tms9900CodeGenerator {
     private final ApiRegistry apiRegistry = new ApiRegistry();
 
     public Tms9900Module generate(ModuleIr module) {
+        return generate(module, Map.of());
+    }
+
+    public Tms9900Module generate(ModuleIr module, Map<String, Integer> forcedBanks) {
         Map<String, Tms9900Module.NativeImport> importsByName = new LinkedHashMap<>();
         Map<String, FunctionIr> functionsByName = new LinkedHashMap<>();
         Map<String, GlobalIr> globalsByName = new LinkedHashMap<>();
@@ -128,7 +132,7 @@ public final class Tms9900CodeGenerator {
             allBuilders.add(lowerFunction(function, importsByName, functionsByName, globalsByName));
         }
 
-        Map<String, Integer> functionBankMap = assignBanks(allBuilders);
+        Map<String, Integer> functionBankMap = assignBanks(allBuilders, forcedBanks);
 
         TrampolineData trampolineData = new TrampolineData();
         for (FunctionBuilder builder : allBuilders) {
@@ -238,8 +242,8 @@ public final class Tms9900CodeGenerator {
             int dataOff = trampolineDataBase + trampDataEntry * 6;
             int targetBank = functionBankMap.get(entry.targetName());
             int callerBank = entry.callerBank();
-            int targetBankEncoded = 0x6000 | (targetBank << 1);
-            int returnBankEncoded = 0x6000 | (callerBank << 1);
+            int targetBankEncoded = targetBank;
+            int returnBankEncoded = callerBank;
             Integer funcAddr = symbolAddresses.get(entry.targetName());
             writeWord(dataBytes, dataOff, targetBankEncoded);
             writeWord(dataBytes, dataOff + 2, returnBankEncoded);
@@ -294,16 +298,45 @@ public final class Tms9900CodeGenerator {
         );
     }
 
-    private Map<String, Integer> assignBanks(List<FunctionBuilder> builders) {
-        List<SizeEntry> entries = new ArrayList<>();
-        for (FunctionBuilder b : builders) {
-            entries.add(new SizeEntry(b.name, b.byteLength()));
-        }
-        entries.sort(Comparator.comparingInt((SizeEntry e) -> e.size).reversed());
-
-        Map<String, Integer> result = new LinkedHashMap<>();
+    private Map<String, Integer> assignBanks(List<FunctionBuilder> builders, Map<String, Integer> forcedBanks) {
         List<Integer> bankSizes = new ArrayList<>();
         bankSizes.add(0);
+
+        Map<String, Integer> result = new LinkedHashMap<>();
+
+        for (Map.Entry<String, Integer> forced : forcedBanks.entrySet()) {
+            String name = forced.getKey();
+            int targetBank = forced.getValue();
+            if (targetBank < 0) {
+                throw new IllegalArgumentException("Bank ID must be non-negative");
+            }
+            if (name.equals("fc_main") && targetBank != 0) {
+                throw new IllegalArgumentException("fc_main entry wrapper must be in bank 0");
+            }
+            FunctionBuilder builder = builders.stream()
+                .filter(b -> b.name.equals(name))
+                .findFirst().orElse(null);
+            if (builder == null) {
+                throw new IllegalArgumentException("Cannot force unknown function " + name + " to bank " + targetBank);
+            }
+            while (bankSizes.size() <= targetBank) {
+                bankSizes.add(0);
+            }
+            int limit = targetBank == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE : SAMS_BANK_SIZE;
+            if (bankSizes.get(targetBank) + builder.byteLength() > limit) {
+                throw new IllegalStateException("Function " + name + " (" + builder.byteLength() + " bytes) does not fit in bank " + targetBank);
+            }
+            bankSizes.set(targetBank, bankSizes.get(targetBank) + builder.byteLength());
+            result.put(name, targetBank);
+        }
+
+        List<SizeEntry> entries = new ArrayList<>();
+        for (FunctionBuilder b : builders) {
+            if (!result.containsKey(b.name)) {
+                entries.add(new SizeEntry(b.name, b.byteLength()));
+            }
+        }
+        entries.sort(Comparator.comparingInt((SizeEntry e) -> e.size).reversed());
 
         for (SizeEntry entry : entries) {
             boolean placed = false;
@@ -336,7 +369,8 @@ public final class Tms9900CodeGenerator {
         stub.emit(Asm.mov(Asm.r(REG_RETURN), Asm.ind(REG_STACK)), null);
         stub.emit(Asm.li(REG_SAMS, trampDataSymbol), null);
         stub.emit(Asm.mov(Asm.r(REG_SAMS), Asm.absAddr(FC_SAMS_TRAMPDATA)), null);
-        stub.emit(Asm.bl(Asm.absAddr(FC_SAMS_TRAMPOLINE)), null);
+        stub.emit(Asm.mov(Asm.absAddr(FC_SAMS_TRAMPOLINE), Asm.r(REG_SAMS)), null);
+        stub.emit(Asm.bl(Asm.ind(REG_SAMS)), null);
         stub.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(REG_RETURN)), null);
         stub.emit(Asm.b(Asm.ind(REG_RETURN)), null);
         return stub;

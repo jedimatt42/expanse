@@ -1,4 +1,4 @@
 #!/bin/bash
 
 cd build/examples/
-cp ARGS COUNTER EXECDEMO GLOBALS HELLO ~/tipi_disk/
+cp ARGS COUNTER CROSSBNK EXECDEMO GLOBALS HELLO ~/tipi_disk/

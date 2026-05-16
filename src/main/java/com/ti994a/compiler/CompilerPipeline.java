@@ -10,6 +10,7 @@ import com.ti994a.compiler.pack.ExecutableImage;
 import com.ti994a.compiler.pack.ExecutablePacker;
 import com.ti994a.compiler.parser.Parser;
 import com.ti994a.compiler.sema.SemanticAnalyzer;
+import java.util.Map;
 
 public final class CompilerPipeline {
     private final Lexer lexer = new Lexer();
@@ -19,13 +20,21 @@ public final class CompilerPipeline {
     private final ExecutablePacker executablePacker = new ExecutablePacker();
 
     public Tms9900Module buildNativeModule(String sourceName, String sourceText) {
+        return buildNativeModule(sourceName, sourceText, Map.of());
+    }
+
+    public Tms9900Module buildNativeModule(String sourceName, String sourceText, Map<String, Integer> forcedBanks) {
         TranslationUnit translationUnit = parser.parse(lexer.tokenize(new SourceFile(sourceName, sourceText)));
         ModuleIr moduleIr = semanticAnalyzer.analyze(translationUnit);
-        return codeGenerator.generate(moduleIr);
+        return codeGenerator.generate(moduleIr, forcedBanks);
     }
 
     public CompilationArtifacts compile(String sourceName, String sourceText, String programFileName) {
-        Tms9900Module nativeModule = buildNativeModule(sourceName, sourceText);
+        return compile(sourceName, sourceText, programFileName, Map.of());
+    }
+
+    public CompilationArtifacts compile(String sourceName, String sourceText, String programFileName, Map<String, Integer> forcedBanks) {
+        Tms9900Module nativeModule = buildNativeModule(sourceName, sourceText, forcedBanks);
         ExecutableImage executableImage = executablePacker.pack(nativeModule);
         byte[] tifilesProgram = executablePacker.packProgramFile(programFileName, nativeModule);
         return new CompilationArtifacts(nativeModule, executableImage, tifilesProgram);

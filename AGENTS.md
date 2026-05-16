@@ -12,7 +12,8 @@ A Java cross-compiler (`compiler-sams`) that compiles a small C-like language (`
 ./gradlew classes           # Compile Java sources only (fastest build step)
 ./gradlew nativeCompile     # Build native executable via GraalVM Native Image
 ./gradlew assemble          # Alias for nativeCompile (depends on it)
-./gradlew compileExamples   # Compile examples/*.tc -> build/examples/
+./gradlew compileExamples           # Compile examples/*.tc -> build/examples/
+./gradlew compileExampleCrossbankForce  # Compile crossbank.tc with helper forced to bank 1
 ```
 
 **Toolchain:** Java 21 (declared in toolchain), Gradle 9.4.1 (wrapper). No standalone Gradle needed.
@@ -22,12 +23,13 @@ A Java cross-compiler (`compiler-sams`) that compiles a small C-like language (`
 ## CLI Usage
 
 ```sh
-compiler-sams compile <source.tc> <output-program> [output-bin]
-compiler-sams dump-module <source.tc>
+compiler-sams compile <source.tc> <output-program> [output-bin] [--bank <function>:<bankId>]...
+compiler-sams dump-module <source.tc> [--bank <function>:<bankId>]...
 ```
 
 - `compile` writes a TIFILES PROGRAM file and a raw `.bin` executable image.
 - `dump-module` prints the native TMS9900 module (functions, imports, code) to stdout — use for debugging backend output.
+- `--bank` forces a function into a specific SAMS bank (repeatable).
 - Entry point: `com.ti994a.compiler.Main`
 
 ## Compiler Pipeline
@@ -95,4 +97,4 @@ Tests are per-package under `src/test/java/com/ti994a/compiler/`:
 - FC API metadata comes from `src/main/resources/fc_api_signatures.txt`, not from parsing C headers.
 - The retired bytecode/runtime path has been removed. Do not reference `bytecode/` or any VM concepts.
 - No linter, formatter, or typecheck tool beyond `javac` — just `./gradlew test` for verification.
-- SAMS-aware banked layout (Phase 5) is not yet implemented. Current output is flat image in `0xA000-0xFFFF`.
+- SAMS-aware banked layout (Phase 5) is the default output. Code lives in 8K banks at `0xA000-0xBFFF`, data at `0xC000+`. Cross-bank calls use the FC SAMS trampoline at `>2004`.

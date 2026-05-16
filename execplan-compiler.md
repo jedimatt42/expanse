@@ -32,11 +32,41 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Add golden/backend validation for startup code, instruction encoding, and produced file structure beyond the current focused tests.
 - [x] Run emulator or hardware validation for produced PROGRAM files under Force Command.
 
-### Phase 5: SAMS-Aware Layout
+### Phase 5: SAMS-Aware Layout And Cross-Bank Calling
 
 - [x] Implement banked text layout for `0xA000-0xBFFF`.
 - [x] Support calls and branches across final SAMS layout boundaries.
 - [x] Teach the packer to emit SAMS-native executable images.
+- [x] Fix data section alignment: bank 0 padded to `BANK_SIZE - HEADER_SIZE` (8184) so the 8-byte FC header doesn't spill into the data area at `0xC000`.
+- [x] Fix literal address calculation (`literalBaseOffset = 0`) for the SAMS format where code and data are in separate address ranges.
+- [x] Add `--bank <function>:<bankId>` CLI parameter to force specific functions into specific banks (for testing cross-bank trampolines).
+- [x] Thread the forced-bank mapping through `CompilerPipeline` → `Tms9900CodeGenerator` → `assignBanks`.
+- [x] Add at least one multi-bank test or example that exercises cross-bank trampoline stubs.
+
+### Phase 6: Banked Data Handling (Far Pointers)
+
+- [ ] Design far-pointer addressing model: `__far` qualifier or per-variable attribute.
+- [ ] Implement SAMS page allocation for far data segments at load time.
+- [ ] Add `__bank` or `__far` keyword to the language front end (lexer, parser, type system).
+- [ ] Emit SAMS page-switching stubs for far data reads/writes.
+- [ ] Support far string literals and far global initializers.
+- [ ] Update `ExecutablePacker` to emit multiple data sections (one per data bank).
+- [ ] Add tests for far pointer arithmetic, dereference, and function call parameter passing.
+
+### Phase 7: Language Feature Completion
+
+- [ ] `++`/`--` (pre/post increment and decrement).
+- [ ] `struct` / `union` type definitions and member access (`.` and `->`).
+- [ ] `switch` / `case` / `default` with fall-through and `break`.
+- [ ] `typedef` type aliases.
+- [ ] `enum` constants.
+- [ ] 32-bit (`long` / `int32_t`) integer arithmetic and comparisons.
+- [ ] `goto` and labelled statements.
+- [ ] `sizeof` operator.
+- [ ] Explicit casts (`(type)expr`).
+- [ ] Function pointer types and indirect calls.
+- [ ] Variadic function parameters (`...`).
+- [ ] Floating-point support via TMS9900 ROM routines.
 
 ## Confirmed Decisions
 
@@ -71,7 +101,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Phase 4 samples (`args`, `counter`, `globals`, `execdemo`) are implemented and compile end-to-end.
 - Golden validation tests cover FC header structure, TIFILES metadata, startup stub register discipline, main prologue/epilogue, control flow branching, logical short-circuit operators, external call register preservation, and global data initializers.
 - Phase 4 is complete: all five samples have been validated under Force Command in MAME emulation.
-- Phase 5 is complete: SAMS-aware native layout is now the default output mode. The compiler always produces SAMS-native executables with banked code in 8K banks at `0xA000-0xBFFF` and data at `0xC000+`. Cross-bank calls use the FC SAMS trampoline (`>2004`). The FC header `sams` field reflects the actual page count.
+- Phase 5 is complete. SAMS-aware native layout is the default output mode. The compiler produces SAMS-native executables with banked code in 8K banks at `0xA000-0xBFFF` and data at `0xC000+`. Cross-bank calls use the FC SAMS trampoline (`>2004`). Forced function-to-bank assignment via `--bank <function>:<bankId>` CLI flag enables testing of cross-bank trampolines.
 - Fixed a comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation`: the `<`, `<=`, `>`, `>=` dispatch entries used the wrong TMS9900 branch mnemonics. Because `C R1,R2` computes `right - left` (R1=right, R2=left from `emitBinary`), `JLT` tests `right < left`, but `<` needs `left < right`. Fixed by swapping to the correct opposite condition: `<` → `JGT`, `<=` → `JHE`, `>` → `JLT`, `>=` → `JLE`.
 
 ## Working Agreement
@@ -120,20 +150,13 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 ### 2026-05-16
 
-- **Phase 5 complete with critical bug fix for string literal loading.** SAMS-aware native layout is now the default output mode. The compiler always produces SAMS-native executables with banked code in 8K banks at `0xA000-0xBFFF` and data at `0xC000+`.
-- **Bug fix: String literals appeared as empty strings (`""`) under Force Command.** Root cause: the FC header (8 bytes at the start of the file) shifted bank 0's code within the first SAMS page. The SAMS loader reads consecutive sectors, so 8 bytes of the padded bank spilled into the `0xC000` area, offsetting the entire data section. Combined with `literalBaseOffset = totalTextSize` (a leftover from the flat-image format), data addresses were doubly wrong.
-  - Fixed by padding bank 0 to `BANK_SIZE - HEADER_SIZE` (8184) instead of `BANK_SIZE` (8192), so the header + bank fit exactly in 2 SAMS pages (8192 bytes = 32 sectors). The data section now starts precisely at `0xC000`.
-  - Fixed by changing `literalBaseOffset` from `totalTextSize` to `0`, since the data section is now independent of the code section in the SAMS format.
-  - Added capacity limit for bank 0 in `assignBanks`: `SAMS_BANK_SIZE - FC_HEADER_SIZE` (8184) instead of `SAMS_BANK_SIZE` (8192).
-- Cross-bank calls use the FC SAMS trampoline (`>2004`). The FC header `sams` field reflects the actual page count.
-- **Bank assignment:** Greedy first-fit decreasing algorithm packs functions into banks up to 8K each (`bankSize = 0x2000`). `fc_main` (entry wrapper) is always in bank 0.
-- **Cross-bank calls:** For internal calls where callee is in a different bank, the code generator emits a trampoline stub in the caller's bank. The stub saves `R11`, sets `@>2002` to point at a 3-word trampoline data block `{target_bank, return_bank, target_addr}` in the data section, calls `BL @>2004` (FC SAMS trampoline), restores `R11`, and returns. Same-bank calls use direct `BL @func` as before.
-- **FC header:** `header.sams` is now `banks * 2` (2 pages per 8K bank) instead of `0`. Entry address is `0xA008` (bank 0 code start).
-- **Output format:** Binary layout is `bank0 (8K padded) [bank1 (8K padded) ...] data (4K-padded)`, matching the `loadPagedFormat` protocol in `b11_handleExecutable.c`.
-- **Key change:** `Tms9900Module` replaces flat `byte[] textBytes` with `List<BankText> banks`, where each `BankText` holds per-bank code bytes. `NativeFunction` gains a `bankId` field. Static helpers `bankBaseAddress()`, `bankCodeStartOffset()` provide bank-aware address computation. `DATA_BASE_ADDRESS = 0xC000` is now explicit.
-- `Tms9900CodeGenerator.generate()` restructured into phases: scan, first-pass code gen, bank assignment, trampoline stub generation, bank-aware layout, data section layout, finalize.
-- `ExecutablePacker.pack()` produces SAMS-native images via `buildSamsPayload()` which pads each bank to 8K and the data section to 4K.
-- All 100 tests pass.
+- **Phase 5 complete** — all checklist items done.
+- **Added `--bank <function>:<bankId>` CLI parameter** (repeatable) to force specific functions into specific SAMS banks for testing cross-bank calls. The forced-bank mapping is threaded through `CompilerPipeline` → `Tms9900CodeGenerator.generate()` → `assignBanks()`. Functions not mentioned in `--bank` are packed by the greedy first-fit algorithm as before. Invalid bank IDs and unknown function names produce clear error messages.
+- **Multi-bank test** (`CompilerPipelineTest.forcedBankAssignmentCreatesCrossBankTrampolineStubs`) compiles a source with `helper` forced to bank 1, then verifies: `samsPageCount = 4` (2 banks), `helper` is in bank 1, a `$$stub_b0_helper` trampoline stub exists in bank 0, and the binary has 2 banks in the output.
+- Additional tests: `forcedBankToZeroWithEntryWrapperInZero` (forcing to bank 0 works), `unknownFunctionBankForceThrows` (unknown function name gives `IllegalArgumentException`).
+- Added `compileExampleCrossbankForce` Gradle task to build `crossbank.tc` with `--bank helper:1` as a convenience.
+- **Bug fix: Cross-bank trampoline bank encoding was wrong.** The trampoline data words used `0x6000 | (bankId << 1)` (e.g., bank 1 → `0x6002`) instead of plain bank integers (`0`, `1`). The FC SAMS trampoline at `>2004` expects the 3-word data structure `{target_bank, return_bank, func_addr}` with plain bank IDs, matching the `FC_SAMS_VOIDBANKED` macro convention in `fcmd/fcsdk/fc_api.h`. Fixed by removing the `0x6000 | (bankId << 1)` encoding and writing raw bank IDs. This caused CROSSBNK to fail at runtime — bank switching would map incorrect SAMS pages, so `helper`'s `fc_tputs` call was never reached.
+- All 109 tests pass.
 
 - **Phase 4 complete.** All five samples (`hello`, `args`, `counter`, `globals`, `execdemo`) have been compiled and validated under Force Command in MAME emulation.
 - Fixed comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation` (lines 908-911) where `<`, `<=`, `>`, `>=` used the wrong TMS9900 branch mnemonics due to the R1=right/R2=left register assignment from `emitBinary`. The dispatch table entries for `<` and `<=` used `JLT`/`JLE` (which test `right < left`/`right <= left`) instead of `JGT`/`JHE` (`right > left`/`right >= left` = `left < right`/`left <= right`). Fixed `>` and `>=` as well. All tests pass.
@@ -781,15 +804,7 @@ Mitigation:
 
 ## Immediate Next Step
 
-Phase 5 is complete. Next areas to consider:
-
-| Area | Description |
-|------|-------------|
-| Multi-bank test | Write a test that generates >8K of code to exercise cross-bank trampolines |
-| Emulator validation | Run the SAMS output under MAME/Force Command |
-| Language features | `struct`, `switch`, `++`/`--`, 32-bit arithmetic |
-| Data banking | Far pointers for data access beyond 64K |
-| Compiler self-hosting | Ability to compile its own source |
+Phase 5 is complete. Next: Phase 6 (banked data via far pointers).
 
 ## References Used For This Plan
 

@@ -82,3 +82,14 @@ tasks.register('compileExamples') {
     outputs.dir(layout.buildDirectory.dir('examples'))
     dependsOn exampleCompileTasks
 }
+
+tasks.register('compileExampleCrossbankForce', JavaExec) {
+    group = 'build'
+    description = 'Compiles examples/crossbank.tc with helper forced to bank 1.'
+    dependsOn tasks.named('classes')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = application.mainClass
+    def outDir = layout.buildDirectory.dir('examples')
+    args 'compile', 'examples/crossbank.tc', outDir.map { it.file('CROSSBNK') }.get(),
+         outDir.map { it.file('CROSSBNK.bin') }.get(), '--bank', 'helper:1'
+}
