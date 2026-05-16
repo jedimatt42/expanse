@@ -30,7 +30,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 - [x] Add the remaining planned samples: `args`, `counter`, `globals`, and `execdemo`.
 - [x] Add golden/backend validation for startup code, instruction encoding, and produced file structure beyond the current focused tests.
-- [ ] Run emulator or hardware validation for produced PROGRAM files under Force Command.
+- [x] Run emulator or hardware validation for produced PROGRAM files under Force Command.
 
 ### Phase 5: SAMS-Aware Layout
 
@@ -70,6 +70,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - A minimal sample source still exists under `examples/hello.tc` and remains the first end-to-end smoke target.
 - Phase 4 samples (`args`, `counter`, `globals`, `execdemo`) are implemented and compile end-to-end.
 - Golden validation tests cover FC header structure, TIFILES metadata, startup stub register discipline, main prologue/epilogue, control flow branching, logical short-circuit operators, external call register preservation, and global data initializers.
+- Phase 4 is complete: all five samples have been validated under Force Command in MAME emulation.
+- Fixed a comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation`: the `<`, `<=`, `>`, `>=` dispatch entries used the wrong TMS9900 branch mnemonics. Because `C R1,R2` computes `right - left` (R1=right, R2=left from `emitBinary`), `JLT` tests `right < left`, but `<` needs `left < right`. Fixed by swapping to the correct opposite condition: `<` → `JGT`, `<=` → `JHE`, `>` → `JLT`, `>=` → `JLE`.
 
 ## Working Agreement
 
@@ -114,6 +116,12 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-05-16
+
+- **Phase 4 complete.** All five samples (`hello`, `args`, `counter`, `globals`, `execdemo`) have been compiled and validated under Force Command in MAME emulation.
+- Fixed comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation` (lines 908-911) where `<`, `<=`, `>`, `>=` used the wrong TMS9900 branch mnemonics due to the R1=right/R2=left register assignment from `emitBinary`. The dispatch table entries for `<` and `<=` used `JLT`/`JLE` (which test `right < left`/`right <= left`) instead of `JGT`/`JHE` (`right > left`/`right >= left` = `left < right`/`left <= right`). Fixed `>` and `>=` as well. All tests pass.
+Reason: MAME emulation of `counter.tc` showed R1=0 at the return point instead of the expected 5.
 
 ### 2026-05-10
 
@@ -757,9 +765,7 @@ Mitigation:
 
 ## Immediate Next Step
 
-1. Add the remaining bring-up samples: `args`, `counter`, `globals`, and `execdemo`.
-2. Expand validation with more golden/backend tests plus emulator or hardware Force Command runs.
-3. Implement the planned SAMS-aware native layout and executable packing path.
+1. Implement the planned SAMS-aware native layout and executable packing path (Phase 5).
 
 ## References Used For This Plan
 
