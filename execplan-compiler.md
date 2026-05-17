@@ -17,7 +17,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] TMS9900 backend scaffolding, assembler support, and flat-image packing are in place.
 - [x] Compiler-generated startup entry, internal calls, scalar locals/globals, control flow, and FC API calls work in the native path.
 - [x] The CLI can emit raw Force Command images and TIFILES PROGRAM files.
-- [x] `examples/hello.tc` remains the end-to-end smoke target.
+- [x] `examples/hello.fc` remains the end-to-end smoke target.
 
 ### Phase 3: Finish Version 1 Native Coverage
 
@@ -42,6 +42,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Add `--bank <function>:<bankId>` CLI parameter to force specific functions into specific banks (for testing cross-bank trampolines).
 - [x] Thread the forced-bank mapping through `CompilerPipeline` → `Tms9900CodeGenerator` → `assignBanks`.
 - [x] Add at least one multi-bank test or example that exercises cross-bank trampoline stubs.
+- [ ] Verify multi-bank example under emulation
 
 ### Phase 6: Banked Data Handling (Far Pointers)
 
@@ -97,7 +98,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - `docs/architecture.md` now describes the direct TMS9900 code-generation architecture.
 - `docs/tms9900-abi.md` now records the native ABI baseline, including register-save policy, frame layout, startup wrapper preservation, `R10` as stack pointer, `R1-R7` internal argument passing, and `R1` 16-bit return values.
 - The native backend now supports indexed array access, pointer arithmetic, `*`, `/`, `%`, logical `&&` and `||`, compound assignments, and non-scalar global initializers for arrays and `char` strings.
-- A minimal sample source still exists under `examples/hello.tc` and remains the first end-to-end smoke target.
+- A minimal sample source still exists under `examples/hello.fc` and remains the first end-to-end smoke target.
 - Phase 4 samples (`args`, `counter`, `globals`, `execdemo`) are implemented and compile end-to-end.
 - Golden validation tests cover FC header structure, TIFILES metadata, startup stub register discipline, main prologue/epilogue, control flow branching, logical short-circuit operators, external call register preservation, and global data initializers.
 - Phase 4 is complete: all five samples have been validated under Force Command in MAME emulation.
@@ -154,13 +155,13 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - **Added `--bank <function>:<bankId>` CLI parameter** (repeatable) to force specific functions into specific SAMS banks for testing cross-bank calls. The forced-bank mapping is threaded through `CompilerPipeline` → `Tms9900CodeGenerator.generate()` → `assignBanks()`. Functions not mentioned in `--bank` are packed by the greedy first-fit algorithm as before. Invalid bank IDs and unknown function names produce clear error messages.
 - **Multi-bank test** (`CompilerPipelineTest.forcedBankAssignmentCreatesCrossBankTrampolineStubs`) compiles a source with `helper` forced to bank 1, then verifies: `samsPageCount = 4` (2 banks), `helper` is in bank 1, a `$$stub_b0_helper` trampoline stub exists in bank 0, and the binary has 2 banks in the output.
 - Additional tests: `forcedBankToZeroWithEntryWrapperInZero` (forcing to bank 0 works), `unknownFunctionBankForceThrows` (unknown function name gives `IllegalArgumentException`).
-- Added `compileExampleCrossbankForce` Gradle task to build `crossbank.tc` with `--bank helper:1` as a convenience.
+- Added `compileExampleCrossbankForce` Gradle task to build `crossbank.fc` with `--bank helper:1` as a convenience.
 - **Bug fix: Cross-bank trampoline bank encoding was wrong.** The trampoline data words used `0x6000 | (bankId << 1)` (e.g., bank 1 → `0x6002`) instead of plain bank integers (`0`, `1`). The FC SAMS trampoline at `>2004` expects the 3-word data structure `{target_bank, return_bank, func_addr}` with plain bank IDs, matching the `FC_SAMS_VOIDBANKED` macro convention in `fcmd/fcsdk/fc_api.h`. Fixed by removing the `0x6000 | (bankId << 1)` encoding and writing raw bank IDs. This caused CROSSBNK to fail at runtime — bank switching would map incorrect SAMS pages, so `helper`'s `fc_tputs` call was never reached.
 - All 109 tests pass.
 
 - **Phase 4 complete.** All five samples (`hello`, `args`, `counter`, `globals`, `execdemo`) have been compiled and validated under Force Command in MAME emulation.
 - Fixed comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation` (lines 908-911) where `<`, `<=`, `>`, `>=` used the wrong TMS9900 branch mnemonics due to the R1=right/R2=left register assignment from `emitBinary`. The dispatch table entries for `<` and `<=` used `JLT`/`JLE` (which test `right < left`/`right <= left`) instead of `JGT`/`JHE` (`right > left`/`right >= left` = `left < right`/`left <= right`). Fixed `>` and `>=` as well. All tests pass.
-Reason: MAME emulation of `counter.tc` showed R1=0 at the return point instead of the expected 5.
+Reason: MAME emulation of `counter.fc` showed R1=0 at the return point instead of the expected 5.
 
 ### 2026-05-10
 

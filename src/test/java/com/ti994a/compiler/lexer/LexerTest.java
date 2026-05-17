@@ -11,7 +11,7 @@ class LexerTest {
 
     @Test
     void tokenizesKeywordsIdentifiersAndSymbols() {
-        List<Token> tokens = lexer.tokenize(new SourceFile("sample.tc", "extern int main(char* args) { return 0; }"));
+        List<Token> tokens = lexer.tokenize(new SourceFile("sample.fc", "extern int main(char* args) { return 0; }"));
 
         assertToken(tokens.get(0), TokenType.KEYWORD, "extern", 0);
         assertToken(tokens.get(1), TokenType.KEYWORD, "int", 7);
@@ -33,7 +33,7 @@ class LexerTest {
     void tokenizesCommentsHexStringsCharsAndOperators() {
         String source = "// line\n0x2A += '\\n'; /* block */ \"ok\\t\" && false";
 
-        List<Token> tokens = lexer.tokenize(new SourceFile("sample.tc", source));
+        List<Token> tokens = lexer.tokenize(new SourceFile("sample.fc", source));
 
         assertToken(tokens.get(0), TokenType.INTEGER, "0x2A", 8);
         assertToken(tokens.get(1), TokenType.SYMBOL, "+=", 13);
@@ -49,40 +49,40 @@ class LexerTest {
     void rejectsUnterminatedBlockComment() {
         LexerException exception = assertThrows(
             LexerException.class,
-            () -> lexer.tokenize(new SourceFile("sample.tc", "/* unterminated"))
+            () -> lexer.tokenize(new SourceFile("sample.fc", "/* unterminated"))
         );
 
-        assertEquals("sample.tc:0: unterminated block comment", exception.getMessage());
+        assertEquals("sample.fc:0: unterminated block comment", exception.getMessage());
     }
 
     @Test
     void rejectsBadHexLiteral() {
         LexerException exception = assertThrows(
             LexerException.class,
-            () -> lexer.tokenize(new SourceFile("sample.tc", "0x"))
+            () -> lexer.tokenize(new SourceFile("sample.fc", "0x"))
         );
 
-        assertEquals("sample.tc:0: hex literal requires at least one hex digit", exception.getMessage());
+        assertEquals("sample.fc:0: hex literal requires at least one hex digit", exception.getMessage());
     }
 
     @Test
     void rejectsMultiCharacterCharLiteral() {
         LexerException exception = assertThrows(
             LexerException.class,
-            () -> lexer.tokenize(new SourceFile("sample.tc", "'ab'"))
+            () -> lexer.tokenize(new SourceFile("sample.fc", "'ab'"))
         );
 
-        assertEquals("sample.tc:0: character literal may contain only one character", exception.getMessage());
+        assertEquals("sample.fc:0: character literal may contain only one character", exception.getMessage());
     }
 
     @Test
     void rejectsUnsupportedEscape() {
         LexerException exception = assertThrows(
             LexerException.class,
-            () -> lexer.tokenize(new SourceFile("sample.tc", "\"bad\\x\""))
+            () -> lexer.tokenize(new SourceFile("sample.fc", "\"bad\\x\""))
         );
 
-        assertEquals("sample.tc:5: unsupported escape sequence '\\x'", exception.getMessage());
+        assertEquals("sample.fc:5: unsupported escape sequence '\\x'", exception.getMessage());
     }
 
     private static void assertToken(Token token, TokenType type, String lexeme, int offset) {

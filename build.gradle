@@ -24,7 +24,7 @@ application {
 graalvmNative {
     binaries {
         main {
-            imageName = 'compiler-sams'
+            imageName = 'fc-cc'
             mainClass = application.mainClass.get()
         }
     }
@@ -39,7 +39,7 @@ tasks.named('test') {
 }
 
 tasks.named('assemble') {
-    dependsOn tasks.named('nativeCompile')
+    dependsOn tasks.named('nativeCompile'), tasks.named('compileExamples')
 }
 
 dependencies {
@@ -48,7 +48,7 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-def exampleSources = fileTree(dir: 'examples', include: '*.tc')
+def exampleSources = fileTree(dir: 'examples', include: '*.fc')
 
 def exampleCompileTasks = exampleSources.files.collect { source ->
     def dot = source.name.lastIndexOf('.')
@@ -75,21 +75,21 @@ def exampleCompileTasks = exampleSources.files.collect { source ->
     }
 }
 
+tasks.register('compileExampleCrossbankForce', JavaExec) {
+    group = 'build'
+    description = 'Compiles examples/crossbank.fc with helper forced to bank 1.'
+    dependsOn tasks.named('classes')
+    classpath = sourceSets.main.runtimeClasspath
+    mainClass = application.mainClass
+    def outDir = layout.buildDirectory.dir('examples')
+    args 'compile', 'examples/crossbank.fc', outDir.map { it.file('CROSSBNKF') }.get(),
+         outDir.map { it.file('CROSSBNKF.bin') }.get(), '--bank', 'helper:1'
+}
+
 tasks.register('compileExamples') {
     group = 'build'
     description = 'Compiles example source files into PROGRAM and raw images.'
     inputs.files(exampleSources)
     outputs.dir(layout.buildDirectory.dir('examples'))
-    dependsOn exampleCompileTasks
-}
-
-tasks.register('compileExampleCrossbankForce', JavaExec) {
-    group = 'build'
-    description = 'Compiles examples/crossbank.tc with helper forced to bank 1.'
-    dependsOn tasks.named('classes')
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = application.mainClass
-    def outDir = layout.buildDirectory.dir('examples')
-    args 'compile', 'examples/crossbank.tc', outDir.map { it.file('CROSSBNK') }.get(),
-         outDir.map { it.file('CROSSBNK.bin') }.get(), '--bank', 'helper:1'
+    dependsOn exampleCompileTasks, compileExampleCrossbankForce
 }

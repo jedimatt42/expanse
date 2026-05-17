@@ -2,7 +2,7 @@
 
 ## What This Is
 
-A Java cross-compiler (`compiler-sams`) that compiles a small C-like language (`.tc` files) into native TMS9900 machine code for the TI-99/4A Force Command environment. Outputs a TIFILES `PROGRAM` file loadable on the target.
+Force Command Compiler (`fc-cc`) — a Java cross-compiler that compiles a small C-like language (`.fc` files) into native TMS9900 machine code for the TI-99/4A Force Command environment. Outputs a TIFILES `PROGRAM` file loadable on the target.
 
 ## Developer Commands
 
@@ -12,8 +12,8 @@ A Java cross-compiler (`compiler-sams`) that compiles a small C-like language (`
 ./gradlew classes           # Compile Java sources only (fastest build step)
 ./gradlew nativeCompile     # Build native executable via GraalVM Native Image
 ./gradlew assemble          # Alias for nativeCompile (depends on it)
-./gradlew compileExamples           # Compile examples/*.tc -> build/examples/
-./gradlew compileExampleCrossbankForce  # Compile crossbank.tc with helper forced to bank 1
+./gradlew compileExamples           # Compile examples/*.fc -> build/examples/
+./gradlew compileExampleCrossbankForce  # Compile crossbank.fc with helper forced to bank 1
 ```
 
 **Toolchain:** Java 21 (declared in toolchain), Gradle 9.4.1 (wrapper). No standalone Gradle needed.
@@ -23,8 +23,8 @@ A Java cross-compiler (`compiler-sams`) that compiles a small C-like language (`
 ## CLI Usage
 
 ```sh
-compiler-sams compile <source.tc> <output-program> [output-bin] [--bank <function>:<bankId>]...
-compiler-sams dump-module <source.tc> [--bank <function>:<bankId>]...
+fc-cc compile <source.fc> <output-program> [output-bin] [--bank <function>:<bankId>]...
+fc-cc dump-module <source.fc> [--bank <function>:<bankId>]...
 ```
 
 - `compile` writes a TIFILES PROGRAM file and a raw `.bin` executable image.
@@ -79,7 +79,7 @@ Tests are per-package under `src/test/java/com/ti994a/compiler/`:
 - `cli/CompilerCliTest` — CLI integration
 - `CompilerPipelineTest` — end-to-end pipeline
 
-`examples/hello.tc` is the primary smoke-test source.
+`examples/hello.fc` is the primary smoke-test source.
 
 ## Key Docs
 

@@ -177,7 +177,7 @@ class Tms9900CodeGeneratorTest {
     }
 
     private Tms9900Module generate(String source) {
-        TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.tc", source)));
+        TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.fc", source)));
         ModuleIr ir = analyzer.analyze(unit);
         return generator.generate(ir);
     }

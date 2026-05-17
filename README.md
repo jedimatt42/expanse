@@ -1,6 +1,6 @@
-# compiler-sams
+# Force Command Compiler (fc-cc)
 
-`compiler-sams` is a Java-based cross compiler for the TI-99/4A Force Command environment. It compiles a small C-like language (`.tc` sources) into native TMS9900 machine code, packages the result as a Force Command executable image, and emits a TIFILES `PROGRAM` file that can be loaded on the target system.
+`fc-cc` is a Java-based cross compiler for the TI-99/4A Force Command environment. It compiles a small C-like language (`.fc` sources) into native TMS9900 machine code, packages the result as a Force Command executable image, and emits a TIFILES `PROGRAM` file that can be loaded on the target system.
 
 The current compiler pipeline is:
 
@@ -28,7 +28,7 @@ Build the native host compiler executable:
 
 This writes the native executable to:
 
-`build/native/nativeCompile/compiler-sams`
+`build/native/nativeCompile/fc-cc`
 
 Compile the bundled example sources:
 
@@ -47,7 +47,7 @@ Because `assemble` depends on `nativeCompile`, a full assemble build also requir
 | Path | Purpose |
 | --- | --- |
 | `docs/` | Architecture, ABI, grammar, and TMS9900 reference documentation. |
-| `examples/` | Sample `.tc` source files used for smoke testing and example output generation. |
+| `examples/` | Sample `.fc` source files used for smoke testing and example output generation. |
 | `src/main/java/com/ti994a/compiler/cli/` | Command-line entrypoints and argument handling. |
 | `src/main/java/com/ti994a/compiler/lexer/` | Source loading, tokenization, and lexer diagnostics. |
 | `src/main/java/com/ti994a/compiler/parser/` | Recursive-descent parsing and parser diagnostics. |

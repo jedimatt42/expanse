@@ -172,8 +172,8 @@ public final class CompilerCli {
 
     private static void printUsage() {
         System.out.println("Usage:");
-        System.out.println("  compiler-sams compile <source.tc> <output-program> [output-bin] [--bank <function>:<bankId>]...");
-        System.out.println("  compiler-sams dump-module <source.tc> [--bank <function>:<bankId>]...");
+        System.out.println("  fc-cc compile <source.fc> <output-program> [output-bin] [--bank <function>:<bankId>]...");
+        System.out.println("  fc-cc dump-module <source.fc> [--bank <function>:<bankId>]...");
         System.out.println();
         System.out.println("Options:");
         System.out.println("  --bank <function>:<bankId>   Force function into a specific SAMS bank (repeatable)");

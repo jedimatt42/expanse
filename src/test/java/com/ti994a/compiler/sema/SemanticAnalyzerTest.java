@@ -166,7 +166,7 @@ class SemanticAnalyzerTest {
     }
 
     private ModuleIr analyze(String source) {
-        TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.tc", source)));
+        TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.fc", source)));
         return analyzer.analyze(unit);
     }
 }

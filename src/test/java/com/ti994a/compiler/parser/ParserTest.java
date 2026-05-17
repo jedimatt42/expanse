@@ -134,6 +134,6 @@ class ParserTest {
     }
 
     private TranslationUnit parse(String source) {
-        return parser.parse(lexer.tokenize(new SourceFile("sample.tc", source)));
+        return parser.parse(lexer.tokenize(new SourceFile("sample.fc", source)));
     }
 }

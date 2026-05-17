@@ -11,7 +11,7 @@ class CompilerPipelineTest {
     @Test
     void compilesHelloWorldThroughToTifilesAndRawImage() {
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
-            "hello.tc",
+            "hello.fc",
             "extern void fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\\n\"); return 0; }",
             "HELLO"
         );
@@ -28,7 +28,7 @@ class CompilerPipelineTest {
     @Test
     void compilesArraysGlobalsAndExtendedArithmetic() {
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
-            "phase3.tc",
+            "phase3.fc",
             "int numbers[3] = {1, 2, 3}; char message[6] = \"hello\"; int main(char* args) { int values[2]; values[0] = numbers[1] * 3; return (values[0] / 2) % 5; }",
             "PHASE3"
         );
@@ -47,7 +47,7 @@ class CompilerPipelineTest {
             + "int main(char* args) { fc_tputs(\"from main\"); helper(\"\"); return 0; }\n";
 
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
-            "crossbank.tc",
+            "crossbank.fc",
             source,
             "CROSSBNK",
             Map.of("helper", 1)
@@ -100,7 +100,7 @@ class CompilerPipelineTest {
             + "int main(char* args) { fc_tputs(\"hi\"); return 0; }\n";
 
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
-            "singlebank.tc",
+            "singlebank.fc",
             source,
             "SINGLE",
             Map.of("main", 0)
@@ -122,7 +122,7 @@ class CompilerPipelineTest {
         boolean threw = false;
         try {
             new CompilerPipeline().compile(
-                "unknown.tc",
+                "unknown.fc",
                 source,
                 "UNKNOWN",
                 Map.of("nonexistent", 1)

@@ -18,7 +18,7 @@ class CompilerCliTest {
 
     @Test
     void compileCommandWritesProgramAndRawImage() throws IOException {
-        Path source = tempDir.resolve("hello.tc");
+        Path source = tempDir.resolve("hello.fc");
         Path program = tempDir.resolve("HELLO");
         Path raw = tempDir.resolve("HELLO.bin");
 
@@ -41,7 +41,7 @@ class CompilerCliTest {
 
     @Test
     void dumpModuleCommandPrintsNativeDisassembly() throws IOException {
-        Path source = tempDir.resolve("hello.tc");
+        Path source = tempDir.resolve("hello.fc");
         Files.writeString(
             source,
             "extern void fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\\n\"); return 0; }",
