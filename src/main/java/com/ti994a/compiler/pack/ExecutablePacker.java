@@ -38,7 +38,8 @@ public final class ExecutablePacker {
             byte[] padded = padToSize(bank.bytes(), padSize);
             banks.add(padded);
         }
-        byte[] dataSection = padToSize(module.dataBytes(), PAGE_SIZE);
+        int dataPageCount = Math.max(1, (module.dataBytes().length + PAGE_SIZE - 1) / PAGE_SIZE);
+        byte[] dataSection = padToSize(module.dataBytes(), dataPageCount * PAGE_SIZE);
 
         int totalSize = banks.stream().mapToInt(b -> b.length).sum() + dataSection.length;
         byte[] payload = new byte[totalSize];

@@ -45,15 +45,17 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Verify multi-bank example under emulation
 - [x] Pack trampoline data into each caller's code bank instead of the data section (avoids wasting data-page space; data is only needed while the caller's bank is mapped)
 
-### Phase 6: Banked Data Handling (Far Pointers)
+### Phase 6: Banked Data Handling — Paged Heap + Auto-Paged Globals
 
-- [ ] Design far-pointer addressing model in `docs/banked-data.md` (completed — four options, recommend Option 1 then Option 3).
-- [ ] Implement flat data overflow: allow data section to span multiple 4K SAMS pages beyond 16K.
-- [ ] Implement tagged-pointer runtime library (`_fnew`, `_faccess`, `_fpage_in`) for paged heap.
-- [ ] Teach packer to auto-assign globals and literals to SAMS data page IDs.
-- [ ] Emit per-function page-switch stubs for cross-page data access.
+- [x] Design banked-data proposal in `docs/banked-data.md` (four options, recommend Option 1 then Option 3 with paged heap).
+- [x] Implement flat data overflow: allow data section to span multiple 4K SAMS pages beyond 16K.
+- [ ] Implement paged heap runtime: `malloc`, `calloc`, `free` over a pool of SAMS pages, accessed through dedicated `0xE000` heap window, returning tagged pointers `(page_id << 12) | offset`.
+- [ ] Implement heap metadata structures (page allocation table, per-page free list) in the always-resident `0xF000` area.
+- [ ] Add FC API bounce buffer support for heap pointers (copy from `0xE000` window to `0xF000` near buffer before API calls).
+- [ ] Teach packer to auto-assign globals and literals to SAMS data page IDs (for the `0xC000` window).
+- [ ] Emit per-function page-switch stubs for cross-page global data access through `0xC000`.
 - [ ] Update `ExecutablePacker` to emit multiple data pages and track page assignments.
-- [ ] Add tests for tagged-pointer allocation, cross-page dereference, and FC API bounce buffer.
+- [ ] Add tests for `malloc`/`free`, tagged-pointer dereference, cross-page global access, and FC API bounce buffer.
 
 ### Phase 7: Language Feature Completion
 
