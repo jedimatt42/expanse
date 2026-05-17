@@ -43,16 +43,17 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Thread the forced-bank mapping through `CompilerPipeline` → `Tms9900CodeGenerator` → `assignBanks`.
 - [x] Add at least one multi-bank test or example that exercises cross-bank trampoline stubs.
 - [x] Verify multi-bank example under emulation
+- [ ] Pack trampoline data into each caller's code bank instead of the data section (avoids wasting data-page space; data is only needed while the caller's bank is mapped)
 
 ### Phase 6: Banked Data Handling (Far Pointers)
 
-- [ ] Design far-pointer addressing model: `__far` qualifier or per-variable attribute.
-- [ ] Implement SAMS page allocation for far data segments at load time.
-- [ ] Add `__bank` or `__far` keyword to the language front end (lexer, parser, type system).
-- [ ] Emit SAMS page-switching stubs for far data reads/writes.
-- [ ] Support far string literals and far global initializers.
-- [ ] Update `ExecutablePacker` to emit multiple data sections (one per data bank).
-- [ ] Add tests for far pointer arithmetic, dereference, and function call parameter passing.
+- [ ] Design far-pointer addressing model in `docs/banked-data.md` (completed — four options, recommend Option 1 then Option 3).
+- [ ] Implement flat data overflow: allow data section to span multiple 4K SAMS pages beyond 16K.
+- [ ] Implement tagged-pointer runtime library (`_fnew`, `_faccess`, `_fpage_in`) for paged heap.
+- [ ] Teach packer to auto-assign globals and literals to SAMS data page IDs.
+- [ ] Emit per-function page-switch stubs for cross-page data access.
+- [ ] Update `ExecutablePacker` to emit multiple data pages and track page assignments.
+- [ ] Add tests for tagged-pointer allocation, cross-page dereference, and FC API bounce buffer.
 
 ### Phase 7: Language Feature Completion
 
