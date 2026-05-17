@@ -43,7 +43,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Thread the forced-bank mapping through `CompilerPipeline` → `Tms9900CodeGenerator` → `assignBanks`.
 - [x] Add at least one multi-bank test or example that exercises cross-bank trampoline stubs.
 - [x] Verify multi-bank example under emulation
-- [ ] Pack trampoline data into each caller's code bank instead of the data section (avoids wasting data-page space; data is only needed while the caller's bank is mapped)
+- [x] Pack trampoline data into each caller's code bank instead of the data section (avoids wasting data-page space; data is only needed while the caller's bank is mapped)
 
 ### Phase 6: Banked Data Handling (Far Pointers)
 

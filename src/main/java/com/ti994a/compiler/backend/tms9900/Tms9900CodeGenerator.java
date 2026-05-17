@@ -215,16 +215,36 @@ public final class Tms9900CodeGenerator {
             globalOffset += storageSize;
         }
 
-        int trampolineDataBase = align(globalOffset, 2);
         List<TrampolineEntry> trampEntries = trampolineData.allEntries();
-        int trampDataEntry = 0;
+        Map<Integer, List<TrampolineEntry>> trampEntriesByBank = new LinkedHashMap<>();
         for (TrampolineEntry entry : trampEntries) {
-            int dataAddr = Tms9900Module.DATA_BASE_ADDRESS + literalBaseOffset + trampolineDataBase + trampDataEntry * 6;
-            symbolAddresses.put(trampolineData.dataSymbol(entry.callerBank(), entry.targetName()), dataAddr);
-            trampDataEntry++;
+            trampEntriesByBank.computeIfAbsent(entry.callerBank(), k -> new ArrayList<>()).add(entry);
         }
 
-        int dataTotalSize = trampolineDataBase + trampEntries.size() * 6;
+        int maxBankId = functionBankMap.values().stream().max(Integer::compareTo).orElse(0);
+        Map<Integer, Integer> trampDataBaseOffsets = new HashMap<>();
+        for (int bankId = 0; bankId <= maxBankId; bankId++) {
+            List<FunctionBuilder> builders = bankedFunctions.getOrDefault(bankId, List.of());
+            int totalFuncBytes = builders.stream().mapToInt(FunctionBuilder::byteLength).sum();
+            int trampDataBaseOffset = align(totalFuncBytes, 2);
+            trampDataBaseOffsets.put(bankId, trampDataBaseOffset);
+
+            int trampDataSize = trampEntriesByBank.getOrDefault(bankId, List.of()).size() * 6;
+            int limit = bankId == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE : SAMS_BANK_SIZE;
+            if (totalFuncBytes + trampDataSize > limit) {
+                throw new IllegalStateException("Bank " + bankId + " overflow: " + totalFuncBytes + " bytes of code + " + trampDataSize + " bytes of trampoline data exceeds " + limit);
+            }
+
+            List<TrampolineEntry> bankEntries = trampEntriesByBank.getOrDefault(bankId, List.of());
+            int entryIndex = 0;
+            for (TrampolineEntry entry : bankEntries) {
+                int dataAddr = Tms9900Module.bankBaseAddress(bankId) + trampDataBaseOffset + entryIndex * 6;
+                symbolAddresses.put(trampolineData.dataSymbol(entry.callerBank(), entry.targetName()), dataAddr);
+                entryIndex++;
+            }
+        }
+
+        int dataTotalSize = globalOffset;
         byte[] dataBytes = new byte[dataTotalSize];
         System.arraycopy(literalBytes, 0, dataBytes, 0, literalBytes.length);
         for (GlobalLayout layout : globals) {
@@ -237,27 +257,15 @@ public final class Tms9900CodeGenerator {
             System.arraycopy(initializerBytes, 0, dataBytes, layout.storageOffset, initializerBytes.length);
         }
 
-        trampDataEntry = 0;
-        for (TrampolineEntry entry : trampEntries) {
-            int dataOff = trampolineDataBase + trampDataEntry * 6;
-            int targetBank = functionBankMap.get(entry.targetName());
-            int callerBank = entry.callerBank();
-            int targetBankEncoded = targetBank;
-            int returnBankEncoded = callerBank;
-            Integer funcAddr = symbolAddresses.get(entry.targetName());
-            writeWord(dataBytes, dataOff, targetBankEncoded);
-            writeWord(dataBytes, dataOff + 2, returnBankEncoded);
-            writeWord(dataBytes, dataOff + 4, funcAddr != null ? funcAddr : 0);
-            trampDataEntry++;
-        }
-
-        int maxBankId = functionBankMap.values().stream().max(Integer::compareTo).orElse(0);
         List<Tms9900Module.NativeFunction> nativeFunctions = new ArrayList<>();
         List<Tms9900Module.BankText> banks = new ArrayList<>();
 
         for (int bankId = 0; bankId <= maxBankId; bankId++) {
-            byte[] bankBytes = new byte[bankedFunctions.getOrDefault(bankId, List.of()).stream()
-                .mapToInt(FunctionBuilder::byteLength).sum()];
+            int funcBytesTotal = bankedFunctions.getOrDefault(bankId, List.of()).stream()
+                .mapToInt(FunctionBuilder::byteLength).sum();
+            int trampDataBaseOffset = trampDataBaseOffsets.get(bankId);
+            int trampDataSize = trampEntriesByBank.getOrDefault(bankId, List.of()).size() * 6;
+            byte[] bankBytes = new byte[funcBytesTotal + trampDataSize];
             int bankOffset = 0;
             for (FunctionBuilder builder : bankedFunctions.getOrDefault(bankId, List.of())) {
                 FinalizedFunction finalized = builder.finalize(symbolAddresses);
@@ -271,6 +279,18 @@ public final class Tms9900CodeGenerator {
                     finalized.instructions()
                 ));
                 bankOffset += finalized.bytes().length;
+            }
+            List<TrampolineEntry> bankEntries = trampEntriesByBank.getOrDefault(bankId, List.of());
+            int entryIndex = 0;
+            for (TrampolineEntry entry : bankEntries) {
+                int dataOff = trampDataBaseOffset + entryIndex * 6;
+                int targetBank = functionBankMap.get(entry.targetName());
+                int callerBank = entry.callerBank();
+                Integer funcAddr = symbolAddresses.get(entry.targetName());
+                writeWord(bankBytes, dataOff, targetBank);
+                writeWord(bankBytes, dataOff + 2, callerBank);
+                writeWord(bankBytes, dataOff + 4, funcAddr != null ? funcAddr : 0);
+                entryIndex++;
             }
             banks.add(new Tms9900Module.BankText(bankId, bankBytes));
         }
@@ -287,19 +307,24 @@ public final class Tms9900CodeGenerator {
         int pageCount = (maxBankId + 1) * 2;
 
         List<Tms9900Module.TrampolineDataEntry> trampolineDataEntries = new ArrayList<>();
-        trampDataEntry = 0;
-        for (TrampolineEntry entry : trampEntries) {
-            int dataAddr = Tms9900Module.DATA_BASE_ADDRESS + literalBaseOffset + trampolineDataBase + trampDataEntry * 6;
-            String sym = trampolineData.dataSymbol(entry.callerBank(), entry.targetName());
-            int targetBank = functionBankMap.get(entry.targetName());
-            Integer funcAddr = symbolAddresses.get(entry.targetName());
-            trampolineDataEntries.add(new Tms9900Module.TrampolineDataEntry(
-                sym, dataAddr,
-                targetBank,
-                entry.callerBank(),
-                funcAddr != null ? funcAddr : 0
-            ));
-            trampDataEntry++;
+        for (Map.Entry<Integer, List<TrampolineEntry>> bankEntry : trampEntriesByBank.entrySet()) {
+            int bankId = bankEntry.getKey();
+            List<TrampolineEntry> entries = bankEntry.getValue();
+            int trampDataBaseOffset = trampDataBaseOffsets.get(bankId);
+            int entryIndex = 0;
+            for (TrampolineEntry te : entries) {
+                int dataAddr = Tms9900Module.bankBaseAddress(bankId) + trampDataBaseOffset + entryIndex * 6;
+                String sym = trampolineData.dataSymbol(te.callerBank(), te.targetName());
+                int targetBank = functionBankMap.get(te.targetName());
+                Integer funcAddr = symbolAddresses.get(te.targetName());
+                trampolineDataEntries.add(new Tms9900Module.TrampolineDataEntry(
+                    sym, dataAddr,
+                    targetBank,
+                    te.callerBank(),
+                    funcAddr != null ? funcAddr : 0
+                ));
+                entryIndex++;
+            }
         }
 
         return new Tms9900Module(

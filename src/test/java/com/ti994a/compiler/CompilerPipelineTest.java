@@ -72,25 +72,30 @@ class CompilerPipelineTest {
             .count();
         assertEquals(1, stubCount, "one trampoline stub for cross-bank call from bank 0 to helper in bank 1");
 
-        long trampDataSize = 3 * 2;
-        assertTrue(module.dataBytes().length >= trampDataSize, "data section has room for trampoline data");
-
         assertEquals(2, module.banks().size(), "two banks in output");
         assertEquals(0, module.banks().get(0).bankId());
         assertEquals(1, module.banks().get(1).bankId());
 
-        // Validate trampoline data content:
-        // literals ("from helper\0"=12 + "from main\0"=10 + "\0"=1 = 23 bytes)
-        // padded to 24 for word alignment, then 3-word entry starts at offset 24
-        byte[] data = module.dataBytes();
-        int trampOff = 24;
-        assertEquals(0x00, data[trampOff] & 0xFF, "target bank MSB");
-        assertEquals(0x01, data[trampOff + 1] & 0xFF, "target bank LSB");
-        assertEquals(0x00, data[trampOff + 2] & 0xFF, "return bank MSB");
-        assertEquals(0x00, data[trampOff + 3] & 0xFF, "return bank LSB");
+        // Trampoline data is packed into the caller's code bank (bank 0), not in dataBytes
+        assertEquals(1, module.trampolineData().size());
+        var trampEntry = module.trampolineData().get(0);
+        assertEquals("$$td_b0_helper", trampEntry.name());
+        assertTrue(trampEntry.address() >= 0xA008, "address in bank 0 code range");
+        assertTrue(trampEntry.address() < 0xC000, "address not in data section");
+        assertEquals(1, trampEntry.targetBank());
+        assertEquals(0, trampEntry.returnBank());
         // helper address = bank1Base(0xA000) + entryOffset(0) = 0xA000
-        assertEquals(0xA0, data[trampOff + 4] & 0xFF, "func addr MSB");
-        assertEquals(0x00, data[trampOff + 5] & 0xFF, "func addr LSB");
+        assertEquals(0xA000, trampEntry.funcAddr());
+
+        // Verify raw bytes in bank 0 at the expected offset
+        byte[] bank0 = module.banks().get(0).bytes();
+        int trampDataOffset = trampEntry.address() - 0xA008;
+        assertEquals(0x00, bank0[trampDataOffset] & 0xFF, "target bank MSB");
+        assertEquals(0x01, bank0[trampDataOffset + 1] & 0xFF, "target bank LSB");
+        assertEquals(0x00, bank0[trampDataOffset + 2] & 0xFF, "return bank MSB");
+        assertEquals(0x00, bank0[trampDataOffset + 3] & 0xFF, "return bank LSB");
+        assertEquals(0xA0, bank0[trampDataOffset + 4] & 0xFF, "func addr MSB");
+        assertEquals(0x00, bank0[trampDataOffset + 5] & 0xFF, "func addr LSB");
     }
 
     @Test
