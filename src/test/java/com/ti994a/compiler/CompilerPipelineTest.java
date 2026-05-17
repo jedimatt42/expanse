@@ -80,10 +80,10 @@ class CompilerPipelineTest {
         assertEquals(1, module.banks().get(1).bankId());
 
         // Validate trampoline data content:
-        // after literals ("from helper\0"=12 + "from main\0"=10 + "\0"=1 = 23 bytes),
-        // the 3-word entry for (caller=0, target=helper) starts at offset 23
+        // literals ("from helper\0"=12 + "from main\0"=10 + "\0"=1 = 23 bytes)
+        // padded to 24 for word alignment, then 3-word entry starts at offset 24
         byte[] data = module.dataBytes();
-        int trampOff = 23;
+        int trampOff = 24;
         assertEquals(0x00, data[trampOff] & 0xFF, "target bank MSB");
         assertEquals(0x01, data[trampOff + 1] & 0xFF, "target bank LSB");
         assertEquals(0x00, data[trampOff + 2] & 0xFF, "return bank MSB");

@@ -199,7 +199,7 @@ public final class Tms9900CodeGenerator {
         }
 
         List<GlobalLayout> globals = new ArrayList<>();
-        int globalOffset = literalBytes.length;
+        int globalOffset = align(literalBytes.length, 2);
         for (GlobalIr global : module.globals()) {
             if (global.external()) {
                 globals.add(new GlobalLayout(global, -1, 0));
@@ -215,7 +215,7 @@ public final class Tms9900CodeGenerator {
             globalOffset += storageSize;
         }
 
-        int trampolineDataBase = globalOffset;
+        int trampolineDataBase = align(globalOffset, 2);
         List<TrampolineEntry> trampEntries = trampolineData.allEntries();
         int trampDataEntry = 0;
         for (TrampolineEntry entry : trampEntries) {

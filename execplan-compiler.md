@@ -42,7 +42,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Add `--bank <function>:<bankId>` CLI parameter to force specific functions into specific banks (for testing cross-bank trampolines).
 - [x] Thread the forced-bank mapping through `CompilerPipeline` → `Tms9900CodeGenerator` → `assignBanks`.
 - [x] Add at least one multi-bank test or example that exercises cross-bank trampoline stubs.
-- [ ] Verify multi-bank example under emulation
+- [x] Verify multi-bank example under emulation
 
 ### Phase 6: Banked Data Handling (Far Pointers)
 
@@ -151,7 +151,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 ### 2026-05-16
 
-- **Phase 5 complete** — all checklist items done.
+- **Phase 5 complete** — all checklist items done. Multi-bank example (CROSSBNKF) confirmed working under MAME emulation.
+- **Bug fix: Trampoline data must be word-aligned.** The `$$td_b0_helper` data structure (target_bank, return_bank, func_addr — three 16-bit words) was placed at data offset 23 (odd) because string literals totaled 23 bytes with no alignment padding. The TMS9900 requires word accesses to be at even addresses; the FC SAMS trampoline's `MOV` instructions would fault or read garbage from an odd base. Fixed by aligning `globalOffset` and `trampolineDataBase` to 2-byte boundaries in `Tms9900CodeGenerator.generate()`. All data constants and function addresses should follow the general rule: 16-bit values and pointers must be at even addresses.
 - **Added `--bank <function>:<bankId>` CLI parameter** (repeatable) to force specific functions into specific SAMS banks for testing cross-bank calls. The forced-bank mapping is threaded through `CompilerPipeline` → `Tms9900CodeGenerator.generate()` → `assignBanks()`. Functions not mentioned in `--bank` are packed by the greedy first-fit algorithm as before. Invalid bank IDs and unknown function names produce clear error messages.
 - **Multi-bank test** (`CompilerPipelineTest.forcedBankAssignmentCreatesCrossBankTrampolineStubs`) compiles a source with `helper` forced to bank 1, then verifies: `samsPageCount = 4` (2 banks), `helper` is in bank 1, a `$$stub_b0_helper` trampoline stub exists in bank 0, and the binary has 2 banks in the output.
 - Additional tests: `forcedBankToZeroWithEntryWrapperInZero` (forcing to bank 0 works), `unknownFunctionBankForceThrows` (unknown function name gives `IllegalArgumentException`).
