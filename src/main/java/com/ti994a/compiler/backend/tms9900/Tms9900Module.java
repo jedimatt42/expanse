@@ -11,7 +11,8 @@ public record Tms9900Module(
     List<NativeGlobal> globals,
     List<StringLiteral> stringLiterals,
     List<BankText> banks,
-    byte[] dataBytes
+    byte[] dataBytes,
+    List<TrampolineDataEntry> trampolineData
 ) {
     public static final int BANK_SIZE = 0x2000;
     public static final int BANK0_BASE_ADDRESS = 0xA008;
@@ -25,6 +26,7 @@ public record Tms9900Module(
         stringLiterals = List.copyOf(stringLiterals);
         banks = List.copyOf(banks);
         dataBytes = Arrays.copyOf(dataBytes, dataBytes.length);
+        trampolineData = List.copyOf(trampolineData);
     }
 
     public byte[] textBytes() {
@@ -84,6 +86,9 @@ public record Tms9900Module(
     }
 
     public record StringLiteral(int offset, String lexeme, String decoded) {
+    }
+
+    public record TrampolineDataEntry(String name, int address, int targetBank, int returnBank, int funcAddr) {
     }
 
     public record NativeInstruction(

@@ -286,6 +286,22 @@ public final class Tms9900CodeGenerator {
 
         int pageCount = (maxBankId + 1) * 2;
 
+        List<Tms9900Module.TrampolineDataEntry> trampolineDataEntries = new ArrayList<>();
+        trampDataEntry = 0;
+        for (TrampolineEntry entry : trampEntries) {
+            int dataAddr = Tms9900Module.DATA_BASE_ADDRESS + literalBaseOffset + trampolineDataBase + trampDataEntry * 6;
+            String sym = trampolineData.dataSymbol(entry.callerBank(), entry.targetName());
+            int targetBank = functionBankMap.get(entry.targetName());
+            Integer funcAddr = symbolAddresses.get(entry.targetName());
+            trampolineDataEntries.add(new Tms9900Module.TrampolineDataEntry(
+                sym, dataAddr,
+                targetBank,
+                entry.callerBank(),
+                funcAddr != null ? funcAddr : 0
+            ));
+            trampDataEntry++;
+        }
+
         return new Tms9900Module(
             0,
             pageCount,
@@ -294,7 +310,8 @@ public final class Tms9900CodeGenerator {
             nativeGlobals,
             stringLiterals,
             banks,
-            dataBytes
+            dataBytes,
+            trampolineDataEntries
         );
     }
 

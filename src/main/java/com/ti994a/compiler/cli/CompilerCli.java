@@ -38,8 +38,9 @@ public final class CompilerCli {
         Path sourcePath = Path.of(args[1]);
         Path programPath = Path.of(args[2]);
 
-        // Parse optional [output-bin] and --bank flags
+        // Parse optional [output-bin], [output-dump], and --bank flags
         Path rawPath = null;
+        Path dumpPath = null;
         Map<String, Integer> forcedBanks = new LinkedHashMap<>();
         for (int i = 3; i < args.length; i++) {
             String arg = args[i];
@@ -63,6 +64,8 @@ public final class CompilerCli {
                 }
             } else if (rawPath == null) {
                 rawPath = Path.of(arg);
+            } else if (dumpPath == null) {
+                dumpPath = Path.of(arg);
             } else {
                 System.err.println("error: unexpected argument " + arg);
                 printUsage();
@@ -88,6 +91,12 @@ public final class CompilerCli {
             Files.createDirectories(rawParent);
             Files.write(programPath, artifacts.tifilesProgram());
             Files.write(rawPath, artifacts.executableImage().bytes());
+
+            if (dumpPath != null) {
+                Files.createDirectories(parentOrCurrent(dumpPath));
+                Files.writeString(dumpPath, new Tms9900ModuleDumper().dump(artifacts.nativeModule()));
+                System.out.println("wrote dump: " + dumpPath);
+            }
 
             System.out.println("wrote program: " + programPath);
             System.out.println("wrote raw image: " + rawPath);
@@ -172,7 +181,7 @@ public final class CompilerCli {
 
     private static void printUsage() {
         System.out.println("Usage:");
-        System.out.println("  fc-cc compile <source.fc> <output-program> [output-bin] [--bank <function>:<bankId>]...");
+        System.out.println("  fc-cc compile <source.fc> <output-program> [output-bin] [output-dump] [--bank <function>:<bankId>]...");
         System.out.println("  fc-cc dump-module <source.fc> [--bank <function>:<bankId>]...");
         System.out.println();
         System.out.println("Options:");

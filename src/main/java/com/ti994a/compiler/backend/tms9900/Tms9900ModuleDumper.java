@@ -78,6 +78,25 @@ public final class Tms9900ModuleDumper {
             }
         }
 
+        out.append("data symbols\n");
+        if (module.trampolineData().isEmpty()) {
+            out.append("  (none)\n");
+        } else {
+            for (Tms9900Module.TrampolineDataEntry entry : module.trampolineData()) {
+                out.append("  ")
+                    .append(entry.name())
+                    .append(" address=")
+                    .append(String.format("0x%04X", entry.address()))
+                    .append(" target_bank=")
+                    .append(entry.targetBank())
+                    .append(" return_bank=")
+                    .append(entry.returnBank())
+                    .append(" func_addr=")
+                    .append(String.format("0x%04X", entry.funcAddr()))
+                    .append('\n');
+            }
+        }
+
         out.append("functions\n");
         if (module.functions().isEmpty()) {
             out.append("  (none)\n");

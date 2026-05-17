@@ -66,12 +66,15 @@ def exampleCompileTasks = exampleSources.files.collect { source ->
         inputs.file(source)
         outputs.files(
             outputDir.map { it.file(tiName) },
-            outputDir.map { it.file(tiName + '.bin') }
+            outputDir.map { it.file(tiName + '.bin') },
+            outputDir.map { it.file(tiName + '.dump') }
         )
         doFirst {
             outputDir.get().asFile.mkdirs()
         }
-        args 'compile', source.path, outputDir.map { it.file(tiName).asFile.path }.get(), outputDir.map { it.file(tiName + '.bin').asFile.path }.get()
+        args 'compile', source.path, outputDir.map { it.file(tiName).asFile.path }.get(),
+             outputDir.map { it.file(tiName + '.bin').asFile.path }.get(),
+             outputDir.map { it.file(tiName + '.dump').asFile.path }.get()
     }
 }
 
@@ -82,8 +85,17 @@ tasks.register('compileExampleCrossbankForce', JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = application.mainClass
     def outDir = layout.buildDirectory.dir('examples')
+    outputs.files(
+        outDir.map { it.file('CROSSBNKF') },
+        outDir.map { it.file('CROSSBNKF.bin') },
+        outDir.map { it.file('CROSSBNKF.dump') }
+    )
     args 'compile', 'examples/crossbank.fc', outDir.map { it.file('CROSSBNKF') }.get(),
-         outDir.map { it.file('CROSSBNKF.bin') }.get(), '--bank', 'helper:1'
+         outDir.map { it.file('CROSSBNKF.bin') }.get(), outDir.map { it.file('CROSSBNKF.dump') }.get(),
+         '--bank', 'helper:1'
+    doFirst {
+        outDir.get().asFile.mkdirs()
+    }
 }
 
 tasks.register('compileExamples') {
