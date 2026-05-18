@@ -155,41 +155,91 @@ Stack at 0x2000-0x3FFF (always resident, ~6K, managed by Force Command — grows
 
 ### How It Works
 
-1. **Packer phase**: The packer assigns every global variable and string literal to a SAMS data page (4K). It aims to keep a global's page as the "natural" page based on access patterns (or greedily packs to minimize page count). Globals that must be always resident (trampoline data, heap metadata, bounce buffer) are pinned to the `0xF000` page.
+1. **Packer phase**: The packer assigns every global variable and string literal to a SAMS data page (4K). It aims to keep a global's page as the "natural" page based on access patterns (or greedily packs to minimize page count). Globals that must be always resident (trampoline data, heap metadata, bounce buffer) are pinned to the `0xC000-0xDFFF` area.
 
 2. **Code gen phase**: For each function, the compiler knows which data pages its globals live on. At function entry, it maps the most-used data page into `0xC000`. If the function needs globals on multiple pages, it emits page-switch stubs at the access sites.
 
-3. **Heap access**: The heap window at `0xE000-0xEFFF` is managed by the runtime library. When code dereferences a heap pointer, the runtime maps the pointer's SAMS page into `0xE000`. The `0xC000` and `0xE000` windows are independent, so global data access and heap data access do not conflict.
+3. **Heap access**: Two heap windows at `0xE000-0xEFFF` and `0xF000-0xFFFF` are managed by a single runtime helper `__deref_handle`. When code dereferences a heap handle, the emitted code calls `__deref_handle`, which checks a 2-slot ledger — if the handle's page is already mapped, it returns the resident address directly; otherwise it evicts the LRU slot, maps the new page into the appropriate window, and returns the address. The `0xC000` and `0xD000` global-data windows are independent, so global access and heap access do not conflict.
 
-### Smart Pointer Representation
+### Handle Representation
 
-All heap pointers use a **tagged pointer** stored in a single 16-bit word:
-- High 4 bits: page ID (0-15)
-- Low 12 bits: offset within the 4K page
+All heap pointers are **32-bit handles** stored as two consecutive 16-bit words:
 
-This gives 16 pages × 4K = 64K of heap space. Each allocation is limited to one page (minus overhead). The tagged pointer fits in a normal `int` and requires no front-end type system changes.
+```
+Word 0: [pad:4][offset:12]   — offset within the 4K SAMS page
+Word 1: [page_id:16]         — SAMS page number (0-65535)
+```
+
+This gives a theoretical maximum of 65536 pages × 4K = 256 MiB of heap space. Individual allocations are limited to one 4K page (roughly 4080 bytes after free-list overhead). The handle is opaque to source code — `malloc` returns it, `free` consumes it, and pointer-type variables in the compiler's IR hold the full 32-bit representation even though the source-level type appears as `T*`.
+
+### Dereference Model
+
+A single runtime helper handles all pointer dereferences. The compiler emits:
+
+```asm
+LI   R1, handle_addr         ; R1 = address of the 2-word handle
+MOV  @0x2030, R2             ; load __deref_handle address from FC data
+BL   *R2                     ; call the runtime helper
+; R1 now holds the resident address (within 0xE000-0xFFFF)
+```
+
+The function pointer `fc_cc_deref_handle_addr` is at **0x2036** in FC's always-resident data section (`0x2000-0x3FFF`). The helper itself lives in FC cartridge ROM bank 0 at **0x6640** (`0x6000-0x7FFF`).
+
+That's 3 instructions (10 bytes) per `*p` site — no slow/fast path distinction in emitted code. The pointer is loaded from a fixed data address (following the same pattern as FC API dispatch at `0x2000`), so the compiler does not need to know the helper's absolute ROM address.
+
+The helper `fc_cc_deref_handle` lives in FC cartridge ROM bank 0 (assembled from `b0_fc_cc_runtime.asm`) and maintains a 2-slot ledger adjacent to the function pointer in FC's always-resident `.data` section:
+
+```
+0x2030: last_used           — 0 = slot 0 was most recently used, 1 = slot 1 (2 bytes)
+0x2032: slot0_page_id       — page mapped at 0xE000 (heap window A, 2 bytes)
+0x2034: slot1_page_id       — page mapped at 0xF000 (heap window B, 2 bytes)
+0x2036: deref_handle_addr   — pointer to fc_cc_deref_handle (2 bytes)
+0x2038: fc_cc_malloc_addr   — pointer to fc_cc_malloc (2 bytes)
+0x203A: fc_cc_free_addr     — pointer to fc_cc_free (2 bytes)
+0x203C: fc_cc_calloc_addr   — pointer to fc_cc_calloc (2 bytes)
+```
+
+The ledger is initialized to `{0xFCFC, 0xFCFC, 0xFCFC}` in `api_data.c` to force `.data` placement (GCC would put zeros in `.bss`), giving deterministic addresses adjacent to the function pointer. FC's `_start` routine in `b0_crt0.c` zeros the ledger after the `.data` copy, so a cold start sees all-zero ledger entries (no false LRU hits — heap pages start at 2+).
+
+The ledger uses a simple 2-slot true LRU algorithm (no age counters needed — the non-MRU slot is always the eviction candidate):
+
+**Fast path** (page already resident, ~11 helper instructions):
+1. Extract page_id from handle word 1, offset from word 0 bits 11-0
+2. Look up page_id in ledger
+3. If match: mark this slot as MRU, return `(window_base + offset)` in R1
+
+**Slow path** (page not resident — page-in required, ~16 helper instructions):
+1. Evict the slot NOT marked as last_used (true 2-way LRU)
+2. Write the new page_id to the evicted slot's SAMS mapping register, with CRU protection:
+   - `0x401C` controls 0xE000-0xEFFF (slot 0)
+   - `0x401E` controls 0xF000-0xFFFF (slot 1)
+3. Update ledger entry with the new page_id and mark it as MRU
+4. Return `(window_base + offset)` in R1
+
+The ledger (3 words, at 0x2030-0x2034) and the function pointer (1 word, at 0x2036) are in FC's always-resident data section (`0x2000-0x3FFF`), placed by the linker after the GCC runtime branch table.
 
 ### Pros
 
-- Pointers stay 16-bit — no ABI break for FC APIs when passing near pointers
-- Zero annotation burden for globals
-- 64K of paged heap space (16 pages × 4K)
-- Global data and heap data can be simultaneously resident (different windows)
-- Pages swapped on demand, not loaded all at startup
+- Up to 256 MiB of heap space (full SAMS addressability)
+- Two resident heap pages (8K) simultaneously accessible — no window thrashing for common working-set patterns
+- Minimal code-gen per dereference: 2 instructions, regardless of fast/slow path
+- Ledger-based LRU eviction is fully transparent to source code
+- No annotation burden
 
 ### Cons
 
-- Tagged pointers lose 4 bits of address range (12-bit offset = 4K max per allocation)
-- Heap pointer dereference requires a page-switch call to the runtime
-- FC API calls with heap pointers need a bounce copy to the near area
-- Complex compiler logic for auto-assigning globals to pages
-- 16 pages max limits total heap to 64K
+- Pointers are 32-bit internally — ABI break from 16-bit native pointers
+- 4K max per allocation (SAMS page size)
+- Every heap dereference costs 3 instructions (10 bytes) + BL to the runtime helper (even fast path: ~11 helper instructions)
+- FC API calls with heap pointers need a bounce copy to the `0xC000-0xDFFF` always-resident area
+- Helper `fc_cc_deref_handle` must be placed in FC cartridge ROM bank 0 (`0x6000-0x7FFF`)
+- Compiler depends on fixed FC data address: function pointer at 0x2036 (coupled to FC's `api_data.c` layout)
 
 ### FC API Parameter Handling
 
-- **Near pointers** (pointing to `0xC000` or `0xF000` pages): passed directly — no overhead.
-- **Heap pointers** (tagged): the compiler copies data to the bounce buffer at `0xF000` and passes the bounce buffer address. For strings this is a single copy; for struct-sized data the programmer may want to manage this explicitly.
-- The compiler can always know a pointer's kind: globals are known at compile time, and heap pointers are the return value of `malloc`/`calloc`.
+- **Near pointers** (pointing to `0xC000` or `0xD000` always-resident pages): passed directly — no overhead. The compiler can identify these statically.
+- **Heap pointers** (32-bit handles): the compiler copies data to the bounce buffer in always-resident `0xC000-0xDFFF` and passes the 16-bit bounce buffer address. For strings this is a single copy; for larger data the programmer may want to manage this explicitly.
+- **Mixed pointers**: The compiler always knows a pointer's kind — globals are known at compile time, and heap pointers are the return value of `malloc`/`calloc`.
 
 ### Allocation Model — Paged Heap Runtime
 
@@ -197,20 +247,22 @@ The runtime library provides standard malloc-family functions:
 
 ```c
 // Allocate 'size' bytes from the paged heap.
-// Returns a tagged pointer: (page_id << 12) | offset, or 0 on failure.
+// Returns a 32-bit handle stored at *out: {pad:4, offset:12} + {page_id:16}.
+// Returns 0 on success, -1 on failure.
 // Individual allocations are limited to one page (roughly 4080 bytes after overhead).
-int malloc(int size);
+void malloc(int size, int* out);
 
 // Allocate zero-initialized memory.
-int calloc(int count, int size);
+void calloc(int count, int size, int* out);
 
 // Free a heap allocation previously returned by malloc/calloc.
-void free(int ptr);
+// ptr points to the 2-word handle (which is zeroed on success).
+void free(int* ptr);
 ```
 
 **Internal structure:**
 
-The runtime maintains two data structures in the always-resident `0xF000` page:
+The runtime maintains two data structures in the always-resident `0xC000-0xDFFF` area:
 
 1. **Page allocation table** — a bitmap or small array tracking which SAMS pages are in use by the heap. A pool of free SAMS pages (allocated at program load or on first use) supplies pages to the heap.
 
@@ -219,45 +271,47 @@ The runtime maintains two data structures in the always-resident `0xF000` page:
 **Allocation flow:**
 
 ```
-malloc(256):
+malloc(256, &handle):
   1. Scan the page allocation table for a page with a free block ≥ 256 bytes
-  2. If found, map that page into the 0xE000 window, carve out the block,
-     update the free list, return tagged pointer
+  2. If found, map that page into the 0xE000 window (via SAMS register 0x401C),
+     carve out the block, update the free list,
+     write handle.word0 = offset, handle.word1 = page_id
   3. If no page has room, allocate a fresh SAMS page from the free pool,
      add it to the heap, repeat step 2
-  4. If no free pages remain, return 0
+  4. If no free pages remain, return -1
 ```
 
 **Free flow:**
 
 ```
-free(ptr):
-  1. Extract page_id = ptr >> 12, offset = ptr & 0xFFF
-  2. Map page_id into the 0xE000 window
+free(&handle):
+  1. Read page_id from handle.word1, offset from handle.word0
+  2. Map page_id into the 0xE000 window (via SAMS register 0x401C)
   3. Add the block back to the page's free list
-  4. If the page is now completely free, return it to the free page pool
+  4. Zero both handle words
+  5. If the page is now completely free, return it to the free page pool
 ```
 
 **Limitations:**
 - Max single allocation: `PAGE_SIZE - sizeof(free_list_header)` ≈ 4080 bytes
-- Total heap: 16 pages × 4K = 64K (limited by tagged-pointer page ID field)
+- Total heap: up to 65536 pages × 4K = 256 MiB (limited by SAMS page count)
 - Fragmentation: the free list coalesces adjacent free blocks on free
 
 **Example usage:**
 
 ```c
-// Load a file into a heap buffer
-char* buf = malloc(file_size);
-if (buf == 0) { fc_tputs("OOM\n"); return; }
+// Load a file into a heap buffer (handle is 2 words)
+int handle[2];                          // caller-allocated handle storage
+if (malloc(file_size, handle) != 0) { fc_tputs("OOM\n"); return; }
 
 // Read file data into buf (file API returns data via bounce buffer)
-// ... then use buf ...
+// ... then use buf through dereference — compiler emits BL @__deref_handle ...
 
-// Pass to FC API — need a bounce copy for heap pointers:
-near_copy(buf, fc_buffer, file_size);   // runtime copies via 0xE000 → 0xF000
-fc_tputs(fc_buffer);                     // fc_buffer is at 0xF000, API can see it
+// Pass to FC API — need a bounce copy for heap handles:
+near_copy(handle, fc_buffer, file_size); // runtime copies via deref → bounce buf
+fc_tputs(fc_buffer);                      // fc_buffer is in always-resident area
 
-free(buf);
+free(handle);
 ```
 
 ---
@@ -350,15 +404,15 @@ fc_tputs(buf);                  // buf is at 0xC000-range, API can see it
 | Criterion | Option 1 (Flat+Overflow) | Option 2 (32-bit Handles) | Option 3 (Paged Heap + Globals) | Option 4 (Lib Calls) |
 |-----------|--------------------------|---------------------------|---------------------------------|----------------------|
 | Source changes | None | None | `malloc`/`free` calls | Library calls |
-| Pointer size | 16-bit | 32-bit | 16-bit (tagged for heap) | 16-bit |
+| Pointer size | 16-bit | 32-bit | 32-bit (handle, runtime helper) | 16-bit |
 | Heap support | Bump allocator | Via `_fnew` | `malloc`/`calloc`/`free` | `_fnew`/`_fread`/`_fwrite` |
 | Max allocation | Unlimited contiguous | 64K (handle) | 4K (one page) | 4K (one page) |
-| FC API compat | Native | Bounce copy | Mostly native (near) / bounce (heap) | Manual copy |
-| Max far data | ~128K+ | 256 MiB | 64K heap + paged globals | Unlimited |
-| Runtime overhead | None | High per deref | Low on page switch only | On page switch only |
-| Compiler impact | Packer only | Front-end + backend | Backend for globals; none for heap | Add intrinsics only |
-| Perf predictability | Deterministic | Variable | Mostly predictable | Programmer-controlled |
-| Requires runtime lib | No | Yes | Yes | Yes |
+| FC API compat | Native | Bounce copy | Near: native / Heap: bounce copy | Manual copy |
+| Max far data | ~128K+ | 256 MiB | 256 MiB heap + paged globals | Unlimited |
+| Runtime overhead | None | High per deref | 2 insn + BL per deref (constant) | On page switch only |
+| Compiler impact | Packer only | Front-end + backend | Backend for globals; runtime helper for heap | Add intrinsics only |
+| Perf predictability | Deterministic | Variable | Nearly deterministic (LRU ledger) | Programmer-controlled |
+| Requires runtime lib | No | Yes | Yes (helper at 0x6000-0x7FFF) | Yes |
 
 ---
 
@@ -366,14 +420,14 @@ fc_tputs(buf);                  // buf is at 0xC000-range, API can see it
 
 **Start with Option 1 (Flat Data With Overflow)** as the immediate next step. It is the smallest change, costs nothing at runtime, and covers the case where data exceeds 16K. The packer already supports variable-length payloads; the only change is allowing more data pages after code banks and increasing `samsPageCount` accordingly.
 
-**Build the Paged Heap (Option 3 runtime)** as the next step. `malloc`/`free` with tagged pointers via a dedicated `0xE000` heap window gives programmers dynamic allocation without compiler changes.
+**Build the Paged Heap (Option 3 runtime)** as the next step. `malloc`/`free` with 32-bit handles and the `__deref_handle` runtime helper gives programmers dynamic allocation over the full SAMS address space.
 
-**Add Auto-Paged Globals (Option 3 compiler support)** after the heap runtime is proven. The tagged-pointer scheme keeps 16-bit pointers, avoids source annotations, and can be layered in:
+**Add Auto-Paged Globals (Option 3 compiler support)** after the heap runtime is proven. The 32-bit handle scheme keeps a single pointer representation, avoids source annotations, and can be layered in:
 
-1. Runtime library: `malloc`, `calloc`, `free` over a pool of SAMS pages, accessed through `0xE000`
+1. Runtime library: `__deref_handle` helper, `malloc`, `calloc`, `free` over a pool of SAMS pages, accessed through `0xE000`/`0xF000` windows
 2. Packer auto-assigns globals/literals to data page IDs
 3. Compiler emits page-switch stubs for cross-page global access through `0xC000`
-4. Both windows active simultaneously — globals in `0xC000`, heap in `0xE000`
+4. Both windows active simultaneously — globals in `0xC000`/`0xD000`, heap in `0xE000`/`0xF000`
 
 ## Memory Map (Recommended Target)
 
@@ -385,12 +439,11 @@ Stack at 0x2000-0x3FFF (always-resident SAMS window, ~6K, FC-managed).
 0xC000-0xCFFF   Global data page slot — "hot" page, compiler switches this
                 on demand for cross-page global/literal access
 0xD000-0xDFFF   Secondary data slot — pinned for always-resident globals
-0xE000-0xEFFF   Heap window — runtime maps heap pages here for malloc/free
-0xF000-0xFFFF   Always-resident: FC API bounce buffer, heap metadata,
-                pinned globals the packer chose not to page
+0xE000-0xEFFF   Heap window A — resident heap page slot (managed by ledger)
+0xF000-0xFFFF   Heap window B — resident heap page slot (managed by ledger)
 ```
 
-SAMS pages beyond these first 4 data pages back the heap: free pages are drawn from a pool and mapped through the `0xE000` window on demand.
+SAMS pages beyond these first 4 data pages back the heap: free pages are drawn from a pool and mapped through the `0xE000`/`0xF000` windows on demand by `__deref_handle`. The always-resident `0xC000-0xDFFF` area (8K) holds pinned globals, heap metadata, and the FC API bounce buffer.
 
 ## Implementation Phasing
 
@@ -399,31 +452,49 @@ SAMS pages beyond these first 4 data pages back the heap: free pages are drawn f
 - Increment `samsPageCount` to account for data pages
 - No code-gen changes
 
-### Phase 6b: Paged Heap Runtime
-- Implement `malloc`, `calloc`, `free` in a small runtime assembly blob using the `0xE000` heap window
-- Implement the page allocation table and per-page free list in the `0xF000` always-resident area
-- Tagged-pointer representation: `(page_id << 12) | offset`, returned by `malloc`
-- Intrinsic declarations in the compiler's built-in symbol table so programs can call them
-- FC API bounce buffer at `0xF000` for passing heap data to external calls
+### Phase 6b: `__deref_handle` Runtime Helper
+- Implement the `__deref_handle` subroutine in TMS9900 assembly, placed in FC cartridge ROM space (`0x6000-0x7FFF`)
+- Available space: `0xC86` bytes (3206 bytes) — ample for the helper, malloc/free runtime, and future expansion
+- Implement the 2-slot ledger in the always-resident `0xC000-0xDFFF` area with page_id and age fields
+- Fast path: lookup page_id in ledger, return window base + offset
+- Slow path: LRU eviction, write SAMS mapping registers (`0x401C`, `0x401E`), update ledger
+- Handle the TMS9900 ±127 byte branch limit internally (use `B`/`BL` for internal control flow)
 
-### Phase 6c: Auto-Assign Globals To Data Pages
+### Phase 6c: Paged Heap Runtime
+- Implement `malloc`, `calloc`, `free` in a small runtime assembly blob using the `0xE000`/`0xF000` heap windows
+- Implement the page allocation table and per-page free list in the always-resident `0xC000-0xDFFF` area
+- 32-bit handle representation: `{pad:4, offset:12}` + `{page_id:16}` (2 consecutive words)
+- `malloc` writes the handle to a caller-supplied pointer (avoiding the 32-bit return ABI question)
+- Intrinsic declarations in the compiler's built-in symbol table so programs can call them
+- FC API bounce buffer in always-resident `0xC000-0xDFFF` for passing heap data to external calls
+
+### Phase 6d: Compiler-Emitted Dereference
+- When a pointer variable known to hold a heap handle is dereferenced, the compiler emits:
+  ```asm
+  LI   R1, handle_addr            ; address of the 2-word handle
+  MOV  @0x2036, R2                ; load fc_cc_deref_handle_addr from FC data
+  BL   *R2                        ; call helper
+  ; R1 holds resident address; access via MOV *R1, Rx or MOV Rx, *R1
+  ```
+- The constant `0x2036` is the fixed address of `fc_cc_deref_handle_addr` in FC's data section (determined by FC linkfile layout after GCC branch table and ledger)
+- If the handle address is already in a register, the `LI` can be elided or replaced with `MOV Rsrc, R1`
+- Cache the helper address in a callee-saved register if multiple dereferences occur in the same function, reducing `MOV` overhead
+
+### Phase 6e: Auto-Assign Globals To Data Pages
 - Packer assigns each global and literal to a page group, tracking per-function page affinity
 - Code generator emits page-switch prologue stubs for the `0xC000` window
-- Globals accessed through the `0xC000` window; heap accessed through `0xE000`
-
-### Phase 6d: Compiler-Assisted Heap Dereference
-- When a tagged-pointer value (returned by `malloc`) is dereferenced, the compiler emits a call to the runtime to map the right page into `0xE000`
-- Or inline the page-switch sequence for speed (extract page ID, compare, write SAMS mapper)
-- Optimize: cache the current heap page ID and skip switch if already mapped
+- Globals accessed through the `0xC000`/`0xD000` windows; heap accessed through `0xE000`/`0xF000`
 
 ---
 
 ## Appendix: FC API Bounce Buffer Layout
 
+The bounce buffer lives in the always-resident `0xC000-0xDFFF` area (not in the heap windows). Exact placement is determined by the packer:
+
 ```
-0xF000-0xF0FF   Bounce buffer slot 0 (256 bytes)
-0xF100-0xF1FF   Bounce buffer slot 1 (256 bytes)
-0xF200-0xFFFF   Reserved for future slots / stack overflow
+0xCnnn-0xCnnn   Bounce buffer slot 0 (256 bytes)
+0xCnnn-0xCnnn   Bounce buffer slot 1 (256 bytes)
+                 Rest of 0xC000-0xDFFF: pinned globals, heap metadata, ledger
 ```
 
-The compiler uses slot 0 by convention for FC API pointer arguments that point to far data. At most one FC API call may be in flight at a time, so one slot suffices for the common case.
+The compiler uses slot 0 by convention for FC API pointer arguments that point to heap handles. The compiler calls `__deref_handle` to make the handle's page resident, copies data from the resident window to the bounce buffer, and passes the 16-bit bounce buffer address to the FC API. At most one FC API call may be in flight at a time, so one slot suffices for the common case.

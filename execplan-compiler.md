@@ -49,13 +49,14 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 - [x] Design banked-data proposal in `docs/banked-data.md` (four options, recommend Option 1 then Option 3 with paged heap).
 - [x] Implement flat data overflow: allow data section to span multiple 4K SAMS pages beyond 16K.
-- [ ] Implement paged heap runtime: `malloc`, `calloc`, `free` over a pool of SAMS pages, accessed through dedicated `0xE000` heap window, returning tagged pointers `(page_id << 12) | offset`.
-- [ ] Implement heap metadata structures (page allocation table, per-page free list) in the always-resident `0xF000` area.
-- [ ] Add FC API bounce buffer support for heap pointers (copy from `0xE000` window to `0xF000` near buffer before API calls).
+- [x] Implement `fc_cc_deref_handle` runtime helper (in `b0_fc_cc_runtime.asm`, linked into FC cartridge bank 0 at `0x6000-0x7FFF`, `0xC86` bytes available) with 2-slot LRU ledger at `0x2030-0x2034` (3 words, contiguous in `.data` via `0xFCFC` sentinel init) and function pointer at `0x2036` in FC's always-resident data section. FC's `_start` zeroes ledger after `.data` copy.
+- [x] Implement paged heap runtime: `fc_cc_malloc`, `fc_cc_calloc`, `fc_cc_free` in `b0_fc_cc_heap.c`, compiled into FC ROM bank 0. Allocates SAMS pages via FC's `alloc_pages(1)`. Embedded free-list per page with forward coalescing. Function pointers at 0x2038/0x203A/0x203C.
+- [ ] Implement heap metadata structures (page allocation table, per-page free list) in the always-resident `0xC000-0xDFFF` area.
+- [ ] Add FC API bounce buffer support for heap handles (copy via `__deref_handle` to always-resident buffer before API calls).
 - [ ] Teach packer to auto-assign globals and literals to SAMS data page IDs (for the `0xC000` window).
 - [ ] Emit per-function page-switch stubs for cross-page global data access through `0xC000`.
 - [ ] Update `ExecutablePacker` to emit multiple data pages and track page assignments.
-- [ ] Add tests for `malloc`/`free`, tagged-pointer dereference, cross-page global access, and FC API bounce buffer.
+- [ ] Add tests for `malloc`/`free`, handle dereference via `__deref_handle`, cross-page global access, and FC API bounce buffer.
 
 ### Phase 7: Language Feature Completion
 
@@ -349,11 +350,11 @@ This keeps the first runnable target small while still preserving the final SAMS
 - `int` is 16-bit.
 - `char` is 8-bit.
 - `bool` is 16-bit with `0` or `1`.
-- Pointers are native 16-bit CPU addresses in version 1.
+- Near pointers (always-resident `0xC000-0xDFFF`) are native 16-bit CPU addresses.
+- Heap pointers are 32-bit handles `{offset:12, pad:4}` + `{page_id:16}`, dereferenced via `__deref_handle`.
 - Version 1 arithmetic should stay 16-bit.
 - 32-bit integer support is deferred to a later backend pass.
-- Version 1 pointers refer only to directly addressable memory, not to compiler-managed far memory.
-- Use SAMS first for executable capacity and banked code, not for the initial pointer-visible data model.
+- The compiler statically distinguishes near and heap pointers — globals/resident data are near, `malloc` return values are heap handles.
 - Floating-point support is deferred and should eventually use the high-speed ROM routines exposed by Force Command.
 
 ### Backend Style
@@ -408,8 +409,8 @@ Version 1 should avoid a full register allocator. Start with:
 - bitfields
 - `switch`
 - `goto`
-- far pointers or compiler-managed paged data pointers
 - non-constant file-scope initializers that require startup code execution
+  (Note: far/heap pointers via 32-bit handles are no longer deferred — see Phase 6)
 - full C compatibility
 
 ### Recommended Source Entry Model
@@ -460,10 +461,11 @@ Later add:
 
 ### Pointer Passing Rule
 
-- Pass native addresses directly to FC APIs.
-- Keep API-facing buffers, strings, and globals in directly addressable memory.
+- Pass native 16-bit addresses directly to FC APIs for always-resident data (`0xC000-0xDFFF`).
+- For heap handles (32-bit), the compiler copies data through `__deref_handle` to the always-resident bounce buffer before the call, then passes the bounce buffer's 16-bit address.
+- The compiler statically knows which pointers are always-resident (globals, stack addresses) and which are heap handles (`malloc`/`calloc` return values).
 - Lower API call arguments through `R1-R7` first, with stack overflow arguments handled by the compiler ABI once that part of the call sequence is finalized.
-- If SAMS-backed far data is introduced later, add explicit far-data helpers instead of silently changing pointer size or meaning.
+- The explicit far-data helper `fc_cc_deref_handle` handles paging transparently. The compiler emits `MOV @0x2036, R2; BL *R2` before accessing any heap pointer (loading the helper address from FC's fixed data pointer at 0x2036).
 
 ## Executable Format Produced By The Compiler
 
@@ -776,17 +778,20 @@ Mitigation:
 - keep hot code small and monitor text size from the start
 - add SAMS banked text once the fixed-region backend is stable
 
-### Pointer And Memory-Model Risk
+### Pointer And Memory-Model Risk — 32-Bit Handle Overhead
 
 Risk:
 
-- native 16-bit pointers simplify APIs, but they do not naturally cover far SAMS data
+- 32-bit heap handles break the simple 16-bit native pointer model, requiring a runtime helper for every dereference
+- FC API calls expecting 16-bit pointers need a bounce-buffer copy for heap handles
+- The `__deref_handle` helper must fit in the `0x6000-0x7FFF` cartridge ROM area
 
 Mitigation:
 
-- make the limitation explicit in version 1
-- keep API-facing data in directly addressable memory
-- add far-data support later as an explicit feature instead of hidden complexity
+- Emit only 2 instructions (`LI R1, handle_addr; BL @__deref_handle`) per dereference — the overhead is constant regardless of fast/slow path
+- Always-resident pointers (`0xC000-0xDFFF`) pass directly to FC APIs with no overhead
+- The 2-slot LRU ledger keeps the common case fast: 2 concurrent resident pages are enough for most working-set patterns
+- Allocate the helper into FC cartridge ROM space (`0x6000-0x7FFF`) via the packer, linking it as a known-address intrinsic
 
 ### ABI Drift Risk
 

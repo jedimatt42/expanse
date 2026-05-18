@@ -54,6 +54,10 @@ public final class Tms9900CodeGenerator {
     private static final int FC_API_DISPATCH = 0x2000;
     private static final int FC_SAMS_TRAMPDATA = 0x2002;
     private static final int FC_SAMS_TRAMPOLINE = 0x2004;
+    private static final int FC_CC_DEREF_HANDLE_DISPATCH = 0x2036;
+    private static final int FC_CC_MALLOC_DISPATCH = 0x2038;
+    private static final int FC_CC_FREE_DISPATCH = 0x203A;
+    private static final int FC_CC_CALLOC_DISPATCH = 0x203C;
     private static final int SAMS_BANK_SIZE = 0x2000;
     private static final int FC_HEADER_SIZE = 8;
     private static final IrType INT_TYPE = new IrType("int", 0, List.of());
