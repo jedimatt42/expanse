@@ -218,7 +218,8 @@ public final class Tms9900CodeGenerator {
         for (TrampolineEntry entry : trampolineData.allEntries()) {
             FunctionBuilder stub = createTrampolineStub(
                 trampolineData.stubName(entry.callerBank(), entry.targetName()),
-                trampolineData.dataSymbol(entry.callerBank(), entry.targetName())
+                trampolineData.dataSymbol(entry.callerBank(), entry.targetName()),
+                entry.targetName().contains("$$cont")
             );
             stubBuilders.add(stub);
             functionBankMap.put(stub.name, entry.callerBank());
@@ -655,16 +656,22 @@ public final class Tms9900CodeGenerator {
         return result;
     }
 
-    private FunctionBuilder createTrampolineStub(String stubName, String trampDataSymbol) {
+    private FunctionBuilder createTrampolineStub(String stubName, String trampDataSymbol, boolean isContinuation) {
         FunctionBuilder stub = new FunctionBuilder(stubName, 0, 0);
-        stub.emit(Asm.ai(REG_STACK, -2), null);
-        stub.emit(Asm.mov(Asm.r(REG_RETURN), Asm.ind(REG_STACK)), null);
+        if (!isContinuation) {
+            stub.emit(Asm.ai(REG_STACK, -2), null);
+            stub.emit(Asm.mov(Asm.r(REG_RETURN), Asm.ind(REG_STACK)), null);
+        }
         stub.emit(Asm.li(REG_SAMS, trampDataSymbol), null);
         stub.emit(Asm.mov(Asm.r(REG_SAMS), Asm.absAddr(FC_SAMS_TRAMPDATA)), null);
         stub.emit(Asm.mov(Asm.absAddr(FC_SAMS_TRAMPOLINE), Asm.r(REG_SAMS)), null);
-        stub.emit(Asm.bl(Asm.ind(REG_SAMS)), null);
-        stub.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(REG_RETURN)), null);
-        stub.emit(Asm.b(Asm.ind(REG_RETURN)), null);
+        if (isContinuation) {
+            stub.emit(Asm.b(Asm.ind(REG_SAMS)), null);
+        } else {
+            stub.emit(Asm.bl(Asm.ind(REG_SAMS)), null);
+            stub.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(REG_RETURN)), null);
+            stub.emit(Asm.b(Asm.ind(REG_RETURN)), null);
+        }
         return stub;
     }
 
@@ -709,12 +716,18 @@ public final class Tms9900CodeGenerator {
             FunctionBuilder piece = new FunctionBuilder(pieceName, builder.parameterCount, builder.localCount);
             piece.nextLabelId = builder.nextLabelId;
 
+            int aiWordOffset = 0;
+            if (pieceIndex > 0) {
+                piece.emit(Asm.ai(REG_STACK, 10), "fix_stack_for_trampoline");
+                aiWordOffset = 1;
+            }
+
             for (int i = wordCursor; i < wordCursor + wordsInThisPiece; i++) {
                 piece.words.add(builder.words.get(i));
             }
             for (Patch p : builder.patches) {
                 if (p.wordIndex >= wordCursor && p.wordIndex < wordCursor + wordsInThisPiece) {
-                    piece.patches.add(new Patch(p.kind, p.wordIndex - wordCursor, p.symbol, p.labelId));
+                    piece.patches.add(new Patch(p.kind, p.wordIndex - wordCursor + aiWordOffset, p.symbol, p.labelId));
                 }
             }
             for (InstructionSeed is : builder.instructions) {
@@ -722,13 +735,13 @@ public final class Tms9900CodeGenerator {
                 int seedEndWord = seedStartWord + is.wordCount;
                 if (seedStartWord >= wordCursor && seedEndWord <= wordCursor + wordsInThisPiece) {
                     piece.instructions.add(new InstructionSeed(
-                        is.offset - (wordCursor * 2), is.wordCount, is.mnemonic, is.operands, is.comment));
+                        is.offset - (wordCursor * 2) + (aiWordOffset * 2), is.wordCount, is.mnemonic, is.operands, is.comment));
                 }
             }
             for (var e : builder.labels.entrySet()) {
                 int labelWord = e.getValue() / 2;
                 if (labelWord >= wordCursor && labelWord < wordCursor + wordsInThisPiece) {
-                    piece.labels.put(e.getKey(), e.getValue() - (wordCursor * 2));
+                    piece.labels.put(e.getKey(), e.getValue() - (wordCursor * 2) + (aiWordOffset * 2));
                 }
             }
 
@@ -1607,9 +1620,9 @@ public final class Tms9900CodeGenerator {
                 case "==" -> emitComparisonResult(Asm::jeq, null);
                 case "!=" -> emitComparisonResult(Asm::jne, null);
                 case "<" -> emitComparisonResult(Asm::jgt, null);
-                case "<=" -> emitComparisonResult(Asm::jhe, null);
+                case "<=" -> emitComparisonResult(Asm::jlt, Asm::jmp);
                 case ">" -> emitComparisonResult(Asm::jlt, null);
-                case ">=" -> emitComparisonResult(Asm::jle, null);
+                case ">=" -> emitComparisonResult(Asm::jgt, Asm::jmp);
                 default -> throw new UnsupportedOperationException("Unsupported binary operator " + operator);
             }
         }
