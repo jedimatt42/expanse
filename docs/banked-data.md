@@ -248,14 +248,14 @@ The runtime library provides standard malloc-family functions:
 // Returns a 32-bit handle stored at *out: {pad:4, offset:12} + {page_id:16}.
 // Returns 0 on success, -1 on failure.
 // Individual allocations are limited to one page (roughly 4080 bytes after overhead).
-void malloc(int size, int* out);
+int malloc(int size, handle* out);
 
 // Allocate zero-initialized memory.
-void calloc(int count, int size, int* out);
+int calloc(int count, int size, handle* out);
 
 // Free a heap allocation previously returned by malloc/calloc.
-// ptr points to the 2-word handle (which is zeroed on success).
-void free(int* ptr);
+// ptr points to the handle (which is zeroed on success).
+int free(handle* ptr);
 ```
 
 **Internal structure:**
