@@ -317,6 +317,98 @@ class Tms9900CodeGeneratorTest {
         assertTrue(ex.getMessage().contains("more than 2 handle arguments"));
     }
 
+    @Test
+    void emitsHandleDerefForUnaryStar() {
+        var handleType = new ModuleIr.IrType("handle", 0, List.of());
+        var mainFunc = new ModuleIr.FunctionIr(
+            "main", new ModuleIr.IrType("int", 0, List.of()),
+            List.of(),
+            List.of(new ModuleIr.LocalIr("h", handleType)),
+            false,
+            new ModuleIr.BlockIr(List.of(
+                new ModuleIr.ExpressionStatementIr(
+                    new ModuleIr.UnaryIr("*", new ModuleIr.ReferenceIr("h", ModuleIr.ReferenceKind.LOCAL, handleType))
+                ),
+                new ModuleIr.ReturnIr(new ModuleIr.IntegerLiteralIr("0"))
+            ))
+        );
+        Tms9900Module module = generator.generate(new ModuleIr(List.of(mainFunc), List.of()));
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertContainsSequence(main, List.of(
+            instruction("MOV", "@>2036", "R2"),
+            instruction("BL", "*R2")
+        ));
+    }
+
+    @Test
+    void emitsHeapDispatchForMalloc() {
+        var mainFunc = new ModuleIr.FunctionIr(
+            "main", new ModuleIr.IrType("int", 0, List.of()),
+            List.of(),
+            List.of(),
+            false,
+            new ModuleIr.BlockIr(List.of(
+                new ModuleIr.ExpressionStatementIr(
+                    new ModuleIr.CallIr("fc_cc_malloc", List.of(new ModuleIr.IntegerLiteralIr("16")))
+                ),
+                new ModuleIr.ReturnIr(new ModuleIr.IntegerLiteralIr("0"))
+            ))
+        );
+        Tms9900Module module = generator.generate(new ModuleIr(List.of(mainFunc), List.of()));
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertContainsSequence(main, List.of(
+            instruction("MOV", "@>2038", "R9"),
+            instruction("BL", "*R9")
+        ));
+    }
+
+    @Test
+    void emitsHeapDispatchForCalloc() {
+        var mainFunc = new ModuleIr.FunctionIr(
+            "main", new ModuleIr.IrType("int", 0, List.of()),
+            List.of(),
+            List.of(),
+            false,
+            new ModuleIr.BlockIr(List.of(
+                new ModuleIr.ExpressionStatementIr(
+                    new ModuleIr.CallIr("fc_cc_calloc", List.of(
+                        new ModuleIr.IntegerLiteralIr("4"),
+                        new ModuleIr.IntegerLiteralIr("16")
+                    ))
+                ),
+                new ModuleIr.ReturnIr(new ModuleIr.IntegerLiteralIr("0"))
+            ))
+        );
+        Tms9900Module module = generator.generate(new ModuleIr(List.of(mainFunc), List.of()));
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertContainsSequence(main, List.of(
+            instruction("MOV", "@>203C", "R9"),
+            instruction("BL", "*R9")
+        ));
+    }
+
+    @Test
+    void emitsHeapDispatchForFree() {
+        var mainFunc = new ModuleIr.FunctionIr(
+            "main", new ModuleIr.IrType("int", 0, List.of()),
+            List.of(),
+            List.of(),
+            false,
+            new ModuleIr.BlockIr(List.of(
+                new ModuleIr.ExpressionStatementIr(
+                    new ModuleIr.CallIr("fc_cc_free", List.of(new ModuleIr.IntegerLiteralIr("0")))
+                ),
+                new ModuleIr.ReturnIr(new ModuleIr.IntegerLiteralIr("0"))
+            ))
+        );
+        Tms9900Module module = generator.generate(new ModuleIr(List.of(mainFunc), List.of()));
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertContainsSequence(main, List.of(
+            instruction("MOV", "@>203A", "R9"),
+            instruction("BL", "*R9")
+        ));
+    }
+
     private Tms9900Module generate(String source) {
         TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.fc", source)));
         ModuleIr ir = analyzer.analyze(unit);

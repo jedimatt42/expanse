@@ -57,7 +57,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Teach packer to auto-assign globals and literals to SAMS data page IDs (for the `0xC000` window).
 - [x] Emit per-function page-switch stubs for cross-page global data access through `0xC000` (prologue save/restore + inline switches tracked via `currentMappedPage`).
 - [x] Update `ExecutablePacker` to emit multiple data pages and track page assignments (requires no change — data layout is flat, pages are metadata in `Tms9900Module.dataPages`).
-- [ ] Add tests for `malloc`/`free`, handle dereference via `__deref_handle`, and FC API >2 handle arg error.
+- [x] Add tests for `malloc`/`free`, handle dereference via `__deref_handle`, and FC API >2 handle arg error.
 
 ### Phase 7: Language Feature Completion
 
@@ -165,7 +165,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - **Bug fix: Missing inline switch-back after cross-page access.** When a function with primary page 4 accessed a global on page 5, the inline switch to page 5 left page 5 mapped. A subsequent access to the primary page (4) would then read page 5's data. Fixed by tracking `currentMappedPage` in `FunctionEmitter` and only switching when the needed page differs.
 - **Guard added:** `FunctionDataPageInfo` throws `UnsupportedOperationException` if a function references both resident (pages 0-3) and paged (pages 4+) globals — this mixed case isn't supported in v1.
 - **Packer unchanged** — data layout remains flat; page assignments are metadata in `Tms9900Module.dataPages`.
-- All 111 tests pass.
+- **Phase 6 item 60 complete** — added four codegen tests for the remaining Phase 6 test surface: `emitsHandleDerefForUnaryStar` (verifies `*h` produces `MOV @>2036, R2` / `BL *R2`), `emitsHeapDispatchForMalloc` (`@>2038`), `emitsHeapDispatchForCalloc` (`@>203C`), and `emitsHeapDispatchForFree` (`@>203A`). The `rejectsMoreThanTwoHandleArgsToApiCall` test was already present from Phase 6 implementation.
+- All 115 tests pass.
 
 ### 2026-05-16
 
