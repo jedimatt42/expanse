@@ -57,8 +57,15 @@ class Tms9900CodeGeneratorTest {
         assertStartsWith(main, List.of(
             instruction("AI", "R10", ">FFFE"),
             instruction("MOV", "R11", "*R10"),
-            instruction("AI", "R10", ">FFFA"),
-            instruction("MOV", "R8", "@>0000(R10)")
+            instruction("AI", "R10", ">FFF8"),
+            instruction("MOV", "R8", "@>0000(R10)"),
+            instruction("MOV", "R10", "R8"),
+            instruction("MOV", "R1", "@>0002(R8)"),
+            instruction("LI", "R12", ">4014"),
+            instruction("STCR", "R1", "8"),
+            instruction("MOV", "R1", "@>0006(R8)"),
+            instruction("LI", "R1", "$$samsPage_0"),
+            instruction("LDCR", "R1", "8")
         ));
         assertContainsSequence(main, List.of(
             instruction("AI", "R10", ">FFFE"),
@@ -78,11 +85,34 @@ class Tms9900CodeGeneratorTest {
             instruction("MOV", "*R10+", "R8")
         ));
         assertEndsWith(main, List.of(
-            instruction("AI", "R10", ">0006"),
+            instruction("AI", "R10", ">0008"),
             instruction("MOV", "R9", "R8"),
             instruction("MOV", "*R10+", "R11"),
             instruction("B", "*R11")
         ));
+    }
+
+    @Test
+    void inlinePageSwitchBetweenPagedGlobals() {
+        // pad[4096] → pages 0-1, pad2[4096] → pages 2-3
+        // a at offset 16384 (page 4), pad3[4095] fills rest of page 4 + all of page 5
+        // b at offset 24576 (page 6)
+        Tms9900Module module = generate(
+            "int pad[" + 4096 + "]; int pad2[" + 4096 + "]; int a; int pad3[" + 4095 + "]; int b; "
+                + "int main() { return a + b; }"
+        );
+
+        Tms9900Module.NativeFunction main = function(module, "main");
+        // Prologue switches to primary page (4), inline switch to page 6, epilogue restore
+        List<String> ldcrOperands = main.instructions().stream()
+            .filter(i -> i.mnemonic().equals("LDCR"))
+            .map(i -> i.operands().get(0))
+            .toList();
+        assertTrue(ldcrOperands.size() >= 3, "3+ LDCR: prologue switch, inline switch, epilogue restore");
+        boolean hasPage6Switch = main.instructions().stream()
+            .filter(i -> i.mnemonic().equals("LI") && i.operands().size() >= 2)
+            .anyMatch(i -> i.operands().get(1).equals("$$samsPage_6"));
+        assertTrue(hasPage6Switch, "should have inline switch to $$samsPage_6");
     }
 
     @Test
@@ -204,6 +234,56 @@ class Tms9900CodeGeneratorTest {
             instruction("MOV", "@>2036", "R2"),
             instruction("BL", "*R2")
         ));
+    }
+
+    @Test
+    void dataPagesPartitionedCorrectlyForSmallData() {
+        Tms9900Module module = generate(
+            "int x; int main() { return x; }"
+        );
+        assertTrue(module.dataPages().size() >= 1);
+        assertEquals(0, module.dataPages().get(0).pageId());
+        assertEquals(0, module.globals().get(0).dataPageId(), "small global on page 0");
+    }
+
+    @Test
+    void largeGlobalSpansMultipleDataPages() {
+        // 8193 ints = 16386 bytes → fills pages 0-3 (16K) and 2 bytes into page 4
+        Tms9900Module module = generate(
+            "int large[" + 8193 + "]; int main() { return large[0]; }"
+        );
+        // ceil(16386 / 4096) = 5 data pages
+        assertTrue(module.dataPages().size() >= 5, "should have 5+ data pages");
+        assertEquals(0, module.dataPages().get(0).byteOffset());
+        assertEquals(0x1000 * 4, module.dataPages().get(4).byteOffset(), "page 4 starts at 16K");
+    }
+
+    @Test
+    void globalDataPageIdReflectsOffset() {
+        Tms9900Module module = generate(
+            "int pad[" + 8192 + "]; int target; int main() { return target; }"
+        );
+        // pad fills 0-16383 (pages 0-3), target at offset 16384 (page 4)
+        var targetGlobal = module.globals().stream()
+            .filter(g -> g.name().equals("target"))
+            .findFirst().orElseThrow();
+        assertEquals(4, targetGlobal.dataPageId(), "target starts on page 4");
+    }
+
+    @Test
+    void functionUsingPageFourPlusGetsPageSwitchPrologue() {
+        // 8192 ints = 16384 bytes = exactly 4 pages
+        // Then another global at offset 16384 starts on page 4
+        Tms9900Module module = generate(
+            "int pad[" + 8192 + "]; int target; int main() { return target; }"
+        );
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertTrue(main.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("STCR")),
+            "main should save current page with STCR");
+        assertTrue(main.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("LDCR")),
+            "main should switch page with LDCR");
     }
 
     @Test

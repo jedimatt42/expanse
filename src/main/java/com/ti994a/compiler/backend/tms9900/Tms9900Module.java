@@ -12,12 +12,14 @@ public record Tms9900Module(
     List<StringLiteral> stringLiterals,
     List<BankText> banks,
     byte[] dataBytes,
-    List<TrampolineDataEntry> trampolineData
+    List<TrampolineDataEntry> trampolineData,
+    List<DataPageInfo> dataPages
 ) {
     public static final int BANK_SIZE = 0x2000;
     public static final int BANK0_BASE_ADDRESS = 0xA008;
     public static final int BANK_BASE_ADDRESS = 0xA000;
     public static final int DATA_BASE_ADDRESS = 0xC000;
+    public static final int DATA_PAGE_SIZE = 0x1000;
 
     public Tms9900Module {
         functions = List.copyOf(functions);
@@ -27,6 +29,7 @@ public record Tms9900Module(
         banks = List.copyOf(banks);
         dataBytes = Arrays.copyOf(dataBytes, dataBytes.length);
         trampolineData = List.copyOf(trampolineData);
+        dataPages = List.copyOf(dataPages);
     }
 
     public byte[] textBytes() {
@@ -82,10 +85,13 @@ public record Tms9900Module(
     public record NativeImport(String name, int ordinal, int parameterCount) {
     }
 
-    public record NativeGlobal(String name, int storageOffset, int storageSize, boolean external) {
+    public record NativeGlobal(String name, int storageOffset, int storageSize, boolean external, int dataPageId) {
     }
 
-    public record StringLiteral(int offset, String lexeme, String decoded) {
+    public record StringLiteral(int offset, String lexeme, String decoded, int dataPageId) {
+    }
+
+    public record DataPageInfo(int pageId, int samsPageNumber, int byteOffset, int size) {
     }
 
     public record TrampolineDataEntry(String name, int address, int targetBank, int returnBank, int funcAddr) {

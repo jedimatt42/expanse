@@ -60,6 +60,10 @@ public final class Tms9900CodeGenerator {
     private static final int FC_CC_CALLOC_DISPATCH = 0x203C;
     private static final int SAMS_BANK_SIZE = 0x2000;
     private static final int FC_HEADER_SIZE = 8;
+    private static final int SAMS_CRU_GLOBAL_WINDOW = 0x4014;
+    private static final int SAMS_CRU_BITS = 8;
+    private static final int DATA_PAGE_SIZE = 0x1000;
+    private static final int RESIDENT_DATA_PAGE_COUNT = 4;
     private static final IrType INT_TYPE = new IrType("int", 0, List.of());
     private static final IrType BOOL_TYPE = new IrType("bool", 0, List.of());
     private static final IrType CHAR_TYPE = new IrType("char", 0, List.of());
@@ -128,6 +132,54 @@ public final class Tms9900CodeGenerator {
             scanGlobalInitializerForLiterals(global, literalPool);
         }
 
+        // Compute flat data layout and partition into data pages
+        byte[] literalBytes = literalPool.toBytes();
+        List<LiteralLayout> literalLayouts = new ArrayList<>();
+        int runningLiteralOffset = 0;
+        for (LiteralPool.Entry entry : literalPool.entries()) {
+            literalLayouts.add(new LiteralLayout(
+                literalSymbol(entry.lexeme()), runningLiteralOffset, entry.encodedLength(),
+                entry.lexeme(), entry.decoded()
+            ));
+            runningLiteralOffset += entry.encodedLength();
+        }
+
+        List<GlobalLayout> globals = new ArrayList<>();
+        int globalOffset = align(literalBytes.length, 2);
+        for (GlobalIr global : module.globals()) {
+            if (global.external()) {
+                globals.add(new GlobalLayout(global, -1, 0));
+                continue;
+            }
+            int storageSize = storageSize(global.type());
+            globalOffset = align(globalOffset, storageAlignment(global.type()));
+            globals.add(new GlobalLayout(global, globalOffset, storageSize));
+            globalOffset += storageSize;
+        }
+
+        int dataTotalSize = globalOffset;
+
+        // Map: symbol name → data page ID
+        Map<String, Integer> symbolDataPages = new HashMap<>();
+
+        // Partition data into pages
+        List<DataPageAssignment> dataPages = partitionDataPages(
+            literalLayouts, globals, dataTotalSize, literalBytes.length, symbolDataPages
+        );
+
+        // Determine per-function data page usage and primary page
+        Map<String, FunctionDataPageInfo> functionPageInfo = new HashMap<>();
+        for (FunctionIr function : internalFunctions.values()) {
+            Set<Integer> referencedPages = scanFunctionDataPages(
+                function, symbolDataPages, literalPool
+            );
+            int primaryPage = referencedPages.stream()
+                .filter(p -> p >= RESIDENT_DATA_PAGE_COUNT)
+                .findFirst().orElse(-1);
+            functionPageInfo.put(function.name(),
+                new FunctionDataPageInfo(referencedPages, primaryPage, false));
+        }
+
         String mainTarget = internalFunctions.containsKey("main")
             ? "main"
             : internalFunctions.keySet().stream().findFirst().orElse(null);
@@ -135,7 +187,8 @@ public final class Tms9900CodeGenerator {
         List<FunctionBuilder> allBuilders = new ArrayList<>();
         allBuilders.add(buildEntryWrapper(mainTarget));
         for (FunctionIr function : internalFunctions.values()) {
-            allBuilders.add(lowerFunction(function, importsByName, functionsByName, globalsByName));
+            FunctionDataPageInfo pageInfo = functionPageInfo.get(function.name());
+            allBuilders.add(lowerFunction(function, importsByName, functionsByName, globalsByName, symbolDataPages, pageInfo));
         }
 
         Map<String, Integer> functionBankMap = assignBanks(allBuilders, forcedBanks);
@@ -182,6 +235,11 @@ public final class Tms9900CodeGenerator {
             }
         }
 
+        int maxBankId = functionBankMap.values().stream().max(Integer::compareTo).orElse(0);
+        int codePageCount = (maxBankId + 1) * 2;
+        int dataBaseSamsPage = codePageCount;
+
+        // Compute symbol addresses using page-relative offsets for pages 4+
         Map<String, Integer> symbolAddresses = new LinkedHashMap<>();
         for (FunctionBuilder builder : allBuilders) {
             int bankId = functionBankMap.getOrDefault(builder.name, 0);
@@ -189,36 +247,34 @@ public final class Tms9900CodeGenerator {
             symbolAddresses.put(builder.name, base + builder.entryOffset);
         }
 
-        int literalBaseOffset = 0;
-        byte[] literalBytes = literalPool.toBytes();
-        int runningLiteralOffset = 0;
         List<Tms9900Module.StringLiteral> stringLiterals = new ArrayList<>();
-        for (LiteralPool.Entry entry : literalPool.entries()) {
-            symbolAddresses.put(
-                entry.symbol(),
-                Tms9900Module.DATA_BASE_ADDRESS + literalBaseOffset + runningLiteralOffset
-            );
+        for (LiteralLayout ll : literalLayouts) {
+            int pageId = symbolDataPages.getOrDefault(ll.symbol(), -1);
+            int offsetInData = ll.dataPageOffset();
+            int address;
+            if (pageId >= RESIDENT_DATA_PAGE_COUNT) {
+                address = Tms9900Module.DATA_BASE_ADDRESS + (offsetInData % DATA_PAGE_SIZE);
+            } else {
+                address = Tms9900Module.DATA_BASE_ADDRESS + offsetInData;
+            }
+            symbolAddresses.put(ll.symbol(), address);
             stringLiterals.add(new Tms9900Module.StringLiteral(
-                runningLiteralOffset, entry.lexeme(), entry.decoded()
+                offsetInData, ll.lexeme(), ll.decoded(), pageId
             ));
-            runningLiteralOffset += entry.encodedLength();
         }
 
-        List<GlobalLayout> globals = new ArrayList<>();
-        int globalOffset = align(literalBytes.length, 2);
-        for (GlobalIr global : module.globals()) {
-            if (global.external()) {
-                globals.add(new GlobalLayout(global, -1, 0));
+        for (GlobalLayout layout : globals) {
+            if (layout.global.external()) {
                 continue;
             }
-            int storageSize = storageSize(global.type());
-            globalOffset = align(globalOffset, storageAlignment(global.type()));
-            globals.add(new GlobalLayout(global, globalOffset, storageSize));
-            symbolAddresses.put(
-                global.name(),
-                Tms9900Module.DATA_BASE_ADDRESS + literalBaseOffset + globalOffset
-            );
-            globalOffset += storageSize;
+            int pageId = symbolDataPages.getOrDefault(layout.global.name(), -1);
+            int address;
+            if (pageId >= RESIDENT_DATA_PAGE_COUNT) {
+                address = Tms9900Module.DATA_BASE_ADDRESS + (layout.storageOffset % DATA_PAGE_SIZE);
+            } else {
+                address = Tms9900Module.DATA_BASE_ADDRESS + layout.storageOffset;
+            }
+            symbolAddresses.put(layout.global.name(), address);
         }
 
         List<TrampolineEntry> trampEntries = trampolineData.allEntries();
@@ -227,7 +283,6 @@ public final class Tms9900CodeGenerator {
             trampEntriesByBank.computeIfAbsent(entry.callerBank(), k -> new ArrayList<>()).add(entry);
         }
 
-        int maxBankId = functionBankMap.values().stream().max(Integer::compareTo).orElse(0);
         Map<Integer, Integer> trampDataBaseOffsets = new HashMap<>();
         for (int bankId = 0; bankId <= maxBankId; bankId++) {
             List<FunctionBuilder> builders = bankedFunctions.getOrDefault(bankId, List.of());
@@ -250,7 +305,6 @@ public final class Tms9900CodeGenerator {
             }
         }
 
-        int dataTotalSize = globalOffset;
         byte[] dataBytes = new byte[dataTotalSize];
         System.arraycopy(literalBytes, 0, dataBytes, 0, literalBytes.length);
         for (GlobalLayout layout : globals) {
@@ -261,6 +315,16 @@ public final class Tms9900CodeGenerator {
                 layout.global, layout.storageSize, symbolAddresses
             );
             System.arraycopy(initializerBytes, 0, dataBytes, layout.storageOffset, initializerBytes.length);
+        }
+
+        // Add SAMS page number symbols for data page switching (must be before finalize loop)
+        List<Tms9900Module.DataPageInfo> dataPageInfos = new ArrayList<>();
+        for (DataPageAssignment dpa : dataPages) {
+            int samsPageNumber = dataBaseSamsPage + dpa.pageId;
+            symbolAddresses.put(dataPageSamsSymbol(dpa.pageId), samsPageNumber);
+            dataPageInfos.add(new Tms9900Module.DataPageInfo(
+                dpa.pageId, samsPageNumber, dpa.byteOffset, dpa.size
+            ));
         }
 
         List<Tms9900Module.NativeFunction> nativeFunctions = new ArrayList<>();
@@ -302,15 +366,18 @@ public final class Tms9900CodeGenerator {
         }
 
         List<Tms9900Module.NativeGlobal> nativeGlobals = globals.stream()
-            .map(layout -> new Tms9900Module.NativeGlobal(
-                layout.global.name(),
-                layout.storageOffset,
-                layout.storageSize,
-                layout.global.external()
-            ))
+            .map(layout -> {
+                int pageId = layout.global.external() ? -1
+                    : symbolDataPages.getOrDefault(layout.global.name(), -1);
+                return new Tms9900Module.NativeGlobal(
+                    layout.global.name(),
+                    layout.storageOffset,
+                    layout.storageSize,
+                    layout.global.external(),
+                    pageId
+                );
+            })
             .toList();
-
-        int pageCount = (maxBankId + 1) * 2;
 
         List<Tms9900Module.TrampolineDataEntry> trampolineDataEntries = new ArrayList<>();
         for (Map.Entry<Integer, List<TrampolineEntry>> bankEntry : trampEntriesByBank.entrySet()) {
@@ -335,15 +402,173 @@ public final class Tms9900CodeGenerator {
 
         return new Tms9900Module(
             0,
-            pageCount,
+            codePageCount,
             nativeFunctions,
             List.copyOf(importsByName.values()),
             nativeGlobals,
             stringLiterals,
             banks,
             dataBytes,
-            trampolineDataEntries
+            trampolineDataEntries,
+            dataPageInfos
         );
+    }
+
+    private List<DataPageAssignment> partitionDataPages(
+        List<LiteralLayout> literalLayouts,
+        List<GlobalLayout> globals,
+        int dataTotalSize,
+        int literalBytesLength,
+        Map<String, Integer> symbolDataPages
+    ) {
+        List<DataPageAssignment> result = new ArrayList<>();
+        int pageCount = (dataTotalSize + DATA_PAGE_SIZE - 1) / DATA_PAGE_SIZE;
+
+        for (int pageId = 0; pageId < pageCount; pageId++) {
+            int pageStart = pageId * DATA_PAGE_SIZE;
+            int pageEnd = Math.min(pageStart + DATA_PAGE_SIZE, dataTotalSize);
+            int pageSize = pageEnd - pageStart;
+            result.add(new DataPageAssignment(pageId, pageStart, pageSize));
+        }
+
+        for (LiteralLayout ll : literalLayouts) {
+            int pageId = ll.dataPageOffset / DATA_PAGE_SIZE;
+            symbolDataPages.put(ll.symbol, pageId);
+        }
+        for (GlobalLayout gl : globals) {
+            if (gl.storageOffset >= 0) {
+                int pageId = gl.storageOffset / DATA_PAGE_SIZE;
+                symbolDataPages.put(gl.global.name(), pageId);
+            }
+        }
+
+        return result;
+    }
+
+    private Set<Integer> scanFunctionDataPages(
+        FunctionIr function,
+        Map<String, Integer> symbolDataPages,
+        LiteralPool literalPool
+    ) {
+        Set<Integer> pages = new LinkedHashSet<>();
+        DataPageScanVisitor visitor = new DataPageScanVisitor(symbolDataPages, literalPool, pages);
+        visitor.scanBlock(function.body());
+        return pages;
+    }
+
+    private static final class DataPageScanVisitor {
+        private final Map<String, Integer> symbolDataPages;
+        private final LiteralPool literalPool;
+        private final Set<Integer> pages;
+
+        private DataPageScanVisitor(Map<String, Integer> symbolDataPages, LiteralPool literalPool, Set<Integer> pages) {
+            this.symbolDataPages = symbolDataPages;
+            this.literalPool = literalPool;
+            this.pages = pages;
+        }
+
+        private void scanBlock(BlockIr block) {
+            for (StatementIr stmt : block.statements()) {
+                scanStatement(stmt);
+            }
+        }
+
+        private void scanStatement(StatementIr stmt) {
+            if (stmt instanceof BlockIr b) { scanBlock(b); return; }
+            if (stmt instanceof IfIr i) {
+                scanExpression(i.condition());
+                scanStatement(i.thenBranch());
+                if (i.elseBranch() != null) scanStatement(i.elseBranch());
+                return;
+            }
+            if (stmt instanceof WhileIr w) {
+                scanExpression(w.condition());
+                scanStatement(w.body());
+                return;
+            }
+            if (stmt instanceof ForIr f) {
+                scanForInitializer(f.initializer());
+                if (f.condition() != null) scanExpression(f.condition());
+                if (f.update() != null) scanExpression(f.update());
+                scanStatement(f.body());
+                return;
+            }
+            if (stmt instanceof ReturnIr r) {
+                if (r.expression() != null) scanExpression(r.expression());
+                return;
+            }
+            if (stmt instanceof ExpressionStatementIr es) {
+                if (es.expression() != null) scanExpression(es.expression());
+                return;
+            }
+            if (stmt instanceof VariableDeclarationStatementIr vds) {
+                for (VariableInitIr v : vds.declarations()) {
+                    scanInitializer(v.initializer());
+                }
+            }
+        }
+
+        private void scanForInitializer(ForInitializerIr init) {
+            if (init instanceof ExpressionForInitializerIr e) {
+                scanExpression(e.expression());
+            } else if (init instanceof VariableDeclarationForInitializerIr vd) {
+                for (VariableInitIr v : vd.declarations()) {
+                    scanInitializer(v.initializer());
+                }
+            }
+        }
+
+        private void scanInitializer(InitializerIr init) {
+            if (init instanceof ExpressionInitializerIr e) {
+                scanExpression(e.expression());
+            } else if (init instanceof InitializerListIr list) {
+                for (InitializerIr nested : list.initializers()) {
+                    scanInitializer(nested);
+                }
+            }
+        }
+
+        private void scanExpression(ExpressionIr expr) {
+            if (expr instanceof ReferenceIr ref) {
+                Integer pageId = symbolDataPages.get(ref.name());
+                if (pageId != null) {
+                    pages.add(pageId);
+                }
+                return;
+            }
+            if (expr instanceof StringLiteralIr sl) {
+                String sym = literalSymbol(sl.lexeme());
+                Integer pageId = symbolDataPages.get(sym);
+                if (pageId != null) {
+                    pages.add(pageId);
+                }
+                return;
+            }
+            if (expr instanceof UnaryIr u) { scanExpression(u.operand()); return; }
+            if (expr instanceof BinaryIr b) { scanExpression(b.left()); scanExpression(b.right()); return; }
+            if (expr instanceof AssignmentIr a) { scanExpression(a.target()); scanExpression(a.value()); return; }
+            if (expr instanceof CallIr c) { for (ExpressionIr arg : c.arguments()) scanExpression(arg); return; }
+            if (expr instanceof IndexIr i) { scanExpression(i.target()); scanExpression(i.index()); return; }
+            if (expr instanceof CommaIr cm) { for (ExpressionIr e : cm.expressions()) scanExpression(e); return; }
+        }
+    }
+
+    private record FunctionDataPageInfo(Set<Integer> referencedPages, int primaryPage, boolean needsPageSave) {
+        FunctionDataPageInfo {
+            boolean hasResident = referencedPages.stream().anyMatch(p -> p < RESIDENT_DATA_PAGE_COUNT && p >= 0);
+            boolean hasPaged = referencedPages.stream().anyMatch(p -> p >= RESIDENT_DATA_PAGE_COUNT);
+            if (hasResident && hasPaged) {
+                throw new UnsupportedOperationException(
+                    "Functions accessing both resident (pages 0-3) and paged (pages 4+) globals "
+                    + "are not yet supported (referenced pages: " + referencedPages + ")");
+            }
+            boolean residentPage0 = referencedPages.contains(0);
+            boolean page4Plus = hasPaged;
+            needsPageSave = residentPage0 || page4Plus;
+        }
+    }
+
+    private record LiteralLayout(String symbol, int dataPageOffset, int encodedLength, String lexeme, String decoded) {
     }
 
     private Map<String, Integer> assignBanks(List<FunctionBuilder> builders, Map<String, Integer> forcedBanks) {
@@ -451,14 +676,16 @@ public final class Tms9900CodeGenerator {
         FunctionIr function,
         Map<String, Tms9900Module.NativeImport> importsByName,
         Map<String, FunctionIr> functionsByName,
-        Map<String, GlobalIr> globalsByName
+        Map<String, GlobalIr> globalsByName,
+        Map<String, Integer> symbolDataPages,
+        FunctionDataPageInfo pageInfo
     ) {
         if (function.parameters().size() > 7) {
             throw new UnsupportedOperationException("Functions with more than 7 parameters are not yet supported");
         }
 
         FunctionBuilder builder = new FunctionBuilder(function.name(), function.parameters().size(), function.locals().size());
-        FunctionEmitter emitter = new FunctionEmitter(function, builder, importsByName, functionsByName, globalsByName);
+        FunctionEmitter emitter = new FunctionEmitter(function, builder, importsByName, functionsByName, globalsByName, symbolDataPages, pageInfo);
         emitter.emitFunction();
         return builder;
     }
@@ -834,29 +1061,46 @@ public final class Tms9900CodeGenerator {
         return "$lit$" + Integer.toHexString(lexeme.hashCode());
     }
 
+    private static String dataPageSamsSymbol(int dataPageId) {
+        return "$$samsPage_" + dataPageId;
+    }
+
     private static final class FunctionEmitter {
         private final FunctionIr function;
         private final FunctionBuilder builder;
         private final Map<String, Tms9900Module.NativeImport> importsByName;
         private final Map<String, FunctionIr> functionsByName;
         private final Map<String, GlobalIr> globalsByName;
+        private final Map<String, Integer> symbolDataPages;
         private final Map<String, Integer> parameterOffsets = new LinkedHashMap<>();
         private final Map<String, Integer> localOffsets = new LinkedHashMap<>();
         private final Deque<LoopLabels> loopStack = new ArrayDeque<>();
         private final int frameSize;
+        private final int pageSaveFrameOffset;
+        private final int primaryDataPageId;
+        private final boolean needsPageSave;
+        private int currentMappedPage;
 
         private FunctionEmitter(
             FunctionIr function,
             FunctionBuilder builder,
             Map<String, Tms9900Module.NativeImport> importsByName,
             Map<String, FunctionIr> functionsByName,
-            Map<String, GlobalIr> globalsByName
+            Map<String, GlobalIr> globalsByName,
+            Map<String, Integer> symbolDataPages,
+            FunctionDataPageInfo pageInfo
         ) {
             this.function = function;
             this.builder = builder;
             this.importsByName = importsByName;
             this.functionsByName = functionsByName;
             this.globalsByName = globalsByName;
+            this.symbolDataPages = symbolDataPages;
+            this.primaryDataPageId = pageInfo.primaryPage();
+            this.needsPageSave = pageInfo.needsPageSave();
+            this.currentMappedPage = needsPageSave
+                ? (primaryDataPageId >= RESIDENT_DATA_PAGE_COUNT ? primaryDataPageId : 0)
+                : 0;
 
             int offset = 2;
             for (ParameterIr parameter : function.parameters()) {
@@ -870,7 +1114,14 @@ public final class Tms9900CodeGenerator {
                 localOffsets.put(local.name(), offset);
                 offset += storageSize(local.type());
             }
-            this.frameSize = Math.max(2, align(offset, 2));
+            int baseFrameSize = Math.max(2, align(offset, 2));
+            if (needsPageSave) {
+                this.frameSize = baseFrameSize + 2;
+                this.pageSaveFrameOffset = this.frameSize - 2;
+            } else {
+                this.frameSize = baseFrameSize;
+                this.pageSaveFrameOffset = -1;
+            }
         }
 
         private void emitFunction() {
@@ -892,9 +1143,23 @@ public final class Tms9900CodeGenerator {
                 ParameterIr parameter = function.parameters().get(i);
                 emitStoreToFrame(parameterStorageType(parameter.type()), REG_RESULT + i, parameterOffsets.get(parameter.name()));
             }
+            if (pageSaveFrameOffset >= 0) {
+                int switchPageId = primaryDataPageId >= RESIDENT_DATA_PAGE_COUNT
+                    ? primaryDataPageId : 0;
+                builder.emit(Asm.li(REG_SAMS, SAMS_CRU_GLOBAL_WINDOW), "sams_cru_addr");
+                builder.emit(Asm.stcr(Asm.r(REG_RESULT), SAMS_CRU_BITS), "save_current_page");
+                builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.idx(pageSaveFrameOffset, REG_FRAME)), null);
+                builder.emit(Asm.li(REG_RESULT, dataPageSamsSymbol(switchPageId)), "switch_to_primary_page");
+                builder.emit(Asm.ldcr(Asm.r(REG_RESULT), SAMS_CRU_BITS), null);
+            }
         }
 
         private void emitEpilogue() {
+            if (pageSaveFrameOffset >= 0) {
+                builder.emit(Asm.mov(Asm.idx(pageSaveFrameOffset, REG_FRAME), Asm.r(REG_SCRATCH)), "restore_page");
+                builder.emit(Asm.li(REG_SAMS, SAMS_CRU_GLOBAL_WINDOW), null);
+                builder.emit(Asm.ldcr(Asm.r(REG_SCRATCH), SAMS_CRU_BITS), null);
+            }
             builder.emit(Asm.mov(Asm.idx(0, REG_FRAME), Asm.r(REG_SCRATCH)), null);
             builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.r(REG_STACK)), null);
             builder.emit(Asm.ai(REG_STACK, frameSize), null);
@@ -1486,9 +1751,23 @@ public final class Tms9900CodeGenerator {
                     builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.r(REG_RESULT)), null);
                     builder.emit(Asm.ai(REG_RESULT, parameterOffsets.get(reference.name())), null);
                 }
-                case GLOBAL -> builder.emit(Asm.li(REG_RESULT, reference.name()), null);
+                case GLOBAL -> {
+                    int dataPage = globalDataPage(reference.name());
+                    if (dataPage >= RESIDENT_DATA_PAGE_COUNT && dataPage != currentMappedPage) {
+                        builder.emit(Asm.li(REG_SAMS, SAMS_CRU_GLOBAL_WINDOW), "sams_cru_switch");
+                        builder.emit(Asm.li(REG_RESULT, dataPageSamsSymbol(dataPage)), "switch_to_page_" + dataPage);
+                        builder.emit(Asm.ldcr(Asm.r(REG_RESULT), SAMS_CRU_BITS), null);
+                        currentMappedPage = dataPage;
+                    }
+                    builder.emit(Asm.li(REG_RESULT, reference.name()), null);
+                }
                 case FUNCTION -> builder.emit(Asm.li(REG_RESULT, reference.name()), null);
             }
+        }
+
+        private int globalDataPage(String name) {
+            Integer pageId = symbolDataPages.get(name);
+            return pageId != null ? pageId : -1;
         }
 
         private void emitIndexedAddress(IndexIr index) {
@@ -1754,6 +2033,9 @@ public final class Tms9900CodeGenerator {
     }
 
     private record SizeEntry(String name, int size) {
+    }
+
+    private record DataPageAssignment(int pageId, int byteOffset, int size) {
     }
 
     private static final class TrampolineData {

@@ -54,10 +54,10 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Implement heap metadata structures (page allocation table, per-page free list) in FC firmware BSS (0x204E+, ~1540 bytes for 256-page pool). Page table: 4 bytes/entry. Embedded free list per page with forward coalescing.
 - [x] Add `handle` as a built-in type (parser, sema, codegen). 4-byte value, `*h` emits `fc_cc_deref_handle` call via dispatch at 0x2036. Handle variables return address (like arrays). Handle-to-handle assignment copies 4 bytes.
 - [x] Handle FC API calls with heap handles: deref via `__deref_handle` in argument push and pass resident 16-bit address directly (compile-time error if >2 handles in a single API call).
-- [ ] Teach packer to auto-assign globals and literals to SAMS data page IDs (for the `0xC000` window).
-- [ ] Emit per-function page-switch stubs for cross-page global data access through `0xC000`.
-- [ ] Update `ExecutablePacker` to emit multiple data pages and track page assignments.
-- [ ] Add tests for `malloc`/`free`, handle dereference via `__deref_handle`, cross-page global access, and FC API >2 handle arg error.
+- [x] Teach packer to auto-assign globals and literals to SAMS data page IDs (for the `0xC000` window).
+- [x] Emit per-function page-switch stubs for cross-page global data access through `0xC000` (prologue save/restore + inline switches tracked via `currentMappedPage`).
+- [x] Update `ExecutablePacker` to emit multiple data pages and track page assignments (requires no change — data layout is flat, pages are metadata in `Tms9900Module.dataPages`).
+- [ ] Add tests for `malloc`/`free`, handle dereference via `__deref_handle`, and FC API >2 handle arg error.
 
 ### Phase 7: Language Feature Completion
 
@@ -153,6 +153,19 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-05-24
+
+- **Phase 6 items 57-59 complete** — auto-assigned SAMS data page IDs, per-function page-switch stubs, and page tracking.
+- **Bug fix: Epilogue page restore clobbered return value (R1).** `emitEpilogue` used `REG_RESULT` (R1) for the LDCR page restore, but R1 is the return value register and had already been loaded by `return` expressions. The saved CRU page number (whatever STCR read at program startup) was returned instead of the correct value. Fixed by using `REG_SCRATCH` (R9) instead — R9 is about to be loaded with the old frame pointer anyway, so the LDCR complete before the clobber.
+- **New:** `DataPageInfo` record in `Tms9900Module`, `dataPageId` on `NativeGlobal` and `StringLiteral`, `dataPages` list.
+- **New:** `partitionDataPages()` and `DataPageScanVisitor` in `Tms9900CodeGenerator` — scans each function's IR for global/literal references, partitions flat data into 4K SAMS pages, assigns per-function `primaryDataPageId`.
+- **New:** Per-function page-switch save/restore in prologue/epilogue via STCR/LDCR (CRU `0x4014`, 8-bit page IDs). Frame grows by 2 bytes when page save is needed.
+- **Bug fix: Cross-call page mapping corruption.** Functions accessing page 0 globals previously didn't save/restore the SAMS page, so a caller with a paged page mapped at `0xC000` would cause page 0 reads to read wrong data. Fixed by adding `needsPageSave` detection: functions needing page 0 OR pages 4+ get prologue save/restore.
+- **Bug fix: Missing inline switch-back after cross-page access.** When a function with primary page 4 accessed a global on page 5, the inline switch to page 5 left page 5 mapped. A subsequent access to the primary page (4) would then read page 5's data. Fixed by tracking `currentMappedPage` in `FunctionEmitter` and only switching when the needed page differs.
+- **Guard added:** `FunctionDataPageInfo` throws `UnsupportedOperationException` if a function references both resident (pages 0-3) and paged (pages 4+) globals — this mixed case isn't supported in v1.
+- **Packer unchanged** — data layout remains flat; page assignments are metadata in `Tms9900Module.dataPages`.
+- All 111 tests pass.
 
 ### 2026-05-16
 

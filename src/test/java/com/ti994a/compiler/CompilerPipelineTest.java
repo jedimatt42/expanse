@@ -122,6 +122,62 @@ class CompilerPipelineTest {
     }
 
     @Test
+    void largeDataProducesMultipleDataPagesAndPageSwitchStubs() {
+        // 2x 4096 ints = 16384 bytes (4 pages), then a target on page 4
+        String source = "int pad1[" + 4096 + "]; int pad2[" + 4096 + "]; "
+            + "int target; int main() { return target; }";
+        CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
+            "largedata.fc",
+            source,
+            "LARGEDAT"
+        );
+        var module = artifacts.nativeModule();
+        assertTrue(module.dataPages().size() >= 5, "should have 5+ data pages");
+        assertEquals(0, module.dataPages().get(0).pageId());
+        assertEquals(5, module.dataPages().size(), "exactly 5 data pages for " + module.dataBytes().length + " bytes");
+
+        var targetGlobal = module.globals().stream()
+            .filter(g -> g.name().equals("target"))
+            .findFirst().orElseThrow();
+        assertEquals(4, targetGlobal.dataPageId(), "target is on page 4");
+
+        var mainFunc = module.functions().stream()
+            .filter(f -> f.name().equals("main"))
+            .findFirst().orElseThrow();
+        assertTrue(mainFunc.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("STCR")),
+            "main should save current page via STCR");
+        assertTrue(mainFunc.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("LDCR")),
+            "main should switch page via LDCR");
+    }
+
+    @Test
+    void smallDataProducesSingleDataPageAndNoPageSwitchStubs() {
+        String source = "int x; int main() { return x; }";
+        CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
+            "smalldata.fc",
+            source,
+            "SMALLDAT"
+        );
+        var module = artifacts.nativeModule();
+        assertEquals(1, module.dataPages().size(), "1 data page for small data");
+        assertEquals(0, module.globals().get(0).dataPageId(), "global on page 0");
+
+        // Page 0 globals need page-save prologue because caller may have
+        // left a paged page mapped at 0xC000
+        var mainFunc = module.functions().stream()
+            .filter(f -> f.name().equals("main"))
+            .findFirst().orElseThrow();
+        assertTrue(mainFunc.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("STCR")),
+            "should save SAMS page via STCR for page 0 globals");
+        assertTrue(mainFunc.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("LDCR")),
+            "should restore SAMS page via LDCR for page 0 globals");
+    }
+
+    @Test
     void unknownFunctionBankForceThrows() {
         String source = "int main(char* args) { return 0; }";
         boolean threw = false;
