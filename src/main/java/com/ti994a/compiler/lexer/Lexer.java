@@ -27,7 +27,8 @@ public final class Lexer {
         "continue",
         "true",
         "false",
-        "extern"
+        "extern",
+        "handle"
     );
 
     private static final Set<String> TWO_CHAR_SYMBOLS = Set.of(

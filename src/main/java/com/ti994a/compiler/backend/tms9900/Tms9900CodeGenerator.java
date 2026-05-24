@@ -107,14 +107,16 @@ public final class Tms9900CodeGenerator {
         for (FunctionIr function : module.functions()) {
             functionsByName.put(function.name(), function);
             if (function.external()) {
-                importsByName.put(
-                    function.name(),
-                    new Tms9900Module.NativeImport(
+                if (apiRegistry.isKnown(function.name())) {
+                    importsByName.put(
                         function.name(),
-                        apiRegistry.lookup(function.name()).ordinal(),
-                        function.parameters().size()
-                    )
-                );
+                        new Tms9900Module.NativeImport(
+                            function.name(),
+                            apiRegistry.lookup(function.name()).ordinal(),
+                            function.parameters().size()
+                        )
+                    );
+                }
             } else {
                 internalFunctions.put(function.name(), function);
                 scanBlockForLiterals(function.body(), literalPool);
@@ -693,7 +695,23 @@ public final class Tms9900CodeGenerator {
         return elementSize(type);
     }
 
+    private static boolean isHandle(IrType type) {
+        return type.pointerDepth() == 0 && !isArray(type) && type.base().equals("handle");
+    }
+
+    private static int heapIntrinsicDispatch(String name) {
+        return switch (name) {
+            case "fc_cc_malloc" -> FC_CC_MALLOC_DISPATCH;
+            case "fc_cc_calloc" -> FC_CC_CALLOC_DISPATCH;
+            case "fc_cc_free" -> FC_CC_FREE_DISPATCH;
+            default -> -1;
+        };
+    }
+
     private static int elementSize(IrType type) {
+        if (isHandle(type)) {
+            return 4;
+        }
         if (type.pointerDepth() > 0) {
             return 2;
         }
@@ -732,7 +750,7 @@ public final class Tms9900CodeGenerator {
     }
 
     private static boolean isPointerLike(IrType type) {
-        return type.pointerDepth() > 0 || isArray(type);
+        return type.pointerDepth() > 0 || isArray(type) || isHandle(type);
     }
 
     private static boolean isByteSized(IrType type) {
@@ -755,6 +773,9 @@ public final class Tms9900CodeGenerator {
         }
         if (type.pointerDepth() > 0) {
             return new IrType(type.base(), type.pointerDepth() - 1, List.of());
+        }
+        if (isHandle(type)) {
+            return new IrType("char", 0, List.of());
         }
         throw new IllegalStateException("Type is not indexable");
     }
@@ -1068,6 +1089,17 @@ public final class Tms9900CodeGenerator {
                 case "&" -> emitAddress(unary.operand());
                 case "*" -> {
                     IrType rawType = lvalueType(unary);
+                    IrType operandType = valueType(unary.operand());
+                    if (isHandle(operandType)) {
+                        emitAddress(unary.operand());
+                        builder.emit(Asm.mov(Asm.absAddr(FC_CC_DEREF_HANDLE_DISPATCH), Asm.r(REG_WORK)), null);
+                        builder.emit(Asm.bl(Asm.ind(REG_WORK)), "handle deref");
+                        if (!isArray(rawType)) {
+                            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+                            emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
+                        }
+                        return;
+                    }
                     emitExpression(unary.operand());
                     if (!isArray(rawType)) {
                         builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
@@ -1288,6 +1320,17 @@ public final class Tms9900CodeGenerator {
 
         private void emitAssignment(AssignmentIr assignment) {
             IrType targetType = lvalueType(assignment.target());
+            if (isHandle(targetType)) {
+                emitAddress(assignment.target());
+                pushResult();
+                emitExpression(assignment.value());
+                popInto(REG_WORK);
+                builder.emit(Asm.mov(Asm.ind(REG_RESULT), Asm.r(REG_TEMP)), null);
+                builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.ind(REG_WORK)), null);
+                builder.emit(Asm.mov(Asm.idx(2, REG_RESULT), Asm.r(REG_TEMP)), null);
+                builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.idx(2, REG_WORK)), null);
+                return;
+            }
             emitAddress(assignment.target());
             pushResult();
 
@@ -1341,6 +1384,17 @@ public final class Tms9900CodeGenerator {
                 restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
                 return;
             }
+            int heapDispatch = heapIntrinsicDispatch(call.functionName());
+            if (heapDispatch >= 0) {
+                for (int i = 0; i < call.arguments().size(); i++) {
+                    popInto(REG_RESULT + i);
+                }
+                saveRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
+                builder.emit(Asm.mov(Asm.absAddr(heapDispatch), Asm.r(REG_SCRATCH)), "heap dispatch " + call.functionName());
+                builder.emit(Asm.bl(Asm.ind(REG_SCRATCH)), call.functionName());
+                restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
+                return;
+            }
             for (int i = 0; i < call.arguments().size(); i++) {
                 popInto(REG_RESULT + i);
             }
@@ -1352,13 +1406,15 @@ public final class Tms9900CodeGenerator {
         }
 
         private void emitReferenceValue(ReferenceIr reference) {
-            if (reference.kind() == ReferenceKind.FUNCTION || isArray(reference.type())) {
+            if (reference.kind() == ReferenceKind.FUNCTION || isArray(reference.type()) || isHandle(reference.type())) {
                 emitAddress(reference);
                 return;
             }
             emitAddress(reference);
             builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
-            emitLoadFromAddress(reference.kind() == ReferenceKind.PARAMETER ? parameterStorageType(reference.type()) : reference.type(), REG_SCRATCH, REG_RESULT);
+            emitLoadFromAddress(reference.kind() == ReferenceKind.PARAMETER
+                ? parameterStorageType(reference.type())
+                : reference.type(), REG_SCRATCH, REG_RESULT);
         }
 
         private void emitIndexedValue(IndexIr index) {
@@ -1385,6 +1441,12 @@ public final class Tms9900CodeGenerator {
                 return;
             }
             if (expression instanceof UnaryIr unary && unary.operator().equals("*")) {
+                if (isHandle(valueType(unary.operand()))) {
+                    emitAddress(unary.operand());
+                    builder.emit(Asm.mov(Asm.absAddr(FC_CC_DEREF_HANDLE_DISPATCH), Asm.r(REG_WORK)), null);
+                    builder.emit(Asm.bl(Asm.ind(REG_WORK)), "handle deref addr");
+                    return;
+                }
                 emitExpression(unary.operand());
                 return;
             }

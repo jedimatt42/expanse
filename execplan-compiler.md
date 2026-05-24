@@ -51,7 +51,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Implement flat data overflow: allow data section to span multiple 4K SAMS pages beyond 16K.
 - [x] Implement `fc_cc_deref_handle` runtime helper (in `b0_fc_cc_runtime.asm`, linked into FC cartridge bank 0 at `0x6000-0x7FFF`, `0xC86` bytes available) with 2-slot LRU ledger at `0x2030-0x2034` (3 words, contiguous in `.data` via `0xFCFC` sentinel init) and function pointer at `0x2036` in FC's always-resident data section. FC's `_start` zeroes ledger after `.data` copy.
 - [x] Implement paged heap runtime: `fc_cc_malloc`, `fc_cc_calloc`, `fc_cc_free` in `b0_fc_cc_heap.c`, compiled into FC ROM bank 0. Allocates SAMS pages via FC's `alloc_pages(1)`. Embedded free-list per page with forward coalescing. Function pointers at 0x2038/0x203A/0x203C.
-- [ ] Implement heap metadata structures (page allocation table, per-page free list) in the always-resident `0xC000-0xDFFF` area.
+- [x] Implement heap metadata structures (page allocation table, per-page free list) in FC firmware BSS (0x204E+, ~1540 bytes for 256-page pool). Page table: 4 bytes/entry. Embedded free list per page with forward coalescing.
+- [x] Add `handle` as a built-in type (parser, sema, codegen). 4-byte value, `*h` emits `fc_cc_deref_handle` call via dispatch at 0x2036. Handle variables return address (like arrays). Handle-to-handle assignment copies 4 bytes.
 - [ ] Add FC API bounce buffer support for heap handles (copy via `__deref_handle` to always-resident buffer before API calls).
 - [ ] Teach packer to auto-assign globals and literals to SAMS data page IDs (for the `0xC000` window).
 - [ ] Emit per-function page-switch stubs for cross-page global data access through `0xC000`.

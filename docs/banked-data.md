@@ -468,17 +468,36 @@ SAMS pages beyond these first 4 data pages back the heap: free pages are drawn f
 - Intrinsic declarations in the compiler's built-in symbol table so programs can call them
 - FC API bounce buffer in always-resident `0xC000-0xDFFF` for passing heap data to external calls
 
-### Phase 6d: Compiler-Emitted Dereference
-- When a pointer variable known to hold a heap handle is dereferenced, the compiler emits:
-  ```asm
-  LI   R1, handle_addr            ; address of the 2-word handle
-  MOV  @0x2036, R2                ; load fc_cc_deref_handle_addr from FC data
-  BL   *R2                        ; call helper
-  ; R1 holds resident address; access via MOV *R1, Rx or MOV Rx, *R1
-  ```
-- The constant `0x2036` is the fixed address of `fc_cc_deref_handle_addr` in FC's data section (determined by FC linkfile layout after GCC branch table and ledger)
-- If the handle address is already in a register, the `LI` can be elided or replaced with `MOV Rsrc, R1`
-- Cache the helper address in a callee-saved register if multiple dereferences occur in the same function, reducing `MOV` overhead
+### Phase 6d: `handle` Type And Compiler-Emitted Dereference
+
+The compiler adds `handle` as a built-in type (4 bytes, 2 words) recognized by the parser, semantic analyzer, and code generator:
+
+```c
+handle h;            // 4-byte handle variable on stack/globals
+malloc(size, &h);    // stores handle via pointer argument
+char c = *h;         // dereference: emits helper call, then loads byte
+*h = c;              // assignment through handle: emits helper call, then stores byte
+h1 = h2;             // handle copy: compiler emits 4-byte memcpy
+```
+
+**Codegen for `*h` (dereference):**
+```asm
+; R1 = address of handle variable (via emitAddress)
+MOV  @0x2036, R2    ; load fc_cc_deref_handle_addr
+BL   *R2            ; call helper
+; R1 = address in 0xE000-0xFFFF data window
+```
+
+After the helper call, R1 holds a resident address in the data window. For rvalue context, the codegen loads a byte from that address. For lvalue context (assignment target), the address is used directly for a byte store.
+
+**Type system integration:**
+- `handle` is pointer-like (passes `isPointerLike` checks) and scalar
+- `elementType(handle)` = `char` (dereferencing gives byte access)
+- `elementSize(handle)` = 4 (2 words for `{offset, page_id}`)
+- Handles behave like arrays for `emitReferenceValue` — address is returned, value stays in memory
+- Handle-to-handle assignment copies 4 bytes (2 word loads + 2 word stores)
+
+The old "pointer" model where the user declares `int* p` and the compiler somehow knows it holds a handle was not implemented. Instead, `handle` is a first-class type that gives explicit, transparent dereference semantics.
 
 ### Phase 6e: Auto-Assign Globals To Data Pages
 - Packer assigns each global and literal to a page group, tracking per-function page affinity

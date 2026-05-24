@@ -667,7 +667,7 @@ public final class SemanticAnalyzer {
         }
 
         private boolean isPointerLike() {
-            return pointerDepth > 0 || isArray();
+            return pointerDepth > 0 || isArray() || base.equals("handle");
         }
 
         private boolean isPlainVoid() {
@@ -679,7 +679,7 @@ public final class SemanticAnalyzer {
         }
 
         private boolean isScalar() {
-            return isNumeric() || pointerDepth > 0;
+            return isNumeric() || pointerDepth > 0 || base.equals("handle");
         }
 
         private SemanticType elementType() {
@@ -691,6 +691,9 @@ public final class SemanticAnalyzer {
             }
             if (pointerDepth > 0) {
                 return new SemanticType(base, pointerDepth - 1, List.of());
+            }
+            if (base.equals("handle")) {
+                return new SemanticType("char", 0, List.of());
             }
             throw new IllegalStateException("Type is not indexable or dereferenceable");
         }

@@ -440,7 +440,7 @@ public final class Parser {
     }
 
     private boolean isTypeKeyword(String lexeme) {
-        return lexeme.equals("int") || lexeme.equals("char") || lexeme.equals("bool") || lexeme.equals("void");
+        return lexeme.equals("int") || lexeme.equals("char") || lexeme.equals("bool") || lexeme.equals("void") || lexeme.equals("handle");
     }
 
     private boolean isSymbol(Token token, String symbol) {

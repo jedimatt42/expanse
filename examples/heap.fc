@@ -1,0 +1,39 @@
+extern int fc_cc_malloc(int size, handle* out);
+extern int fc_cc_free(handle* ptr);
+extern void fc_tputs(char* msg);
+extern char* fc_uint2str(int value);
+
+int main(char* args) {
+    handle h;
+    handle h2;
+    int ok;
+    char c;
+
+    fc_tputs("Allocating 256 bytes on heap\n");
+    ok = fc_cc_malloc(256, &h);
+    if (ok != 0) {
+        fc_tputs("malloc failed\n");
+        return 1;
+    }
+
+    *h = 'H';
+    c = *h;
+    fc_tputs("Wrote and read back: ");
+    fc_tputs(fc_uint2str(c));
+    fc_tputs("\n");
+
+    h2 = h;
+    c = *h2;
+    fc_tputs("Through handle copy: ");
+    fc_tputs(fc_uint2str(c));
+    fc_tputs("\n");
+
+    ok = fc_cc_free(&h);
+    if (ok != 0) {
+        fc_tputs("free failed\n");
+        return 1;
+    }
+
+    fc_tputs("OK\n");
+    return 0;
+}
