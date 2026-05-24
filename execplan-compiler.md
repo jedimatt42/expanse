@@ -53,11 +53,11 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Implement paged heap runtime: `fc_cc_malloc`, `fc_cc_calloc`, `fc_cc_free` in `b0_fc_cc_heap.c`, compiled into FC ROM bank 0. Allocates SAMS pages via FC's `alloc_pages(1)`. Embedded free-list per page with forward coalescing. Function pointers at 0x2038/0x203A/0x203C.
 - [x] Implement heap metadata structures (page allocation table, per-page free list) in FC firmware BSS (0x204E+, ~1540 bytes for 256-page pool). Page table: 4 bytes/entry. Embedded free list per page with forward coalescing.
 - [x] Add `handle` as a built-in type (parser, sema, codegen). 4-byte value, `*h` emits `fc_cc_deref_handle` call via dispatch at 0x2036. Handle variables return address (like arrays). Handle-to-handle assignment copies 4 bytes.
-- [ ] Add FC API bounce buffer support for heap handles (copy via `__deref_handle` to always-resident buffer before API calls).
+- [x] Handle FC API calls with heap handles: deref via `__deref_handle` in argument push and pass resident 16-bit address directly (compile-time error if >2 handles in a single API call).
 - [ ] Teach packer to auto-assign globals and literals to SAMS data page IDs (for the `0xC000` window).
 - [ ] Emit per-function page-switch stubs for cross-page global data access through `0xC000`.
 - [ ] Update `ExecutablePacker` to emit multiple data pages and track page assignments.
-- [ ] Add tests for `malloc`/`free`, handle dereference via `__deref_handle`, cross-page global access, and FC API bounce buffer.
+- [ ] Add tests for `malloc`/`free`, handle dereference via `__deref_handle`, cross-page global access, and FC API >2 handle arg error.
 
 ### Phase 7: Language Feature Completion
 
@@ -463,7 +463,7 @@ Later add:
 ### Pointer Passing Rule
 
 - Pass native 16-bit addresses directly to FC APIs for always-resident data (`0xC000-0xDFFF`).
-- For heap handles (32-bit), the compiler copies data through `__deref_handle` to the always-resident bounce buffer before the call, then passes the bounce buffer's 16-bit address.
+- For heap handles (32-bit), the compiler calls `__deref_handle` in the argument push sequence and passes the resident 16-bit address directly. Compile-time error if a single FC API call receives >2 handle arguments (enforced by the 2-window LRU limit).
 - The compiler statically knows which pointers are always-resident (globals, stack addresses) and which are heap handles (`malloc`/`calloc` return values).
 - Lower API call arguments through `R1-R7` first, with stack overflow arguments handled by the compiler ABI once that part of the call sequence is finalized.
 - The explicit far-data helper `fc_cc_deref_handle` handles paging transparently. The compiler emits `MOV @0x2036, R2; BL *R2` before accessing any heap pointer (loading the helper address from FC's fixed data pointer at 0x2036).
@@ -784,13 +784,15 @@ Mitigation:
 Risk:
 
 - 32-bit heap handles break the simple 16-bit native pointer model, requiring a runtime helper for every dereference
-- FC API calls expecting 16-bit pointers need a bounce-buffer copy for heap handles
+- FC API calls expecting 16-bit pointers need handle deref in argument push; limited to 2 handles per call (2-window LRU limit)
 - The `__deref_handle` helper must fit in the `0x6000-0x7FFF` cartridge ROM area
 
 Mitigation:
 
 - Emit only 2 instructions (`LI R1, handle_addr; BL @__deref_handle`) per dereference — the overhead is constant regardless of fast/slow path
 - Always-resident pointers (`0xC000-0xDFFF`) pass directly to FC APIs with no overhead
+- Handle args are deref'd to resident addresses in the argument push sequence; no bounce-buffer copy needed
+- Compile-time check rejects >2 handle arguments in a single FC API call, enforced by the 2-window LRU limit
 - The 2-slot LRU ledger keeps the common case fast: 2 concurrent resident pages are enough for most working-set patterns
 - Allocate the helper into FC cartridge ROM space (`0x6000-0x7FFF`) via the packer, linking it as a known-address intrinsic
 

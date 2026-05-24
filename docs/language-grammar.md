@@ -71,6 +71,7 @@ block-comment = "/*" , { any-char } , "*/" ;
 - `char`
 - `bool`
 - `void`
+- `handle`
 - `if`
 - `else`
 - `while`
@@ -90,6 +91,7 @@ Version 1 types:
 - `char`
 - `bool`
 - `void`
+- `handle`
 - pointer types
 - array types
 
@@ -99,6 +101,7 @@ Notes:
 - `char` is 8-bit unsigned for storage, promoted to `int` in expressions
 - `bool` is represented as `0` or `1`
 - pointers are native 16-bit CPU addresses in version 1
+- `handle` is a 32-bit SAMS heap descriptor `{offset:12, pad:4} + {page_id:16}` (2 words). Dereferencing a handle (`*h`) calls `__deref_handle` to map the handle's page into a 4K heap window and returns the resident 16-bit address. Handle-to-handle assignment copies 4 bytes. Handles are pointer-like (returns address, not value) and scalar.
 
 ## Translation Unit Grammar
 
@@ -167,7 +170,8 @@ type-specifier =
     "int"
   | "char"
   | "bool"
-  | "void" ;
+  | "void"
+  | "handle" ;
 ```
 
 ## Initializers
@@ -328,6 +332,7 @@ primary-expression =
 - arguments are evaluated left to right
 - all arguments are passed by value
 - arrays are passed as pointers
+- FC API calls may accept at most 2 `handle` arguments (enforced by the 2-window SAMS heap LRU limit). Handles passed to FC APIs are automatically dereferenced via `__deref_handle` and the resident 16-bit address is passed to the API.
 
 ### Control Flow
 

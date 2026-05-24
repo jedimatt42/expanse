@@ -93,13 +93,13 @@ Every pointer becomes a 32-bit handle `{page_id:16, offset:16}`. The compiler em
 Stack at 0x2000-0x3FFF — always-resident SAMS window managed by Force Command.
 
 0xA008-0xBFFF   Code banks (unchanged)
-0xC000-0xCFFF   Near globals / FC API bounce buffer (always resident)
+0xC000-0xCFFF   Near globals (always resident)
 0xD000-0xDFFF   Reserved / scratch
 0xE000-0xEFFF   Far data access window (4K, switched dynamically)
 0xF000-0xFFFF   Far data access window (4K) — optional second slot
 ```
 
-The SAMS pages mapped at `0xE000`-`0xFFFF` are switched dynamically by the compiler's generated code. The "near" area at `0xC000`-`0xCFFF` stays fixed and holds data that must be always addressable (globals known at compile time, API bounce buffer). The stack lives independently in the `0x2000-0x3FFF` window and is unaffected.
+The SAMS pages mapped at `0xE000`-`0xFFFF` are switched dynamically by the compiler's generated code. The "near" area at `0xC000`-`0xCFFF` stays fixed and holds data that must be always addressable (globals known at compile time). The stack lives independently in the `0x2000-0x3FFF` window and is unaffected.
 
 ### Pros
 
@@ -110,7 +110,7 @@ The SAMS pages mapped at `0xE000`-`0xFFFF` are switched dynamically by the compi
 ### Cons
 
 - **Every pointer becomes 32-bit** — doubles pointer storage, bloats globals and stack frames
-- ABI break: FC APIs expect 16-bit pointers → every FC API call that passes a pointer needs a **bounce buffer copy** from the far window to the near area
+- ABI break: FC APIs expect 16-bit pointers → every FC API call that passes a pointer needs a *deref to resident address* (for handles) or passes the near address directly (for always-resident data)
 - Heavy code bloat: every dereference emits 6-10 instructions (test current page, SAMS switch if needed, access)
 - Two pointer sizes in the type system (near vs far) — complexity bleeds into the front end even without source annotations
 - Cannot hide this from the type system without either (a) making all pointers 32-bit (bloat) or (b) inferring fat vs thin pointers (complexity)
@@ -118,12 +118,10 @@ The SAMS pages mapped at `0xE000`-`0xFFFF` are switched dynamically by the compi
 ### FC API Parameter Handling
 
 Before calling an FC API that takes a pointer argument, the compiler must:
-1. Allocate space in the bounce buffer (`0xC000` near area)
-2. Copy data from the far window to the bounce buffer
-3. Pass the bounce buffer address (16-bit) as the pointer argument
-4. After the call, copy results back if the data was modified
+1. If the argument is a `handle` type: call `__deref_handle` in the argument push sequence to make the handle's page resident, then pass the resident 16-bit address. If the argument is a native pointer (`char*`, `int*`, etc.): pass the address directly.
+2. At most 2 handle arguments per FC API call are allowed (enforced at compile time), matching the 2-slot LRU heap window limit.
 
-This requires the compiler to know which pointer arguments are "out" or "in/out" — hard without annotations. Conservative approach: always copy back.
+This requires the compiler to know which arguments are handles (known at compile time via the type system). Always-resident pointers (`0xC000-0xDFFF`) pass directly with no overhead.
 
 ### Allocation Model
 
@@ -149,13 +147,13 @@ Stack at 0x2000-0x3FFF (always resident, ~6K, managed by Force Command — grows
                 also switchable if needed
 0xE000-0xEFFF   Heap window — the dedicated portal for paged-heap access.
                 The runtime maps one SAMS heap page here at a time.
-0xF000-0xFFFF   Always-resident: FC API bounce buffer, heap metadata,
-                pinned globals the packer chose not to page
+0xF000-0xFFFF   Always-resident: heap metadata, pinned globals the
+                packer chose not to page
 ```
 
 ### How It Works
 
-1. **Packer phase**: The packer assigns every global variable and string literal to a SAMS data page (4K). It aims to keep a global's page as the "natural" page based on access patterns (or greedily packs to minimize page count). Globals that must be always resident (trampoline data, heap metadata, bounce buffer) are pinned to the `0xC000-0xDFFF` area.
+1. **Packer phase**: The packer assigns every global variable and string literal to a SAMS data page (4K). It aims to keep a global's page as the "natural" page based on access patterns (or greedily packs to minimize page count). Globals that must be always resident (trampoline data, heap metadata) are pinned to the `0xC000-0xDFFF` area.
 
 2. **Code gen phase**: For each function, the compiler knows which data pages its globals live on. At function entry, it maps the most-used data page into `0xC000`. If the function needs globals on multiple pages, it emits page-switch stubs at the access sites.
 
@@ -231,14 +229,14 @@ The ledger (3 words, at 0x2030-0x2034) and the function pointer (1 word, at 0x20
 - Pointers are 32-bit internally — ABI break from 16-bit native pointers
 - 4K max per allocation (SAMS page size)
 - Every heap dereference costs 3 instructions (10 bytes) + BL to the runtime helper (even fast path: ~11 helper instructions)
-- FC API calls with heap pointers need a bounce copy to the `0xC000-0xDFFF` always-resident area
+- FC API calls with heap pointers need deref to resident address in argument sequence; limited to 2 handles per call (2-window LRU limit)
 - Helper `fc_cc_deref_handle` must be placed in FC cartridge ROM bank 0 (`0x6000-0x7FFF`)
 - Compiler depends on fixed FC data address: function pointer at 0x2036 (coupled to FC's `api_data.c` layout)
 
 ### FC API Parameter Handling
 
 - **Near pointers** (pointing to `0xC000` or `0xD000` always-resident pages): passed directly — no overhead. The compiler can identify these statically.
-- **Heap pointers** (32-bit handles): the compiler copies data to the bounce buffer in always-resident `0xC000-0xDFFF` and passes the 16-bit bounce buffer address. For strings this is a single copy; for larger data the programmer may want to manage this explicitly.
+- **Heap pointers** (32-bit handles): the compiler calls `__deref_handle` in the argument push sequence to make the handle's page resident, then passes the resident 16-bit address directly — no bounce copy needed. At most 2 handle arguments per FC API call (enforced at compile time).
 - **Mixed pointers**: The compiler always knows a pointer's kind — globals are known at compile time, and heap pointers are the return value of `malloc`/`calloc`.
 
 ### Allocation Model — Paged Heap Runtime
@@ -304,12 +302,11 @@ free(&handle):
 int handle[2];                          // caller-allocated handle storage
 if (malloc(file_size, handle) != 0) { fc_tputs("OOM\n"); return; }
 
-// Read file data into buf (file API returns data via bounce buffer)
-// ... then use buf through dereference — compiler emits BL @__deref_handle ...
+// Read file data into buf (dereference — compiler emits BL @__deref_handle ...)
+// ... then use buf through dereference ...
 
-// Pass to FC API — need a bounce copy for heap handles:
-near_copy(handle, fc_buffer, file_size); // runtime copies via deref → bounce buf
-fc_tputs(fc_buffer);                      // fc_buffer is in always-resident area
+// Pass to FC API — compiler derefs handle in argument push and passes resident address:
+fc_tputs(handle);                          // compiler emits deref + pass resident addr
 
 free(handle);
 ```
@@ -407,7 +404,7 @@ fc_tputs(buf);                  // buf is at 0xC000-range, API can see it
 | Pointer size | 16-bit | 32-bit | 32-bit (handle, runtime helper) | 16-bit |
 | Heap support | Bump allocator | Via `_fnew` | `malloc`/`calloc`/`free` | `_fnew`/`_fread`/`_fwrite` |
 | Max allocation | Unlimited contiguous | 64K (handle) | 4K (one page) | 4K (one page) |
-| FC API compat | Native | Bounce copy | Near: native / Heap: bounce copy | Manual copy |
+| FC API compat | Native | Deref to resident addr | Near: native / Heap: deref to resident addr | Manual copy |
 | Max far data | ~128K+ | 256 MiB | 256 MiB heap + paged globals | Unlimited |
 | Runtime overhead | None | High per deref | 2 insn + BL per deref (constant) | On page switch only |
 | Compiler impact | Packer only | Front-end + backend | Backend for globals; runtime helper for heap | Add intrinsics only |
@@ -443,7 +440,7 @@ Stack at 0x2000-0x3FFF (always-resident SAMS window, ~6K, FC-managed).
 0xF000-0xFFFF   Heap window B — resident heap page slot (managed by ledger)
 ```
 
-SAMS pages beyond these first 4 data pages back the heap: free pages are drawn from a pool and mapped through the `0xE000`/`0xF000` windows on demand by `__deref_handle`. The always-resident `0xC000-0xDFFF` area (8K) holds pinned globals, heap metadata, and the FC API bounce buffer.
+SAMS pages beyond these first 4 data pages back the heap: free pages are drawn from a pool and mapped through the `0xE000`/`0xF000` windows on demand by `__deref_handle`. The always-resident `0xC000-0xDFFF` area (8K) holds pinned globals and heap metadata.
 
 ## Implementation Phasing
 
@@ -466,7 +463,6 @@ SAMS pages beyond these first 4 data pages back the heap: free pages are drawn f
 - 32-bit handle representation: `{pad:4, offset:12}` + `{page_id:16}` (2 consecutive words)
 - `malloc` writes the handle to a caller-supplied pointer (avoiding the 32-bit return ABI question)
 - Intrinsic declarations in the compiler's built-in symbol table so programs can call them
-- FC API bounce buffer in always-resident `0xC000-0xDFFF` for passing heap data to external calls
 
 ### Phase 6d: `handle` Type And Compiler-Emitted Dereference
 
@@ -506,14 +502,14 @@ The old "pointer" model where the user declares `int* p` and the compiler someho
 
 ---
 
-## Appendix: FC API Bounce Buffer Layout
+## Appendix: FC API Heap Handle Passing
 
-The bounce buffer lives in the always-resident `0xC000-0xDFFF` area (not in the heap windows). Exact placement is determined by the packer:
+Passing heap handles to FC API calls (which expect 16-bit native pointers):
 
-```
-0xCnnn-0xCnnn   Bounce buffer slot 0 (256 bytes)
-0xCnnn-0xCnnn   Bounce buffer slot 1 (256 bytes)
-                 Rest of 0xC000-0xDFFF: pinned globals, heap metadata, ledger
-```
+1. The compiler identifies `handle`-typed arguments at the call site.
+2. For each handle argument, the compiler emits `emitAddress` (to get the handle struct address) followed by a call to `__deref_handle` (dispatch at `0x2036`), which maps the handle's page into a heap window and returns the resident 16-bit address.
+3. The resident address is pushed onto the stack as the argument value.
+4. Non-handle arguments are emitted normally.
+5. A compile-time error is raised if >2 handle arguments appear in a single FC API call (the 2-slot LRU ledger at `0xE000`/`0xF000` can keep at most 2 heap pages resident simultaneously).
 
-The compiler uses slot 0 by convention for FC API pointer arguments that point to heap handles. The compiler calls `__deref_handle` to make the handle's page resident, copies data from the resident window to the bounce buffer, and passes the 16-bit bounce buffer address to the FC API. At most one FC API call may be in flight at a time, so one slot suffices for the common case.
+No bounce-buffer copy is needed — the heap data is already resident in a window that the FC API can read directly. The 2-window LRU ensures pages stay resident through the register-pop and register-save sequence between argument push and the API dispatch.

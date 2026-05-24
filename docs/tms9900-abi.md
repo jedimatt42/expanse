@@ -74,9 +74,10 @@ These rules are the starting point for version 1 generated code.
 ### FC API Calls
 
 - `extern` Force Command API calls should place arguments starting at `R1` unless a specific API requires a documented special case.
-- Pointer arguments are native addresses in version 1.
+- Pointer arguments are native 16-bit addresses.
 - Generated callers must preserve any live frame or workspace state that resides in registers GCC may reuse.
 - In particular, if generated code may have been entered through `BLWP`, it must preserve `R13-R15` before calling GCC-generated Force Command code.
+- For `handle`-typed arguments, the compiler calls `__deref_handle` (dispatch at `0x2036`) on each handle during the argument push sequence and passes the resident 16-bit data address instead of the handle struct address. A compile-time error is raised if a single FC API call receives more than 2 `handle` arguments, enforced by the 2-slot SAMS heap LRU limit (heap windows at `0xE000` and `0xF000`). Non-handle arguments are passed normally.
 
 ## Deferred ABI Extensions
 

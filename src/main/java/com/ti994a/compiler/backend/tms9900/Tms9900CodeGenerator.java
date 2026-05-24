@@ -1361,12 +1361,26 @@ public final class Tms9900CodeGenerator {
             if (call.arguments().size() > maxArguments) {
                 throw new UnsupportedOperationException("Calls with more than " + maxArguments + " arguments are not yet supported");
             }
-            for (int i = call.arguments().size() - 1; i >= 0; i--) {
-                emitExpression(call.arguments().get(i));
-                pushResult();
-            }
 
             if (importEntry != null) {
+                int handleArgCount = 0;
+                for (ExpressionIr arg : call.arguments()) {
+                    if (isHandle(valueType(arg))) handleArgCount++;
+                }
+                if (handleArgCount > 2) {
+                    throw new UnsupportedOperationException("FC API calls with more than 2 handle arguments are not supported (got " + handleArgCount + ")");
+                }
+                for (int i = call.arguments().size() - 1; i >= 0; i--) {
+                    ExpressionIr arg = call.arguments().get(i);
+                    if (isHandle(valueType(arg))) {
+                        emitAddress(arg);
+                        builder.emit(Asm.mov(Asm.absAddr(FC_CC_DEREF_HANDLE_DISPATCH), Asm.r(REG_WORK)), null);
+                        builder.emit(Asm.bl(Asm.ind(REG_WORK)), "handle deref arg");
+                    } else {
+                        emitExpression(arg);
+                    }
+                    pushResult();
+                }
                 int registerArguments = Math.min(call.arguments().size(), 7);
                 for (int i = 0; i < registerArguments; i++) {
                     popInto(REG_RESULT + i);
@@ -1383,6 +1397,11 @@ public final class Tms9900CodeGenerator {
                 builder.emit(Asm.bl(Asm.ind(REG_SCRATCH)), "fc_api");
                 restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
                 return;
+            }
+
+            for (int i = call.arguments().size() - 1; i >= 0; i--) {
+                emitExpression(call.arguments().get(i));
+                pushResult();
             }
             int heapDispatch = heapIntrinsicDispatch(call.functionName());
             if (heapDispatch >= 0) {

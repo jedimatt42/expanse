@@ -2,6 +2,7 @@ package com.ti994a.compiler.backend.tms9900;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.ti994a.compiler.ast.TranslationUnit;
@@ -174,6 +175,66 @@ class Tms9900CodeGeneratorTest {
             new byte[] {0x00, 0x01, 0x00, 0x02, 0x00, 0x03, 'h', 'e', 'l', 'l', 'o', 0x00},
             module.dataBytes()
         );
+    }
+
+    @Test
+    void emitsHandleDerefForHandleArgToApiCall() {
+        var apiFunc = new ModuleIr.FunctionIr(
+            "fc_tputs",
+            new ModuleIr.IrType("void", 0, List.of()),
+            List.of(new ModuleIr.ParameterIr("msg", new ModuleIr.IrType("char", 1, List.of()))),
+            List.of(), true, null
+        );
+        var mainFunc = new ModuleIr.FunctionIr(
+            "main", new ModuleIr.IrType("int", 0, List.of()),
+            List.of(),
+            List.of(new ModuleIr.LocalIr("h", new ModuleIr.IrType("handle", 0, List.of()))),
+            false,
+            new ModuleIr.BlockIr(List.of(
+                new ModuleIr.ExpressionStatementIr(new ModuleIr.CallIr("fc_tputs", List.of(
+                    new ModuleIr.ReferenceIr("h", ModuleIr.ReferenceKind.LOCAL, new ModuleIr.IrType("handle", 0, List.of()))
+                ))),
+                new ModuleIr.ReturnIr(new ModuleIr.IntegerLiteralIr("0"))
+            ))
+        );
+        Tms9900Module module = generator.generate(new ModuleIr(List.of(apiFunc, mainFunc), List.of()));
+        Tms9900Module.NativeFunction main = function(module, "main");
+
+        assertContainsSequence(main, List.of(
+            instruction("MOV", "@>2036", "R2"),
+            instruction("BL", "*R2")
+        ));
+    }
+
+    @Test
+    void rejectsMoreThanTwoHandleArgsToApiCall() {
+        var apiFunc = new ModuleIr.FunctionIr(
+            "eight_args",
+            new ModuleIr.IrType("int", 0, List.of()),
+            List.of(new ModuleIr.ParameterIr("a", new ModuleIr.IrType("int", 0, List.of()))),
+            List.of(), true, null
+        );
+        var handleType = new ModuleIr.IrType("handle", 0, List.of());
+        var mainFunc = new ModuleIr.FunctionIr(
+            "main", new ModuleIr.IrType("int", 0, List.of()),
+            List.of(),
+            List.of(),
+            false,
+            new ModuleIr.BlockIr(List.of(
+                new ModuleIr.ExpressionStatementIr(new ModuleIr.CallIr("eight_args", List.of(
+                    new ModuleIr.ReferenceIr("h1", ModuleIr.ReferenceKind.LOCAL, handleType),
+                    new ModuleIr.ReferenceIr("h2", ModuleIr.ReferenceKind.LOCAL, handleType),
+                    new ModuleIr.ReferenceIr("h3", ModuleIr.ReferenceKind.LOCAL, handleType)
+                ))),
+                new ModuleIr.ReturnIr(new ModuleIr.IntegerLiteralIr("0"))
+            ))
+        );
+
+        UnsupportedOperationException ex = assertThrows(
+            UnsupportedOperationException.class,
+            () -> generator.generate(new ModuleIr(List.of(apiFunc, mainFunc), List.of()))
+        );
+        assertTrue(ex.getMessage().contains("more than 2 handle arguments"));
     }
 
     private Tms9900Module generate(String source) {
