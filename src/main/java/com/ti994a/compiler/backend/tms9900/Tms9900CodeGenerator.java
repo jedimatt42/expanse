@@ -22,6 +22,7 @@ import com.ti994a.compiler.ir.ModuleIr.GlobalIr;
 import com.ti994a.compiler.ir.ModuleIr.IfIr;
 import com.ti994a.compiler.ir.ModuleIr.IndexIr;
 import com.ti994a.compiler.ir.ModuleIr.InitializerIr;
+import com.ti994a.compiler.ir.ModuleIr.PostfixIr;
 import com.ti994a.compiler.ir.ModuleIr.InitializerListIr;
 import com.ti994a.compiler.ir.ModuleIr.IntegerLiteralIr;
 import com.ti994a.compiler.ir.ModuleIr.IrType;
@@ -43,6 +44,7 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -190,6 +192,8 @@ public final class Tms9900CodeGenerator {
             FunctionDataPageInfo pageInfo = functionPageInfo.get(function.name());
             allBuilders.add(lowerFunction(function, importsByName, functionsByName, globalsByName, symbolDataPages, pageInfo));
         }
+
+        allBuilders = splitOversizedFunctions(allBuilders);
 
         Map<String, Integer> functionBankMap = assignBanks(allBuilders, forcedBanks);
 
@@ -550,6 +554,7 @@ public final class Tms9900CodeGenerator {
             if (expr instanceof CallIr c) { for (ExpressionIr arg : c.arguments()) scanExpression(arg); return; }
             if (expr instanceof IndexIr i) { scanExpression(i.target()); scanExpression(i.index()); return; }
             if (expr instanceof CommaIr cm) { for (ExpressionIr e : cm.expressions()) scanExpression(e); return; }
+            if (expr instanceof PostfixIr p) { scanExpression(p.operand()); return; }
         }
     }
 
@@ -609,6 +614,20 @@ public final class Tms9900CodeGenerator {
                 entries.add(new SizeEntry(b.name, b.byteLength()));
             }
         }
+
+        // Always place fc_main in bank 0 first (it must be there)
+        SizeEntry fcMainEntry = null;
+        for (int i = 0; i < entries.size(); i++) {
+            if (entries.get(i).name.equals("fc_main")) {
+                fcMainEntry = entries.remove(i);
+                break;
+            }
+        }
+        if (fcMainEntry != null) {
+            bankSizes.set(0, bankSizes.get(0) + fcMainEntry.size);
+            result.put(fcMainEntry.name, 0);
+        }
+
         entries.sort(Comparator.comparingInt((SizeEntry e) -> e.size).reversed());
 
         for (SizeEntry entry : entries) {
@@ -652,6 +671,132 @@ public final class Tms9900CodeGenerator {
     private static void writeWord(byte[] bytes, int offset, int value) {
         bytes[offset] = (byte) ((value >>> 8) & 0xFF);
         bytes[offset + 1] = (byte) (value & 0xFF);
+    }
+
+    private static final int MAX_FUNCTION_PIECE_SIZE = SAMS_BANK_SIZE - FC_HEADER_SIZE - 4 - 48; // 8132 bytes (reserves room for trampoline stub + data, worst case ~2 stubs)
+
+    private List<FunctionBuilder> splitOversizedFunctions(List<FunctionBuilder> builders) {
+        List<FunctionBuilder> result = new ArrayList<>();
+        for (FunctionBuilder builder : builders) {
+            if (builder.byteLength() <= MAX_FUNCTION_PIECE_SIZE) {
+                result.add(builder);
+            } else {
+                result.addAll(splitFunctionIntoPieces(builder));
+            }
+        }
+        return result;
+    }
+
+    private List<FunctionBuilder> splitFunctionIntoPieces(FunctionBuilder builder) {
+        List<FunctionBuilder> pieces = new ArrayList<>();
+        String baseName = builder.name;
+        int totalWords = builder.words.size();
+        int wordCursor = 0;
+        int pieceIndex = 0;
+        int maxHeadWords = MAX_FUNCTION_PIECE_SIZE / 2;
+
+        while (wordCursor < totalWords) {
+            boolean isLast = (totalWords - wordCursor) * 2 <= MAX_FUNCTION_PIECE_SIZE;
+            int splitWord = isLast ? totalWords
+                : findSplitWordIndex(builder, wordCursor, Math.min(wordCursor + maxHeadWords - 2, totalWords));
+            int wordsInThisPiece = splitWord - wordCursor;
+            int pieceSize = wordsInThisPiece * 2;
+
+            String pieceName = pieceIndex == 0
+                ? baseName
+                : baseName + "$$cont" + (pieceIndex - 1);
+
+            FunctionBuilder piece = new FunctionBuilder(pieceName, builder.parameterCount, builder.localCount);
+            piece.nextLabelId = builder.nextLabelId;
+
+            for (int i = wordCursor; i < wordCursor + wordsInThisPiece; i++) {
+                piece.words.add(builder.words.get(i));
+            }
+            for (Patch p : builder.patches) {
+                if (p.wordIndex >= wordCursor && p.wordIndex < wordCursor + wordsInThisPiece) {
+                    piece.patches.add(new Patch(p.kind, p.wordIndex - wordCursor, p.symbol, p.labelId));
+                }
+            }
+            for (InstructionSeed is : builder.instructions) {
+                int seedStartWord = is.offset / 2;
+                int seedEndWord = seedStartWord + is.wordCount;
+                if (seedStartWord >= wordCursor && seedEndWord <= wordCursor + wordsInThisPiece) {
+                    piece.instructions.add(new InstructionSeed(
+                        is.offset - (wordCursor * 2), is.wordCount, is.mnemonic, is.operands, is.comment));
+                }
+            }
+            for (var e : builder.labels.entrySet()) {
+                int labelWord = e.getValue() / 2;
+                if (labelWord >= wordCursor && labelWord < wordCursor + wordsInThisPiece) {
+                    piece.labels.put(e.getKey(), e.getValue() - (wordCursor * 2));
+                }
+            }
+
+            if (!isLast) {
+                String nextName = baseName + "$$cont" + pieceIndex;
+                piece.emit(Asm.bl(Asm.sym(nextName)), "split_jump_to_cont");
+            }
+
+            pieces.add(piece);
+            wordCursor += wordsInThisPiece;
+            pieceIndex++;
+        }
+        return pieces;
+    }
+
+    private int findSplitWordIndex(FunctionBuilder builder, int startWord, int maxEndWord) {
+        int splitWord = maxEndWord;
+
+        while (splitWord > startWord) {
+            int splitByte = splitWord * 2;
+            boolean valid = true;
+
+            Set<Integer> headLabels = new HashSet<>();
+            Set<Integer> tailLabels = new HashSet<>();
+            for (var e : builder.labels.entrySet()) {
+                int labelWord = e.getValue() / 2;
+                if (labelWord >= startWord && labelWord < splitWord) {
+                    headLabels.add(e.getKey());
+                } else if (labelWord >= splitWord && labelWord < maxEndWord) {
+                    tailLabels.add(e.getKey());
+                }
+            }
+
+            for (Patch p : builder.patches) {
+                if (p.wordIndex < startWord || p.wordIndex >= maxEndWord) {
+                    continue;
+                }
+                if (p.kind == Tms9900Assembler.PatchKind.RELATIVE_BYTE) {
+                    if (p.wordIndex >= startWord && p.wordIndex < splitWord && tailLabels.contains(p.labelId)) {
+                        valid = false;
+                        break;
+                    }
+                    if (p.wordIndex >= splitWord && p.wordIndex < maxEndWord && headLabels.contains(p.labelId)) {
+                        valid = false;
+                        break;
+                    }
+                }
+            }
+
+            if (valid) {
+                boolean atInstructionBoundary = false;
+                for (InstructionSeed is : builder.instructions) {
+                    if (is.offset / 2 == splitWord) {
+                        atInstructionBoundary = true;
+                        break;
+                    }
+                }
+                if (splitWord == maxEndWord) {
+                    atInstructionBoundary = true;
+                }
+                if (atInstructionBoundary) {
+                    return splitWord;
+                }
+            }
+            splitWord--;
+        }
+        throw new IllegalStateException("Cannot find valid split point in function " + builder.name
+            + " (size=" + builder.byteLength() + " bytes)");
     }
 
     private FunctionBuilder buildEntryWrapper(String mainTarget) {
@@ -786,6 +931,8 @@ public final class Tms9900CodeGenerator {
             for (ExpressionIr nested : comma.expressions()) {
                 scanExpressionForLiterals(nested, literals);
             }
+        } else if (expression instanceof PostfixIr postfix) {
+            scanExpressionForLiterals(postfix.operand(), literals);
         }
     }
 
@@ -882,6 +1029,9 @@ public final class Tms9900CodeGenerator {
                 case "%" -> right == 0 ? 0 : left % right;
                 default -> throw new UnsupportedOperationException("Unsupported global initializer binary operator " + binary.operator());
             };
+        }
+        if (expression instanceof PostfixIr) {
+            throw new UnsupportedOperationException("Increment/decrement operators are not valid in global initializers");
         }
         throw new UnsupportedOperationException("Unsupported global initializer expression");
     }
@@ -1329,6 +1479,21 @@ public final class Tms9900CodeGenerator {
                 emitIndexedValue(index);
                 return;
             }
+            if (expression instanceof PostfixIr postfix) {
+                IrType rawType = lvalueType(postfix.operand());
+                emitAddress(postfix.operand());
+                builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+                emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
+                pushResult();
+                if (postfix.operator().equals("++")) {
+                    builder.emit(Asm.inc(Asm.r(REG_RESULT)), null);
+                } else {
+                    builder.emit(Asm.dec(Asm.r(REG_RESULT)), null);
+                }
+                emitStoreToAddress(rawType, REG_SCRATCH, REG_RESULT);
+                popInto(REG_RESULT);
+                return;
+            }
             throw new UnsupportedOperationException("Unsupported expression " + expression.getClass().getSimpleName());
         }
 
@@ -1370,6 +1535,18 @@ public final class Tms9900CodeGenerator {
                         builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
                         emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
                     }
+                }
+                case "++", "--" -> {
+                    IrType rawType = lvalueType(unary.operand());
+                    emitAddress(unary.operand());
+                    builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+                    emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
+                    if (unary.operator().equals("++")) {
+                        builder.emit(Asm.inc(Asm.r(REG_RESULT)), null);
+                    } else {
+                        builder.emit(Asm.dec(Asm.r(REG_RESULT)), null);
+                    }
+                    emitStoreToAddress(rawType, REG_SCRATCH, REG_RESULT);
                 }
                 default -> throw new UnsupportedOperationException("Unsupported unary operator " + unary.operator());
             }
@@ -1863,6 +2040,9 @@ public final class Tms9900CodeGenerator {
             }
             if (expression instanceof IndexIr index) {
                 return decayIfNeeded(lvalueType(index));
+            }
+            if (expression instanceof PostfixIr postfix) {
+                return decayIfNeeded(lvalueType(postfix.operand()));
             }
             if (expression instanceof CommaIr comma) {
                 return valueType(comma.expressions().get(comma.expressions().size() - 1));

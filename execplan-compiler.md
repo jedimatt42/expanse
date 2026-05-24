@@ -44,6 +44,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Add at least one multi-bank test or example that exercises cross-bank trampoline stubs.
 - [x] Verify multi-bank example under emulation
 - [x] Pack trampoline data into each caller's code bank instead of the data section (avoids wasting data-page space; data is only needed while the caller's bank is mapped)
+- [x] Automatic function splitting across SAMS banks: functions exceeding 8 KB are split at instruction boundaries into continuation pieces, each in a separate bank. Continuations are entered via `BL @<cont_name>` through the existing SAMS trampoline mechanism; the tail's epilogue restores the original caller's return address from the frame.
 
 ### Phase 6: Banked Data Handling — Paged Heap + Auto-Paged Globals
 
@@ -61,7 +62,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 ### Phase 7: Language Feature Completion
 
-- [ ] `++`/`--` (pre/post increment and decrement).
+- [x] `++`/`--` (pre/post increment and decrement).
 - [ ] `struct` / `union` type definitions and member access (`.` and `->`).
 - [ ] `switch` / `case` / `default` with fall-through and `break`.
 - [ ] `typedef` type aliases.
@@ -107,7 +108,9 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Phase 4 samples (`args`, `counter`, `globals`, `execdemo`) are implemented and compile end-to-end.
 - Golden validation tests cover FC header structure, TIFILES metadata, startup stub register discipline, main prologue/epilogue, control flow branching, logical short-circuit operators, external call register preservation, and global data initializers.
 - Phase 4 is complete: all five samples have been validated under Force Command in MAME emulation.
-- Phase 5 is complete. SAMS-aware native layout is the default output mode. The compiler produces SAMS-native executables with banked code in 8K banks at `0xA000-0xBFFF` and data at `0xC000+`. Cross-bank calls use the FC SAMS trampoline (`>2004`). Forced function-to-bank assignment via `--bank <function>:<bankId>` CLI flag enables testing of cross-bank trampolines.
+- Phase 5 is complete. SAMS-aware native layout is the default output mode. The compiler produces SAMS-native executables with banked code in 8K banks at `0xA000-0xBFFF` and data at `0xC000+`. Cross-bank calls use the FC SAMS trampoline (`>2004`). Forced function-to-bank assignment via `--bank <function>:<bankId>` CLI flag enables testing of cross-bank trampolines. Functions exceeding 8 KB are automatically split at instruction boundaries into continuation pieces that span multiple banks, linked by `LI R9, <cont>; B *R9`.
+- `++`/`--` (pre/post increment and decrement) are now implemented across the full pipeline: lexer, parser, AST, sema, IR, and TMS9900 code generation. Prefix uses `UnaryIr` (existing node), postfix uses a new `PostfixIr` node. The backend emits `INC`/`DEC` instructions and handles postfix value preservation via stack save/restore.
+- Automatic function splitting across SAMS banks: single functions exceeding 8 KB are split at instruction boundaries into continuation pieces, each in a separate bank, entered via `BL @<cont_name>` through the existing SAMS trampoline mechanism.
 - Fixed a comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation`: the `<`, `<=`, `>`, `>=` dispatch entries used the wrong TMS9900 branch mnemonics. Because `C R1,R2` computes `right - left` (R1=right, R2=left from `emitBinary`), `JLT` tests `right < left`, but `<` needs `left < right`. Fixed by swapping to the correct opposite condition: `<` → `JGT`, `<=` → `JHE`, `>` → `JLT`, `>=` → `JLE`.
 
 ## Working Agreement
@@ -153,6 +156,14 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-05-24
+
+- **New: Automatic function splitting across SAMS banks.** When a function exceeds the available code space in a single SAMS bank (8 KB), the compiler now automatically splits it into head+continuation pieces. Each non-last piece ends with `BL @<cont_name>`, which the existing cross-bank trampoline mechanism converts to a stub: the stub switches SAMS banks via the FC SAMS trampoline at `>2004` and jumps to the continuation. The tail piece shares the same frame layout (saved by the head's prologue), so its epilogue restores the **original caller's** return address from the frame and returns directly to the caller — not through the stub. This correctly handles SAMS bank switching for both the forward jump and the eventual return. Split points are chosen at instruction boundaries with no cross-boundary branches. Continuation functions use `$$cont`-suffixed names. `fc_main` is always placed first in bank 0 to guarantee space. Added test `splitsOversizedMainIntoContinuationFunctions` verifying multi-bank output and continuation jump. All 130 tests pass.
+
+### 2026-05-24
+
+- **Phase 7 item 1 complete** — `++`/`--` (pre/post increment and decrement) implemented across all pipeline stages. Lexer: `++`/`--` added to `TWO_CHAR_SYMBOLS`. AST: new `PostfixExpression` node for `x++`/`x--`. Parser: prefix `++`/`--` in `parseUnaryExpression`, postfix `++`/`--` in `parsePostfixExpression`. Sema: validates operand is assignable and numeric. IR: `PostfixIr` node for postfix, `UnaryIr` for prefix (existing). Backend: emits `INC`/`DEC` on TMS9900 for both forms; postfix saves the old value via stack before incrementing. Tests at all pipeline layers: lexer tokenization, parser AST shape, sema validation (lvalue/numeric errors), IR lowering (UnaryIr vs PostfixIr), codegen (INC/DEC instructions). 128 tests pass.
 
 ### 2026-05-24
 
@@ -409,6 +420,7 @@ Version 1 should avoid a full register allocator. Start with:
 - string literals
 - `if`, `else`, `while`, `for`, `return`
 - unary and binary arithmetic
+- `++`/`--` (pre/post increment and decrement)
 - comparisons
 - function calls
 - `extern` declarations for Force Command APIs

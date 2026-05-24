@@ -27,6 +27,7 @@ import com.ti994a.compiler.ast.InitializerList;
 import com.ti994a.compiler.ast.IntegerLiteralExpression;
 import com.ti994a.compiler.ast.IndexExpression;
 import com.ti994a.compiler.ast.Parameter;
+import com.ti994a.compiler.ast.PostfixExpression;
 import com.ti994a.compiler.ast.ReturnStatement;
 import com.ti994a.compiler.ast.Statement;
 import com.ti994a.compiler.ast.StringLiteralExpression;
@@ -311,6 +312,10 @@ public final class IrLowerer {
         }
         if (expression instanceof IndexExpression indexExpression) {
             return new ModuleIr.IndexIr(lowerExpression(indexExpression.target()), lowerExpression(indexExpression.index()));
+        }
+
+        if (expression instanceof PostfixExpression postfixExpression) {
+            return new ModuleIr.PostfixIr(lowerExpression(postfixExpression.operand()), postfixExpression.operator());
         }
 
         CommaExpression commaExpression = (CommaExpression) expression;

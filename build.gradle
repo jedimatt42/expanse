@@ -78,6 +78,7 @@ def exampleCompileTasks = exampleSources.files.collect { source ->
     }
 }
 
+
 tasks.register('compileExampleCrossbankForce', JavaExec) {
     group = 'build'
     description = 'Compiles examples/crossbank.fc with helper forced to bank 1.'

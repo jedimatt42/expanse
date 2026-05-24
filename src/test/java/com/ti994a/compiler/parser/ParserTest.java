@@ -17,6 +17,8 @@ import com.ti994a.compiler.ast.GlobalVariableDeclaration;
 import com.ti994a.compiler.ast.IdentifierExpression;
 import com.ti994a.compiler.ast.IfStatement;
 import com.ti994a.compiler.ast.IndexExpression;
+import com.ti994a.compiler.ast.PostfixExpression;
+import com.ti994a.compiler.ast.UnaryExpression;
 import com.ti994a.compiler.ast.IntegerLiteralExpression;
 import com.ti994a.compiler.ast.ReturnStatement;
 import com.ti994a.compiler.ast.TranslationUnit;
@@ -121,6 +123,57 @@ class ParserTest {
 
         BinaryExpression multiplied = assertInstanceOf(BinaryExpression.class, sumExpression.right());
         assertEquals("*", multiplied.operator());
+    }
+
+    @Test
+    void parsesPrefixIncrementAndDecrement() {
+        TranslationUnit unit = parse("int main() { int x; ++x; --x; return 0; }");
+
+        FunctionDefinition function = assertInstanceOf(FunctionDefinition.class, unit.declarations().get(0));
+        CompoundStatement body = function.body();
+
+        VariableDeclarationStatement decl = assertInstanceOf(VariableDeclarationStatement.class, body.statements().get(0));
+        assertEquals("x", decl.declaration().declarators().get(0).declarator().name());
+
+        ExpressionStatement preInc = assertInstanceOf(ExpressionStatement.class, body.statements().get(1));
+        UnaryExpression incExpr = assertInstanceOf(UnaryExpression.class, preInc.expression());
+        assertEquals("++", incExpr.operator());
+        assertEquals("x", assertInstanceOf(IdentifierExpression.class, incExpr.operand()).name());
+
+        ExpressionStatement preDec = assertInstanceOf(ExpressionStatement.class, body.statements().get(2));
+        UnaryExpression decExpr = assertInstanceOf(UnaryExpression.class, preDec.expression());
+        assertEquals("--", decExpr.operator());
+    }
+
+    @Test
+    void parsesPostfixIncrementAndDecrement() {
+        TranslationUnit unit = parse("int main() { int x; x++; x--; return 0; }");
+
+        FunctionDefinition function = assertInstanceOf(FunctionDefinition.class, unit.declarations().get(0));
+        CompoundStatement body = function.body();
+
+        ExpressionStatement postInc = assertInstanceOf(ExpressionStatement.class, body.statements().get(1));
+        PostfixExpression incExpr = assertInstanceOf(PostfixExpression.class, postInc.expression());
+        assertEquals("++", incExpr.operator());
+        assertEquals("x", assertInstanceOf(IdentifierExpression.class, incExpr.operand()).name());
+
+        ExpressionStatement postDec = assertInstanceOf(ExpressionStatement.class, body.statements().get(2));
+        PostfixExpression decExpr = assertInstanceOf(PostfixExpression.class, postDec.expression());
+        assertEquals("--", decExpr.operator());
+    }
+
+    @Test
+    void parsesPointerDereferenceWithPostfixIncrement() {
+        TranslationUnit unit = parse("int main() { int x; int* p; *p++; return x; }");
+
+        FunctionDefinition function = assertInstanceOf(FunctionDefinition.class, unit.declarations().get(0));
+        CompoundStatement body = function.body();
+        ExpressionStatement exprStmt = assertInstanceOf(ExpressionStatement.class, body.statements().get(2));
+        UnaryExpression deref = assertInstanceOf(UnaryExpression.class, exprStmt.expression());
+        assertEquals("*", deref.operator());
+        PostfixExpression postInc = assertInstanceOf(PostfixExpression.class, deref.operand());
+        assertEquals("++", postInc.operator());
+        assertEquals("p", assertInstanceOf(IdentifierExpression.class, postInc.operand()).name());
     }
 
     @Test

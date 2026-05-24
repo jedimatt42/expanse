@@ -29,6 +29,7 @@ import com.ti994a.compiler.ast.Initializer;
 import com.ti994a.compiler.ast.InitializerList;
 import com.ti994a.compiler.ast.IntegerLiteralExpression;
 import com.ti994a.compiler.ast.Parameter;
+import com.ti994a.compiler.ast.PostfixExpression;
 import com.ti994a.compiler.ast.ReturnStatement;
 import com.ti994a.compiler.ast.Statement;
 import com.ti994a.compiler.ast.StringLiteralExpression;
@@ -381,6 +382,17 @@ public final class SemanticAnalyzer {
             return ExpressionInfo.forVariable(elementType, !elementType.isArray(), true);
         }
 
+        if (expression instanceof PostfixExpression postfixExpression) {
+            ExpressionInfo operand = analyzeExpression(postfixExpression.operand(), false);
+            if (!operand.assignable()) {
+                throw error("'" + postfixExpression.operator() + "' requires an lvalue");
+            }
+            if (!operand.type().isNumeric()) {
+                throw error("'" + postfixExpression.operator() + "' requires a numeric operand");
+            }
+            return ExpressionInfo.value(operand.type().decayIfNeeded(true));
+        }
+
         if (expression instanceof CommaExpression commaExpression) {
             ExpressionInfo last = ExpressionInfo.value(SemanticType.scalar("int"));
             for (Expression nested : commaExpression.expressions()) {
@@ -422,6 +434,16 @@ public final class SemanticAnalyzer {
                 }
                 SemanticType dereferenced = operand.type().elementType();
                 yield ExpressionInfo.forVariable(dereferenced, !dereferenced.isArray(), true);
+            }
+            case "++", "--" -> {
+                ExpressionInfo operand = analyzeExpression(unaryExpression.operand(), false);
+                if (!operand.assignable()) {
+                    throw error("prefix '" + unaryExpression.operator() + "' requires an lvalue");
+                }
+                if (!operand.type().isNumeric()) {
+                    throw error("prefix '" + unaryExpression.operator() + "' requires a numeric operand");
+                }
+                yield ExpressionInfo.value(operand.type().decayIfNeeded(true));
             }
             default -> throw error("unsupported unary operator '" + unaryExpression.operator() + "'");
         };

@@ -93,6 +93,30 @@ class Tms9900CodeGeneratorTest {
     }
 
     @Test
+    void emitsIncAndDecForPrefixIncrement() {
+        Tms9900Module module = generate("int main() { int x; ++x; --x; return 0; }");
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertContainsSequence(main, List.of(
+            instruction("INC", "R1")
+        ));
+        assertContainsSequence(main, List.of(
+            instruction("DEC", "R1")
+        ));
+    }
+
+    @Test
+    void emitsIncAndDecForPostfixIncrement() {
+        Tms9900Module module = generate("int main() { int x; x++; x--; return 0; }");
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertContainsSequence(main, List.of(
+            instruction("INC", "R1")
+        ));
+        assertContainsSequence(main, List.of(
+            instruction("DEC", "R1")
+        ));
+    }
+
+    @Test
     void inlinePageSwitchBetweenPagedGlobals() {
         // pad[4096] → pages 0-1, pad2[4096] → pages 2-3
         // a at offset 16384 (page 4), pad3[4095] fills rest of page 4 + all of page 5
@@ -466,5 +490,31 @@ class Tms9900CodeGeneratorTest {
         shape.add(instruction.mnemonic());
         shape.addAll(instruction.operands());
         return shape;
+    }
+
+    @Test
+    void splitsOversizedMainIntoContinuationFunctions() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("extern void fc_tputs(char* msg);\n");
+        sb.append("int main(char* args) {\n");
+        for (int i = 0; i < 700; i++) {
+            sb.append("  fc_tputs(\"x\");\n");
+        }
+        sb.append("  return 0;\n");
+        sb.append("}\n");
+
+        Tms9900Module module = generate(sb.toString());
+
+        boolean hasCont = module.functions().stream()
+            .anyMatch(f -> f.name().contains("$$cont"));
+        assertTrue(hasCont, "Should have continuation functions after splitting");
+        assertTrue(module.banks().size() > 1, "Should span multiple banks");
+
+        Tms9900Module.NativeFunction main = function(module, "main");
+        boolean hasSplitJump = main.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("BL")
+                && i.operands().size() > 0
+                && i.operands().get(0).contains("$$cont"));
+        assertTrue(hasSplitJump, "Head should end with BL to continuation address");
     }
 }

@@ -91,7 +91,7 @@ public record ModuleIr(List<FunctionIr> functions, List<GlobalIr> globals) {
     public record InitializerListIr(List<InitializerIr> initializers) implements InitializerIr {
     }
 
-    public sealed interface ExpressionIr permits ReferenceIr, IntegerLiteralIr, StringLiteralIr, CharacterLiteralIr, BooleanLiteralIr, UnaryIr, BinaryIr, AssignmentIr, CallIr, IndexIr, CommaIr {
+    public sealed interface ExpressionIr permits ReferenceIr, IntegerLiteralIr, StringLiteralIr, CharacterLiteralIr, BooleanLiteralIr, UnaryIr, BinaryIr, AssignmentIr, CallIr, IndexIr, CommaIr, PostfixIr {
     }
 
     public record ReferenceIr(String name, ReferenceKind kind, IrType type) implements ExpressionIr {
@@ -110,6 +110,9 @@ public record ModuleIr(List<FunctionIr> functions, List<GlobalIr> globals) {
     }
 
     public record UnaryIr(String operator, ExpressionIr operand) implements ExpressionIr {
+    }
+
+    public record PostfixIr(ExpressionIr operand, String operator) implements ExpressionIr {
     }
 
     public record BinaryIr(ExpressionIr left, String operator, ExpressionIr right) implements ExpressionIr {

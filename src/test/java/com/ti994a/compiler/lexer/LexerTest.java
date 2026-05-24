@@ -76,6 +76,18 @@ class LexerTest {
     }
 
     @Test
+    void tokenizesIncrementDecrementSymbols() {
+        List<Token> tokens = lexer.tokenize(new SourceFile("sample.fc", "x++ y--"));
+
+        assertEquals(5, tokens.size());
+        assertToken(tokens.get(0), TokenType.IDENTIFIER, "x", 0);
+        assertToken(tokens.get(1), TokenType.SYMBOL, "++", 1);
+        assertToken(tokens.get(2), TokenType.IDENTIFIER, "y", 4);
+        assertToken(tokens.get(3), TokenType.SYMBOL, "--", 5);
+        assertToken(tokens.get(4), TokenType.EOF, "", 7);
+    }
+
+    @Test
     void rejectsUnsupportedEscape() {
         LexerException exception = assertThrows(
             LexerException.class,

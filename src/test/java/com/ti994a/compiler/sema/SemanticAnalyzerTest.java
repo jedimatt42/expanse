@@ -154,6 +154,45 @@ class SemanticAnalyzerTest {
     }
 
     @Test
+    void acceptsPrefixIncrementOnIntLocal() {
+        ModuleIr module = analyze("int main() { int x; ++x; --x; return 0; }");
+        assertEquals(1, module.functions().size());
+    }
+
+    @Test
+    void acceptsPostfixIncrementOnIntLocal() {
+        ModuleIr module = analyze("int main() { int x; x++; x--; return 0; }");
+        assertEquals(1, module.functions().size());
+    }
+
+    @Test
+    void rejectsPrefixIncrementOnNonLvalue() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int main() { ++42; return 0; }")
+        );
+        assertEquals("prefix '++' requires an lvalue", exception.getMessage());
+    }
+
+    @Test
+    void rejectsPostfixIncrementOnNonLvalue() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int main() { 42++; return 0; }")
+        );
+        assertEquals("'++' requires an lvalue", exception.getMessage());
+    }
+
+    @Test
+    void rejectsPrefixIncrementOnPointer() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int main(char* args) { ++args; return 0; }")
+        );
+        assertEquals("prefix '++' requires a numeric operand", exception.getMessage());
+    }
+
+    @Test
     void acceptsUnknownExternDeclarationWithoutValidation() {
         ModuleIr module = analyze(
             "extern int my_custom_api(int x, char* buf); "

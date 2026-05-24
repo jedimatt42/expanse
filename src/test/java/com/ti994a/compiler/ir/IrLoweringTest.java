@@ -96,6 +96,24 @@ class IrLoweringTest {
     }
 
     @Test
+    void lowersPrefixIncrementToUnaryIr() {
+        ModuleIr module = analyze("int main() { int x; ++x; return x; }");
+        ModuleIr.FunctionIr main = module.functions().get(0);
+        ModuleIr.ExpressionStatementIr stmt = assertInstanceOf(ModuleIr.ExpressionStatementIr.class, main.body().statements().get(1));
+        ModuleIr.UnaryIr inc = assertInstanceOf(ModuleIr.UnaryIr.class, stmt.expression());
+        assertEquals("++", inc.operator());
+    }
+
+    @Test
+    void lowersPostfixIncrementToPostfixIr() {
+        ModuleIr module = analyze("int main() { int x; x++; return x; }");
+        ModuleIr.FunctionIr main = module.functions().get(0);
+        ModuleIr.ExpressionStatementIr stmt = assertInstanceOf(ModuleIr.ExpressionStatementIr.class, main.body().statements().get(1));
+        ModuleIr.PostfixIr inc = assertInstanceOf(ModuleIr.PostfixIr.class, stmt.expression());
+        assertEquals("++", inc.operator());
+    }
+
+    @Test
     void decaysArrayParametersToPointersInIr() {
         ModuleIr module = analyze("int sum(int items[4]) { return items[0]; }");
 

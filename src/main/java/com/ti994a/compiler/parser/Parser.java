@@ -27,6 +27,7 @@ import com.ti994a.compiler.ast.Initializer;
 import com.ti994a.compiler.ast.InitializerList;
 import com.ti994a.compiler.ast.IntegerLiteralExpression;
 import com.ti994a.compiler.ast.IndexExpression;
+import com.ti994a.compiler.ast.PostfixExpression;
 import com.ti994a.compiler.ast.Parameter;
 import com.ti994a.compiler.ast.ReturnStatement;
 import com.ti994a.compiler.ast.Statement;
@@ -322,7 +323,7 @@ public final class Parser {
     }
 
     private Expression parseUnaryExpression() {
-        if (matchSymbol("-", "!", "&", "*")) {
+        if (matchSymbol("++", "--", "-", "!", "&", "*")) {
             return new UnaryExpression(previous().lexeme(), parseUnaryExpression());
         }
         return parsePostfixExpression();
@@ -346,6 +347,10 @@ public final class Parser {
                 }
                 expectSymbol(")", "expected ')' after argument list");
                 expression = new CallExpression(expression, List.copyOf(arguments));
+                continue;
+            }
+            if (matchSymbol("++", "--")) {
+                expression = new PostfixExpression(expression, previous().lexeme());
                 continue;
             }
             break;

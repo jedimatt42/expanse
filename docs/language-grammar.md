@@ -288,7 +288,7 @@ unary-expression =
   | unary-operator , unary-expression ;
 
 unary-operator =
-    "-" | "!" | "&" | "*" ;
+    "++" | "--" | "-" | "!" | "&" | "*" ;
 
 postfix-expression =
     primary-expression ,
@@ -296,7 +296,8 @@ postfix-expression =
 
 postfix-operator =
     "[" , expression , "]"
-  | "(" , [ argument-list ] , ")" ;
+  | "(" , [ argument-list ] , ")"
+  | "++" | "--" ;
 
 argument-list =
     assignment-expression ,
@@ -352,5 +353,3 @@ primary-expression =
 - floating point
 - preprocessor macros
 - casts
-- postfix `++` and `--`
-- prefix `++` and `--`

@@ -65,9 +65,9 @@ Key package boundaries:
 
 ## Language v1 Scope
 
-**Included:** `int`/`char`/`bool`/`void`, pointers, arrays, string literals, `if`/`else`/`while`/`for`/`return`/`break`/`continue`, unary/binary arithmetic, comparisons, function calls, `extern` for FC APIs, compound assignments (`+=`, `-=`, etc.), `&&`/`||`.
+**Included:** `int`/`char`/`bool`/`void`, pointers, arrays, string literals, `if`/`else`/`while`/`for`/`return`/`break`/`continue`, unary/binary arithmetic, comparisons, function calls, `extern` for FC APIs, compound assignments (`+=`, `-=`, etc.), `&&`/`||`, `++`/`--` (pre/post increment and decrement).
 
-**Deferred:** `struct`/`union`/`enum`/`typedef`, `switch`, `goto`, function pointers, variadic functions, floating point, preprocessor, casts, `++`/`--`.
+**Deferred:** `struct`/`union`/`enum`/`typedef`, `switch`, `goto`, function pointers, variadic functions, floating point, preprocessor, casts.
 
 ## Test Structure
 
