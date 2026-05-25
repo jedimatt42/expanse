@@ -88,6 +88,23 @@ class LexerTest {
     }
 
     @Test
+    void tokenizesAggregateKeywordsAndMemberAccessSymbols() {
+        String source = "struct Node { int value; }; handle<struct Node> h; h->value = h.value; union Bits { char c; int i; };";
+
+        List<Token> tokens = lexer.tokenize(new SourceFile("sample.fc", source));
+
+        assertEquals(List.of("struct", "Node", "{", "int", "value", ";", "}", ";"),
+            tokens.subList(0, 8).stream().map(Token::lexeme).toList());
+        assertEquals("handle", tokens.get(8).lexeme());
+        assertEquals("<", tokens.get(9).lexeme());
+        assertEquals("struct", tokens.get(10).lexeme());
+        assertEquals(">", tokens.get(12).lexeme());
+        assertEquals("->", tokens.get(16).lexeme());
+        assertEquals(".", tokens.get(20).lexeme());
+        assertEquals("union", tokens.get(23).lexeme());
+    }
+
+    @Test
     void rejectsUnsupportedEscape() {
         LexerException exception = assertThrows(
             LexerException.class,

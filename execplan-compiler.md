@@ -63,7 +63,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 ### Phase 7: Language Feature Completion
 
 - [x] `++`/`--` (pre/post increment and decrement).
-- [ ] `struct` / `union` type definitions and member access (`.` and `->`).
+- [x] `struct` / `union` type definitions and member access (`.` and `->`).
 - [ ] `switch` / `case` / `default` with fall-through and `break`.
 - [ ] `typedef` type aliases.
 - [ ] `enum` constants.
@@ -110,6 +110,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Phase 4 is complete: all five samples have been validated under Force Command in MAME emulation.
 - Phase 5 is complete. SAMS-aware native layout is the default output mode. The compiler produces SAMS-native executables with banked code in 8K banks at `0xA000-0xBFFF` and data at `0xC000+`. Cross-bank calls use the FC SAMS trampoline (`>2004`). Forced function-to-bank assignment via `--bank <function>:<bankId>` CLI flag enables testing of cross-bank trampolines. Functions exceeding 8 KB are automatically split at instruction boundaries into continuation pieces that span multiple banks, linked by `LI R9, <cont>; B *R9`.
 - `++`/`--` (pre/post increment and decrement) are now implemented across the full pipeline: lexer, parser, AST, sema, IR, and TMS9900 code generation. Prefix uses `UnaryIr` (existing node), postfix uses a new `PostfixIr` node. The backend emits `INC`/`DEC` instructions and handles postfix value preservation via stack save/restore.
+- `struct`/`union` definitions and member access are now implemented across the full pipeline. The parser accepts file-scope aggregate definitions, `.` and `->`, aggregate-typed locals/globals, and typed heap handles via `handle<struct Name>` / `handle<union Name>`. Semantic analysis validates aggregate references and member names, allows member access through aggregate lvalues, pointers, and typed handles, and still rejects aggregate pass/return-by-value. `ModuleIr` now carries aggregate definitions and member-access expressions, and the TMS9900 backend computes aggregate size, alignment, and member offsets for pointer and handle-based field access.
 - Automatic function splitting across SAMS banks: single functions exceeding 8 KB are split at instruction boundaries into continuation pieces, each in a separate bank, entered via `BL @<cont_name>` through the existing SAMS trampoline mechanism.
 - Fixed a comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation`: the `<`, `<=`, `>`, `>=` dispatch entries used the wrong TMS9900 branch mnemonics. Because `C R1,R2` computes `right - left` (R1=right, R2=left from `emitBinary`), `JLT` tests `right < left`, but `<` needs `left < right`. Fixed by swapping to the correct opposite condition: `<` → `JGT`, `<=` → `JHE`, `>` → `JLT`, `>=` → `JLE`.
 
@@ -156,6 +157,10 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-05-24
+
+- **Phase 7 item 2 complete** — `struct`/`union` type definitions and member access (`.` / `->`) implemented across lexer, parser, AST, sema, IR, and TMS9900 code generation. Added file-scope aggregate definitions, aggregate-aware type metadata, typed heap handles (`handle<struct Foo>` / `handle<union Foo>`), `MemberAccessExpression`/`MemberAccessIr`, semantic member validation, and backend aggregate layout computation (size, alignment, member offsets). Added lexer/parser/sema/IR/codegen tests for aggregate syntax and pointer/handle member access. Full test suite passes.
 
 ### 2026-05-24
 

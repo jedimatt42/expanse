@@ -11,6 +11,7 @@ import com.ti994a.compiler.lexer.Lexer;
 import com.ti994a.compiler.lexer.SourceFile;
 import com.ti994a.compiler.parser.Parser;
 import com.ti994a.compiler.sema.SemanticAnalyzer;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class IrLoweringTest {
@@ -29,7 +30,7 @@ class IrLoweringTest {
         assertEquals(1, module.globals().size());
         ModuleIr.GlobalIr global = module.globals().get(0);
         assertEquals("counter", global.name());
-        assertEquals("int", global.type().base());
+        assertEquals("int", global.type().name());
         assertFalse(global.external());
         ModuleIr.ExpressionInitializerIr globalInitializer = assertInstanceOf(ModuleIr.ExpressionInitializerIr.class, global.initializer());
         ModuleIr.IntegerLiteralIr literal = assertInstanceOf(ModuleIr.IntegerLiteralIr.class, globalInitializer.expression());
@@ -122,6 +123,27 @@ class IrLoweringTest {
         assertEquals("items", sum.parameters().get(0).name());
         assertEquals(1, sum.parameters().get(0).type().pointerDepth());
         assertTrue(sum.parameters().get(0).type().arrayLengths().isEmpty());
+    }
+
+    @Test
+    void lowersAggregateDefinitionsAndMemberAccess() {
+        ModuleIr module = analyze(
+            "struct Node { char tag; int value; }; "
+                + "int main() { struct Node node; struct Node* p = &node; return p->value; }"
+        );
+
+        assertEquals(List.of("struct Node"), module.aggregateNames());
+        ModuleIr.AggregateTypeIr aggregate = module.aggregates().get(0);
+        assertEquals("Node", aggregate.name());
+        assertEquals(2, aggregate.members().size());
+        assertEquals("value", aggregate.members().get(1).name());
+
+        ModuleIr.FunctionIr main = module.functions().get(0);
+        ModuleIr.ReturnIr returnIr = assertInstanceOf(ModuleIr.ReturnIr.class, main.body().statements().get(2));
+        ModuleIr.MemberAccessIr memberAccess = assertInstanceOf(ModuleIr.MemberAccessIr.class, returnIr.expression());
+        assertEquals("value", memberAccess.member());
+        ModuleIr.UnaryIr deref = assertInstanceOf(ModuleIr.UnaryIr.class, memberAccess.target());
+        assertEquals("*", deref.operator());
     }
 
     private ModuleIr analyze(String source) {

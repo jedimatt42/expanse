@@ -2,6 +2,9 @@ package com.ti994a.compiler.sema;
 
 import com.ti994a.compiler.api.ApiRegistry;
 import com.ti994a.compiler.api.ApiSymbol;
+import com.ti994a.compiler.ast.AggregateDefinition;
+import com.ti994a.compiler.ast.AggregateKind;
+import com.ti994a.compiler.ast.AggregateMember;
 import com.ti994a.compiler.ast.AssignmentExpression;
 import com.ti994a.compiler.ast.BinaryExpression;
 import com.ti994a.compiler.ast.BooleanLiteralExpression;
@@ -28,6 +31,7 @@ import com.ti994a.compiler.ast.InitDeclarator;
 import com.ti994a.compiler.ast.Initializer;
 import com.ti994a.compiler.ast.InitializerList;
 import com.ti994a.compiler.ast.IntegerLiteralExpression;
+import com.ti994a.compiler.ast.MemberAccessExpression;
 import com.ti994a.compiler.ast.Parameter;
 import com.ti994a.compiler.ast.PostfixExpression;
 import com.ti994a.compiler.ast.ReturnStatement;
@@ -51,6 +55,7 @@ import java.util.Map;
 
 public final class SemanticAnalyzer {
     private final ApiRegistry apiRegistry = new ApiRegistry();
+    private final Map<AggregateKey, AggregateSymbol> aggregates = new LinkedHashMap<>();
     private final Map<String, FunctionSymbol> functions = new LinkedHashMap<>();
     private final Map<String, VariableSymbol> globals = new LinkedHashMap<>();
     private final Deque<Map<String, VariableSymbol>> scopes = new ArrayDeque<>();
@@ -59,12 +64,14 @@ public final class SemanticAnalyzer {
     private int loopDepth;
 
     public ModuleIr analyze(TranslationUnit translationUnit) {
+        aggregates.clear();
         functions.clear();
         globals.clear();
         scopes.clear();
         currentFunction = null;
         loopDepth = 0;
 
+        collectAggregateSymbols(translationUnit);
         collectTopLevelSymbols(translationUnit);
 
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
@@ -74,14 +81,46 @@ public final class SemanticAnalyzer {
         return new IrLowerer().lower(translationUnit);
     }
 
+    private void collectAggregateSymbols(TranslationUnit translationUnit) {
+        for (ExternalDeclaration declaration : translationUnit.declarations()) {
+            if (!(declaration instanceof AggregateDefinition aggregateDefinition)) {
+                continue;
+            }
+            AggregateKey key = new AggregateKey(aggregateDefinition.kind(), aggregateDefinition.name());
+            if (aggregates.putIfAbsent(key, new AggregateSymbol(key, new LinkedHashMap<>())) != null) {
+                throw error(key.describe() + " is defined more than once");
+            }
+        }
+
+        for (ExternalDeclaration declaration : translationUnit.declarations()) {
+            if (!(declaration instanceof AggregateDefinition aggregateDefinition)) {
+                continue;
+            }
+            AggregateKey key = new AggregateKey(aggregateDefinition.kind(), aggregateDefinition.name());
+            Map<String, SemanticType> members = new LinkedHashMap<>();
+            for (AggregateMember member : aggregateDefinition.members()) {
+                SemanticType type = buildVariableType(member.type(), member.declarator());
+                validateTypeReference(type, "aggregate member '" + member.declarator().name() + "'");
+                validateVariableType(type, member.declarator().name(), "aggregate member");
+                if (type.isAggregateValue() && key.equals(type.aggregateKey())) {
+                    throw error("aggregate member '" + member.declarator().name() + "' may not contain its own aggregate type by value");
+                }
+                if (members.putIfAbsent(member.declarator().name(), type) != null) {
+                    throw error(key.describe() + " member '" + member.declarator().name() + "' is declared more than once");
+                }
+            }
+            aggregates.put(key, new AggregateSymbol(key, Map.copyOf(members)));
+        }
+    }
+
     private void collectTopLevelSymbols(TranslationUnit translationUnit) {
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
             if (declaration instanceof FunctionDeclaration functionDeclaration) {
                 FunctionType functionType = buildFunctionType(functionDeclaration.returnType(), functionDeclaration.pointerDepth(), functionDeclaration.parameters());
                 validateExternDeclaration(functionDeclaration, functionType);
-                declareFunction(functionDeclaration.name(), functionType, false, false);
+                declareFunction(functionDeclaration.name(), functionType, false);
             } else if (declaration instanceof FunctionDefinition functionDefinition) {
-                declareFunction(functionDefinition.name(), buildFunctionType(functionDefinition.returnType(), functionDefinition.pointerDepth(), functionDefinition.parameters()), true, false);
+                declareFunction(functionDefinition.name(), buildFunctionType(functionDefinition.returnType(), functionDefinition.pointerDepth(), functionDefinition.parameters()), true);
             } else if (declaration instanceof GlobalVariableDeclaration globalVariableDeclaration) {
                 declareGlobalVariableDeclaration(globalVariableDeclaration.declaration());
             }
@@ -129,22 +168,22 @@ public final class SemanticAnalyzer {
         if (base.equals("unsigned")) {
             base = "int";
         }
-        return new SemanticType(base, pointerDepth, List.of());
+        return new SemanticType(base, null, pointerDepth, List.of(), null);
     }
 
     private boolean typesCompatible(SemanticType declared, SemanticType expected) {
         SemanticType d = declared.decayIfNeeded(true);
         SemanticType e = expected.decayIfNeeded(true);
-        if (d.pointerDepth != e.pointerDepth) {
-            return false;
-        }
         if (d.isArray() || e.isArray()) {
             return false;
         }
         if (d.isNumeric() && e.isNumeric()) {
             return true;
         }
-        return d.base.equals(e.base);
+        if (d.isAggregateValue() || e.isAggregateValue()) {
+            return d.sameExactType(e);
+        }
+        return d.samePointerShape(e);
     }
 
     private void analyzeExternalDeclaration(ExternalDeclaration declaration) {
@@ -158,8 +197,9 @@ public final class SemanticAnalyzer {
     private void declareGlobalVariableDeclaration(VariableDeclaration declaration) {
         for (InitDeclarator initDeclarator : declaration.declarators()) {
             SemanticType type = buildVariableType(declaration.type(), initDeclarator.declarator());
+            validateTypeReference(type, "global variable '" + initDeclarator.declarator().name() + "'");
             validateVariableType(type, initDeclarator.declarator().name(), "global variable");
-            declareGlobal(initDeclarator.declarator().name(), type, false);
+            declareGlobal(initDeclarator.declarator().name(), type);
         }
     }
 
@@ -169,8 +209,9 @@ public final class SemanticAnalyzer {
         pushScope();
 
         for (Parameter parameter : definition.parameters()) {
-            SemanticType parameterType = buildVariableType(parameter.type(), parameter.declarator());
-            validateVariableType(parameterType, parameter.declarator().name(), "parameter");
+            SemanticType parameterType = buildVariableType(parameter.type(), parameter.declarator()).decayIfNeeded(true);
+            validateTypeReference(parameterType, "parameter '" + parameter.declarator().name() + "'");
+            validateParameterType(parameterType, parameter.declarator().name());
             declareLocal(parameter.declarator().name(), parameterType);
         }
 
@@ -280,11 +321,10 @@ public final class SemanticAnalyzer {
     private void analyzeVariableDeclaration(VariableDeclaration declaration, boolean global) {
         for (InitDeclarator initDeclarator : declaration.declarators()) {
             SemanticType type = buildVariableType(declaration.type(), initDeclarator.declarator());
+            validateTypeReference(type, (global ? "global variable '" : "local variable '") + initDeclarator.declarator().name() + "'");
             validateVariableType(type, initDeclarator.declarator().name(), global ? "global variable" : "local variable");
 
-            if (global) {
-                // Top-level declaration already reserved in symbol collection.
-            } else {
+            if (!global) {
                 declareLocal(initDeclarator.declarator().name(), type);
             }
 
@@ -316,7 +356,7 @@ public final class SemanticAnalyzer {
         if (expression instanceof IdentifierExpression identifierExpression) {
             VariableSymbol variable = resolveVariable(identifierExpression.name());
             if (variable != null) {
-                return ExpressionInfo.forVariable(variable.type().decayIfNeeded(decayArrays), !variable.type().isArray(), !decayArrays);
+                return ExpressionInfo.forVariable(variable.type().decayIfNeeded(decayArrays), isDirectlyAssignable(variable.type()), !decayArrays);
             }
 
             FunctionSymbol function = functions.get(identifierExpression.name());
@@ -336,7 +376,7 @@ public final class SemanticAnalyzer {
         }
 
         if (expression instanceof StringLiteralExpression) {
-            return ExpressionInfo.value(new SemanticType("char", 1, List.of()));
+            return ExpressionInfo.value(new SemanticType("char", null, 1, List.of(), null));
         }
 
         if (expression instanceof BooleanLiteralExpression) {
@@ -379,7 +419,23 @@ public final class SemanticAnalyzer {
                 throw error("index expression must be numeric");
             }
             SemanticType elementType = target.type().elementType();
-            return ExpressionInfo.forVariable(elementType, !elementType.isArray(), true);
+            return ExpressionInfo.forVariable(elementType.decayIfNeeded(decayArrays), isDirectlyAssignable(elementType), !decayArrays);
+        }
+
+        if (expression instanceof MemberAccessExpression memberAccessExpression) {
+            ExpressionInfo target = analyzeExpression(memberAccessExpression.target(), false);
+            if (!target.type().isAggregateValue()) {
+                throw error("member access target must be a struct or union");
+            }
+            if (!target.addressable()) {
+                throw error("member access target must be addressable");
+            }
+            AggregateSymbol aggregate = requireAggregate(target.type());
+            SemanticType memberType = aggregate.members().get(memberAccessExpression.member());
+            if (memberType == null) {
+                throw error(aggregate.key().describe() + " has no member '" + memberAccessExpression.member() + "'");
+            }
+            return ExpressionInfo.forVariable(memberType.decayIfNeeded(decayArrays), isDirectlyAssignable(memberType), !decayArrays);
         }
 
         if (expression instanceof PostfixExpression postfixExpression) {
@@ -433,7 +489,7 @@ public final class SemanticAnalyzer {
                     throw error("unary '*' requires a pointer operand");
                 }
                 SemanticType dereferenced = operand.type().elementType();
-                yield ExpressionInfo.forVariable(dereferenced, !dereferenced.isArray(), true);
+                yield ExpressionInfo.forVariable(dereferenced, isDirectlyAssignable(dereferenced), true);
             }
             case "++", "--" -> {
                 ExpressionInfo operand = analyzeExpression(unaryExpression.operand(), false);
@@ -521,16 +577,20 @@ public final class SemanticAnalyzer {
 
     private void requireAssignable(SemanticType target, SemanticType value, String context) {
         SemanticType assignTarget = target.decayIfNeeded(true);
+        SemanticType assignValue = value.decayIfNeeded(true);
         if (assignTarget.isArray()) {
             throw error(context + " target may not be an array");
         }
-        if (assignTarget.isPointerLike() || value.isPointerLike()) {
-            if (!assignTarget.samePointerShape(value.decayIfNeeded(true))) {
-                throw error(context + " type mismatch: cannot assign " + value.describe() + " to " + assignTarget.describe());
+        if (assignTarget.isAggregateValue() || assignValue.isAggregateValue()) {
+            throw error(context + " type mismatch: aggregate values are not assignable; use a pointer or handle");
+        }
+        if (assignTarget.isPointerLike() || assignValue.isPointerLike()) {
+            if (!assignTarget.samePointerShape(assignValue)) {
+                throw error(context + " type mismatch: cannot assign " + assignValue.describe() + " to " + assignTarget.describe());
             }
             return;
         }
-        if (!assignTarget.isNumeric() || !value.decayIfNeeded(true).isNumeric()) {
+        if (!assignTarget.isNumeric() || !assignValue.isNumeric()) {
             throw error(context + " requires scalar-compatible types");
         }
     }
@@ -550,7 +610,7 @@ public final class SemanticAnalyzer {
         requireAssignable(target, result, "assignment");
     }
 
-    private void declareFunction(String name, FunctionType type, boolean definition, boolean fromBody) {
+    private void declareFunction(String name, FunctionType type, boolean definition) {
         if (globals.containsKey(name)) {
             throw error("top-level name '" + name + "' is already used by a variable");
         }
@@ -567,12 +627,12 @@ public final class SemanticAnalyzer {
         if (definition && existing.defined()) {
             throw error("function '" + name + "' is defined more than once");
         }
-        if (definition && !existing.defined()) {
+        if (definition) {
             functions.put(name, new FunctionSymbol(name, type, true));
         }
     }
 
-    private void declareGlobal(String name, SemanticType type, boolean fromBody) {
+    private void declareGlobal(String name, SemanticType type) {
         if (functions.containsKey(name)) {
             throw error("top-level name '" + name + "' is already used by a function");
         }
@@ -610,27 +670,77 @@ public final class SemanticAnalyzer {
         if (type.arrayLengths().stream().anyMatch(length -> length <= 0)) {
             throw error(kind + " '" + name + "' has a non-positive array length");
         }
-        if (type.base().equals("void") && type.pointerDepth() == 0) {
+        if (type.isPlainVoid()) {
             throw error(kind + " '" + name + "' may not have plain void type");
         }
     }
 
+    private void validateParameterType(SemanticType type, String name) {
+        validateVariableType(type, name, "parameter");
+        if (type.isAggregateValue()) {
+            throw error("parameter '" + name + "' may not have aggregate type; use a pointer or handle");
+        }
+    }
+
+    private void validateReturnType(SemanticType type) {
+        if (type.isAggregateValue()) {
+            throw error("function return type may not be a struct or union; use a pointer or handle");
+        }
+    }
+
+    private void validateTypeReference(SemanticType type, String context) {
+        if (type.aggregateKey() != null && !aggregates.containsKey(type.aggregateKey())) {
+            throw error(context + " references undefined type '" + type.aggregateKey().describe() + "'");
+        }
+        if (type.handleTarget() != null && !aggregates.containsKey(type.handleTarget())) {
+            throw error(context + " references undefined handle target '" + type.handleTarget().describe() + "'");
+        }
+    }
+
     private SemanticType buildVariableType(TypeName typeName, Declarator declarator) {
-        return new SemanticType(typeName.name(), declarator.pointerDepth(), List.copyOf(declarator.arrayLengths()));
+        AggregateKey handleTarget = typeName.handleTarget() == null ? null : new AggregateKey(typeName.handleTarget().aggregateKind(), typeName.handleTarget().name());
+        return new SemanticType(typeName.name(), typeName.aggregateKind(), declarator.pointerDepth(), List.copyOf(declarator.arrayLengths()), handleTarget);
     }
 
     private FunctionType buildFunctionType(TypeName returnType, int pointerDepth, List<Parameter> parameters) {
         List<SemanticType> parameterTypes = new ArrayList<>();
         for (Parameter parameter : parameters) {
             SemanticType parameterType = buildVariableType(parameter.type(), parameter.declarator()).decayIfNeeded(true);
-            validateVariableType(parameterType, parameter.declarator().name(), "parameter");
+            validateTypeReference(parameterType, "parameter '" + parameter.declarator().name() + "'");
+            validateParameterType(parameterType, parameter.declarator().name());
             parameterTypes.add(parameterType);
         }
-        return new FunctionType(new SemanticType(returnType.name(), pointerDepth, List.of()), List.copyOf(parameterTypes));
+        AggregateKey returnHandleTarget = returnType.handleTarget() == null ? null : new AggregateKey(returnType.handleTarget().aggregateKind(), returnType.handleTarget().name());
+        SemanticType loweredReturnType = new SemanticType(returnType.name(), returnType.aggregateKind(), pointerDepth, List.of(), returnHandleTarget);
+        validateTypeReference(loweredReturnType, "function return type");
+        validateReturnType(loweredReturnType);
+        return new FunctionType(loweredReturnType, List.copyOf(parameterTypes));
+    }
+
+    private boolean isDirectlyAssignable(SemanticType type) {
+        return !type.isArray() && !type.isAggregateValue();
+    }
+
+    private AggregateSymbol requireAggregate(SemanticType type) {
+        AggregateKey key = type.aggregateKey();
+        AggregateSymbol aggregate = key == null ? null : aggregates.get(key);
+        if (aggregate == null) {
+            throw new IllegalStateException("Missing aggregate metadata for " + type.describe());
+        }
+        return aggregate;
     }
 
     private SemanticException error(String message) {
         return new SemanticException(message);
+    }
+
+    private record AggregateKey(AggregateKind kind, String name) {
+        private String describe() {
+            return kind.keyword() + " " + name;
+        }
+    }
+
+    private record AggregateSymbol(AggregateKey key, Map<String, SemanticType> members) {
     }
 
     private record VariableSymbol(String name, SemanticType type) {
@@ -641,16 +751,14 @@ public final class SemanticAnalyzer {
 
     private record FunctionType(SemanticType returnType, List<SemanticType> parameters) {
         private boolean compatibleWith(FunctionType other) {
-            if (!returnType.samePointerShape(other.returnType) || returnType.isNumeric() != other.returnType.isNumeric()) {
-                if (!returnType.describe().equals(other.returnType.describe())) {
-                    return false;
-                }
+            if (!returnType.sameExactType(other.returnType)) {
+                return false;
             }
             if (parameters.size() != other.parameters.size()) {
                 return false;
             }
             for (int i = 0; i < parameters.size(); i++) {
-                if (!parameters.get(i).describe().equals(other.parameters.get(i).describe())) {
+                if (!parameters.get(i).sameExactType(other.parameters.get(i))) {
                     return false;
                 }
             }
@@ -672,14 +780,20 @@ public final class SemanticAnalyzer {
         }
     }
 
-    private record SemanticType(String base, int pointerDepth, List<Integer> arrayLengths) {
-        private static SemanticType scalar(String base) {
-            return new SemanticType(base, 0, List.of());
+    private record SemanticType(
+        String name,
+        AggregateKind aggregateKind,
+        int pointerDepth,
+        List<Integer> arrayLengths,
+        AggregateKey handleTarget
+    ) {
+        private static SemanticType scalar(String name) {
+            return new SemanticType(name, null, 0, List.of(), null);
         }
 
         private SemanticType decayIfNeeded(boolean decayArrays) {
             if (decayArrays && isArray()) {
-                return new SemanticType(base, pointerDepth + 1, List.of());
+                return new SemanticType(name, aggregateKind, pointerDepth + 1, List.of(), handleTarget);
             }
             return this;
         }
@@ -688,46 +802,86 @@ public final class SemanticAnalyzer {
             return !arrayLengths.isEmpty();
         }
 
+        private boolean isHandle() {
+            return aggregateKind == null && name.equals("handle");
+        }
+
         private boolean isPointerLike() {
-            return pointerDepth > 0 || isArray() || base.equals("handle");
+            return pointerDepth > 0 || isArray() || isHandle();
+        }
+
+        private boolean isAggregateValue() {
+            return aggregateKind != null && pointerDepth == 0 && !isArray();
         }
 
         private boolean isPlainVoid() {
-            return base.equals("void") && pointerDepth == 0 && !isArray();
+            return aggregateKind == null && handleTarget == null && name.equals("void") && pointerDepth == 0 && !isArray();
         }
 
         private boolean isNumeric() {
-            return pointerDepth == 0 && !isArray() && (base.equals("int") || base.equals("char") || base.equals("bool"));
+            return aggregateKind == null
+                && handleTarget == null
+                && pointerDepth == 0
+                && !isArray()
+                && (name.equals("int") || name.equals("char") || name.equals("bool"));
         }
 
         private boolean isScalar() {
-            return isNumeric() || pointerDepth > 0 || base.equals("handle");
+            return isNumeric() || pointerDepth > 0 || isHandle();
         }
 
         private SemanticType elementType() {
             if (isArray()) {
                 if (arrayLengths.size() == 1) {
-                    return new SemanticType(base, pointerDepth, List.of());
+                    return new SemanticType(name, aggregateKind, pointerDepth, List.of(), handleTarget);
                 }
-                return new SemanticType(base, pointerDepth, arrayLengths.subList(1, arrayLengths.size()));
+                return new SemanticType(name, aggregateKind, pointerDepth, arrayLengths.subList(1, arrayLengths.size()), handleTarget);
             }
             if (pointerDepth > 0) {
-                return new SemanticType(base, pointerDepth - 1, List.of());
+                return new SemanticType(name, aggregateKind, pointerDepth - 1, List.of(), handleTarget);
             }
-            if (base.equals("handle")) {
-                return new SemanticType("char", 0, List.of());
+            if (isHandle()) {
+                if (handleTarget != null) {
+                    return new SemanticType(handleTarget.name(), handleTarget.kind(), 0, List.of(), null);
+                }
+                return new SemanticType("char", null, 0, List.of(), null);
             }
             throw new IllegalStateException("Type is not indexable or dereferenceable");
         }
 
         private SemanticType addressOf() {
-            return new SemanticType(base, pointerDepth + 1, List.of());
+            return new SemanticType(name, aggregateKind, pointerDepth + 1, List.of(), handleTarget);
+        }
+
+        private AggregateKey aggregateKey() {
+            return aggregateKind == null ? null : new AggregateKey(aggregateKind, name);
         }
 
         private boolean samePointerShape(SemanticType other) {
             SemanticType left = decayIfNeeded(true);
             SemanticType right = other.decayIfNeeded(true);
-            return left.base.equals(right.base) && left.pointerDepth == right.pointerDepth && left.arrayLengths.equals(right.arrayLengths);
+            return left.pointerDepth == right.pointerDepth
+                && left.sameBase(right)
+                && left.arrayLengths.equals(right.arrayLengths);
+        }
+
+        private boolean sameExactType(SemanticType other) {
+            return pointerDepth == other.pointerDepth
+                && sameBase(other)
+                && arrayLengths.equals(other.arrayLengths);
+        }
+
+        private boolean sameBase(SemanticType other) {
+            if (aggregateKind != other.aggregateKind) {
+                return false;
+            }
+            if (!name.equals(other.name)) {
+                return false;
+            }
+            if (!isHandle()) {
+                return true;
+            }
+            return handleTarget == null || other.handleTarget == null || handleTarget.equals(other.handleTarget);
         }
 
         private boolean isComparableWith(SemanticType other) {
@@ -740,7 +894,14 @@ public final class SemanticAnalyzer {
         }
 
         private String describe() {
-            StringBuilder builder = new StringBuilder(base);
+            StringBuilder builder = new StringBuilder();
+            if (handleTarget != null) {
+                builder.append("handle<").append(handleTarget.describe()).append('>');
+            } else if (aggregateKind != null) {
+                builder.append(aggregateKind.keyword()).append(' ').append(name);
+            } else {
+                builder.append(name);
+            }
             for (int i = 0; i < pointerDepth; i++) {
                 builder.append('*');
             }

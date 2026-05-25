@@ -1,14 +1,29 @@
 package com.ti994a.compiler.ir;
 
+import com.ti994a.compiler.ast.AggregateKind;
 import java.util.List;
 
-public record ModuleIr(List<FunctionIr> functions, List<GlobalIr> globals) {
+public record ModuleIr(List<AggregateTypeIr> aggregates, List<FunctionIr> functions, List<GlobalIr> globals) {
+    public ModuleIr(List<FunctionIr> functions, List<GlobalIr> globals) {
+        this(List.of(), functions, globals);
+    }
+
+    public List<String> aggregateNames() {
+        return aggregates.stream().map(aggregate -> aggregate.kind().keyword() + " " + aggregate.name()).toList();
+    }
+
     public List<String> functionNames() {
         return functions.stream().map(FunctionIr::name).toList();
     }
 
     public List<String> globalNames() {
         return globals.stream().map(GlobalIr::name).toList();
+    }
+
+    public record AggregateTypeIr(AggregateKind kind, String name, List<AggregateMemberIr> members) {
+    }
+
+    public record AggregateMemberIr(String name, IrType type) {
     }
 
     public record FunctionIr(
@@ -33,7 +48,28 @@ public record ModuleIr(List<FunctionIr> functions, List<GlobalIr> globals) {
     public record VariableInitIr(String name, IrType type, InitializerIr initializer) {
     }
 
-    public record IrType(String base, int pointerDepth, List<Integer> arrayLengths) {
+    public record IrType(String name, AggregateKind aggregateKind, int pointerDepth, List<Integer> arrayLengths, IrType handleTarget) {
+        public IrType(String name, int pointerDepth, List<Integer> arrayLengths) {
+            this(name, null, pointerDepth, arrayLengths, null);
+        }
+
+        public String describe() {
+            StringBuilder builder = new StringBuilder();
+            if (handleTarget != null) {
+                builder.append("handle<").append(handleTarget.describe()).append('>');
+            } else if (aggregateKind != null) {
+                builder.append(aggregateKind.keyword()).append(' ').append(name);
+            } else {
+                builder.append(name);
+            }
+            for (int i = 0; i < pointerDepth; i++) {
+                builder.append('*');
+            }
+            for (Integer extent : arrayLengths) {
+                builder.append('[').append(extent).append(']');
+            }
+            return builder.toString();
+        }
     }
 
     public enum ReferenceKind {
@@ -91,7 +127,7 @@ public record ModuleIr(List<FunctionIr> functions, List<GlobalIr> globals) {
     public record InitializerListIr(List<InitializerIr> initializers) implements InitializerIr {
     }
 
-    public sealed interface ExpressionIr permits ReferenceIr, IntegerLiteralIr, StringLiteralIr, CharacterLiteralIr, BooleanLiteralIr, UnaryIr, BinaryIr, AssignmentIr, CallIr, IndexIr, CommaIr, PostfixIr {
+    public sealed interface ExpressionIr permits ReferenceIr, IntegerLiteralIr, StringLiteralIr, CharacterLiteralIr, BooleanLiteralIr, UnaryIr, BinaryIr, AssignmentIr, CallIr, IndexIr, MemberAccessIr, CommaIr, PostfixIr {
     }
 
     public record ReferenceIr(String name, ReferenceKind kind, IrType type) implements ExpressionIr {
@@ -125,6 +161,9 @@ public record ModuleIr(List<FunctionIr> functions, List<GlobalIr> globals) {
     }
 
     public record IndexIr(ExpressionIr target, ExpressionIr index) implements ExpressionIr {
+    }
+
+    public record MemberAccessIr(ExpressionIr target, String member) implements ExpressionIr {
     }
 
     public record CommaIr(List<ExpressionIr> expressions) implements ExpressionIr {

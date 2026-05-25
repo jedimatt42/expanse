@@ -1,5 +1,7 @@
 package com.ti994a.compiler.ir;
 
+import com.ti994a.compiler.ast.AggregateDefinition;
+import com.ti994a.compiler.ast.AggregateMember;
 import com.ti994a.compiler.ast.AssignmentExpression;
 import com.ti994a.compiler.ast.BinaryExpression;
 import com.ti994a.compiler.ast.BooleanLiteralExpression;
@@ -21,11 +23,12 @@ import com.ti994a.compiler.ast.FunctionDefinition;
 import com.ti994a.compiler.ast.GlobalVariableDeclaration;
 import com.ti994a.compiler.ast.IdentifierExpression;
 import com.ti994a.compiler.ast.IfStatement;
+import com.ti994a.compiler.ast.IndexExpression;
 import com.ti994a.compiler.ast.InitDeclarator;
 import com.ti994a.compiler.ast.Initializer;
 import com.ti994a.compiler.ast.InitializerList;
 import com.ti994a.compiler.ast.IntegerLiteralExpression;
-import com.ti994a.compiler.ast.IndexExpression;
+import com.ti994a.compiler.ast.MemberAccessExpression;
 import com.ti994a.compiler.ast.Parameter;
 import com.ti994a.compiler.ast.PostfixExpression;
 import com.ti994a.compiler.ast.ReturnStatement;
@@ -59,11 +62,14 @@ public final class IrLowerer {
 
         collectTopLevelNames(translationUnit);
 
+        List<ModuleIr.AggregateTypeIr> loweredAggregates = new ArrayList<>();
         List<ModuleIr.GlobalIr> loweredGlobals = new ArrayList<>();
         Map<String, ModuleIr.FunctionIr> loweredFunctions = new LinkedHashMap<>();
 
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
-            if (declaration instanceof GlobalVariableDeclaration globalVariableDeclaration) {
+            if (declaration instanceof AggregateDefinition aggregateDefinition) {
+                loweredAggregates.add(lowerAggregateDefinition(aggregateDefinition));
+            } else if (declaration instanceof GlobalVariableDeclaration globalVariableDeclaration) {
                 loweredGlobals.addAll(lowerGlobalDeclaration(globalVariableDeclaration.declaration()));
             } else if (declaration instanceof FunctionDeclaration functionDeclaration) {
                 loweredFunctions.putIfAbsent(functionDeclaration.name(), lowerFunctionDeclaration(functionDeclaration));
@@ -72,7 +78,7 @@ public final class IrLowerer {
             }
         }
 
-        return new ModuleIr(List.copyOf(loweredFunctions.values()), List.copyOf(loweredGlobals));
+        return new ModuleIr(List.copyOf(loweredAggregates), List.copyOf(loweredFunctions.values()), List.copyOf(loweredGlobals));
     }
 
     private void collectTopLevelNames(TranslationUnit translationUnit) {
@@ -90,9 +96,18 @@ public final class IrLowerer {
                 continue;
             }
 
-            FunctionDefinition functionDefinition = (FunctionDefinition) declaration;
-            functions.put(functionDefinition.name(), lowerFunctionHeader(functionDefinition));
+            if (declaration instanceof FunctionDefinition functionDefinition) {
+                functions.put(functionDefinition.name(), lowerFunctionHeader(functionDefinition));
+            }
         }
+    }
+
+    private ModuleIr.AggregateTypeIr lowerAggregateDefinition(AggregateDefinition definition) {
+        List<ModuleIr.AggregateMemberIr> members = new ArrayList<>();
+        for (AggregateMember member : definition.members()) {
+            members.add(new ModuleIr.AggregateMemberIr(member.declarator().name(), toIrType(member.type(), member.declarator())));
+        }
+        return new ModuleIr.AggregateTypeIr(definition.kind(), definition.name(), List.copyOf(members));
     }
 
     private List<ModuleIr.GlobalIr> lowerGlobalDeclaration(VariableDeclaration declaration) {
@@ -169,7 +184,7 @@ public final class IrLowerer {
         for (Parameter parameter : parameters) {
             ModuleIr.IrType type = toIrType(parameter.type(), parameter.declarator());
             if (!type.arrayLengths().isEmpty()) {
-                type = new ModuleIr.IrType(type.base(), type.pointerDepth() + 1, List.of());
+                type = new ModuleIr.IrType(type.name(), type.aggregateKind(), type.pointerDepth() + 1, List.of(), type.handleTarget());
             }
             lowered.add(new ModuleIr.ParameterIr(parameter.declarator().name(), type));
         }
@@ -313,7 +328,9 @@ public final class IrLowerer {
         if (expression instanceof IndexExpression indexExpression) {
             return new ModuleIr.IndexIr(lowerExpression(indexExpression.target()), lowerExpression(indexExpression.index()));
         }
-
+        if (expression instanceof MemberAccessExpression memberAccessExpression) {
+            return new ModuleIr.MemberAccessIr(lowerExpression(memberAccessExpression.target()), memberAccessExpression.member());
+        }
         if (expression instanceof PostfixExpression postfixExpression) {
             return new ModuleIr.PostfixIr(lowerExpression(postfixExpression.operand()), postfixExpression.operator());
         }
@@ -327,11 +344,11 @@ public final class IrLowerer {
     }
 
     private ModuleIr.IrType toIrType(TypeName typeName, int pointerDepth) {
-        return new ModuleIr.IrType(typeName.name(), pointerDepth, List.of());
+        return new ModuleIr.IrType(typeName.name(), typeName.aggregateKind(), pointerDepth, List.of(), typeName.handleTarget() == null ? null : toIrType(typeName.handleTarget(), 0));
     }
 
     private ModuleIr.IrType toIrType(TypeName typeName, Declarator declarator) {
-        return new ModuleIr.IrType(typeName.name(), declarator.pointerDepth(), List.copyOf(declarator.arrayLengths()));
+        return new ModuleIr.IrType(typeName.name(), typeName.aggregateKind(), declarator.pointerDepth(), List.copyOf(declarator.arrayLengths()), typeName.handleTarget() == null ? null : toIrType(typeName.handleTarget(), 0));
     }
 
     private void declareLocal(String name, ModuleIr.IrType type) {

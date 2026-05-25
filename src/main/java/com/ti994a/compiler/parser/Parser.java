@@ -1,5 +1,8 @@
 package com.ti994a.compiler.parser;
 
+import com.ti994a.compiler.ast.AggregateDefinition;
+import com.ti994a.compiler.ast.AggregateKind;
+import com.ti994a.compiler.ast.AggregateMember;
 import com.ti994a.compiler.ast.AssignmentExpression;
 import com.ti994a.compiler.ast.BinaryExpression;
 import com.ti994a.compiler.ast.BooleanLiteralExpression;
@@ -27,8 +30,9 @@ import com.ti994a.compiler.ast.Initializer;
 import com.ti994a.compiler.ast.InitializerList;
 import com.ti994a.compiler.ast.IntegerLiteralExpression;
 import com.ti994a.compiler.ast.IndexExpression;
-import com.ti994a.compiler.ast.PostfixExpression;
+import com.ti994a.compiler.ast.MemberAccessExpression;
 import com.ti994a.compiler.ast.Parameter;
+import com.ti994a.compiler.ast.PostfixExpression;
 import com.ti994a.compiler.ast.ReturnStatement;
 import com.ti994a.compiler.ast.Statement;
 import com.ti994a.compiler.ast.StringLiteralExpression;
@@ -61,6 +65,10 @@ public final class Parser {
 
     private ExternalDeclaration parseExternalDeclaration() {
         boolean isExtern = matchKeyword("extern");
+        if (!isExtern && isAggregateDefinitionStart()) {
+            return parseAggregateDefinition();
+        }
+
         TypeName type = parseTypeName();
         int pointerDepth = parsePointerDepth();
         String name = expectIdentifier("expected declarator name").lexeme();
@@ -90,9 +98,54 @@ public final class Parser {
         return new GlobalVariableDeclaration(new VariableDeclaration(type, List.copyOf(declarators), isExtern));
     }
 
+    private AggregateDefinition parseAggregateDefinition() {
+        AggregateKind kind = parseAggregateKindKeyword();
+        String name = expectIdentifier("expected aggregate name").lexeme();
+        expectSymbol("{", "expected '{' after aggregate name");
+
+        List<AggregateMember> members = new ArrayList<>();
+        while (!checkSymbol("}")) {
+            TypeName type = parseTypeName();
+            members.addAll(parseAggregateMembers(type));
+        }
+
+        expectSymbol("}", "expected '}' after aggregate definition");
+        expectSymbol(";", "expected ';' after aggregate definition");
+        return new AggregateDefinition(kind, name, List.copyOf(members));
+    }
+
+    private List<AggregateMember> parseAggregateMembers(TypeName type) {
+        List<AggregateMember> members = new ArrayList<>();
+        members.add(new AggregateMember(type, parseDeclarator()));
+        while (matchSymbol(",")) {
+            members.add(new AggregateMember(type, parseDeclarator()));
+        }
+        expectSymbol(";", "expected ';' after aggregate member declaration");
+        return List.copyOf(members);
+    }
+
     private TypeName parseTypeName() {
-        Token token = advance();
-        if (token.type() == TokenType.KEYWORD && isTypeKeyword(token.lexeme())) {
+        Token token = peek();
+        if (token.type() != TokenType.KEYWORD) {
+            throw error(token, "expected type specifier");
+        }
+
+        if (token.lexeme().equals("handle")) {
+            advance();
+            if (!matchSymbol("<")) {
+                return TypeName.handle();
+            }
+            TypeName target = parseAggregateTypeName();
+            expectSymbol(">", "expected '>' after handle target type");
+            return TypeName.handle(target);
+        }
+
+        if (token.lexeme().equals("struct") || token.lexeme().equals("union")) {
+            return parseAggregateTypeName();
+        }
+
+        advance();
+        if (isTypeKeyword(token.lexeme())) {
             return new TypeName(token.lexeme());
         }
         throw error(token, "expected type specifier");
@@ -107,9 +160,12 @@ public final class Parser {
     }
 
     private InitDeclarator parseInitDeclarator() {
-        int pointerDepth = parsePointerDepth();
-        String name = expectIdentifier("expected declarator name").lexeme();
-        return parseCompletedInitDeclarator(name, pointerDepth);
+        Declarator declarator = parseDeclarator();
+        Initializer initializer = null;
+        if (matchSymbol("=")) {
+            initializer = parseInitializer();
+        }
+        return new InitDeclarator(declarator, initializer);
     }
 
     private InitDeclarator parseCompletedInitDeclarator(String name, int pointerDepth) {
@@ -119,6 +175,12 @@ public final class Parser {
             initializer = parseInitializer();
         }
         return new InitDeclarator(new Declarator(name, pointerDepth, List.copyOf(arrayLengths)), initializer);
+    }
+
+    private Declarator parseDeclarator() {
+        int pointerDepth = parsePointerDepth();
+        String name = expectIdentifier("expected declarator name").lexeme();
+        return new Declarator(name, pointerDepth, List.copyOf(parseArraySuffixes()));
     }
 
     private List<Integer> parseArraySuffixes() {
@@ -154,10 +216,7 @@ public final class Parser {
         List<Parameter> parameters = new ArrayList<>();
         do {
             TypeName type = parseTypeName();
-            int pointerDepth = parsePointerDepth();
-            String name = expectIdentifier("expected parameter name").lexeme();
-            List<Integer> arrayLengths = parseArraySuffixes();
-            parameters.add(new Parameter(type, new Declarator(name, pointerDepth, List.copyOf(arrayLengths))));
+            parameters.add(new Parameter(type, parseDeclarator()));
         } while (matchSymbol(","));
         return List.copyOf(parameters);
     }
@@ -349,6 +408,15 @@ public final class Parser {
                 expression = new CallExpression(expression, List.copyOf(arguments));
                 continue;
             }
+            if (matchSymbol(".")) {
+                expression = new MemberAccessExpression(expression, expectIdentifier("expected member name").lexeme());
+                continue;
+            }
+            if (matchSymbol("->")) {
+                String member = expectIdentifier("expected member name").lexeme();
+                expression = new MemberAccessExpression(new UnaryExpression("*", expression), member);
+                continue;
+            }
             if (matchSymbol("++", "--")) {
                 expression = new PostfixExpression(expression, previous().lexeme());
                 continue;
@@ -441,15 +509,48 @@ public final class Parser {
     }
 
     private boolean isTypeSpecifier(Token token) {
-        return token.type() == TokenType.KEYWORD && isTypeKeyword(token.lexeme());
+        return token.type() == TokenType.KEYWORD
+            && (isTypeKeyword(token.lexeme())
+            || token.lexeme().equals("handle")
+            || token.lexeme().equals("struct")
+            || token.lexeme().equals("union"));
     }
 
     private boolean isTypeKeyword(String lexeme) {
-        return lexeme.equals("int") || lexeme.equals("char") || lexeme.equals("bool") || lexeme.equals("void") || lexeme.equals("handle");
+        return lexeme.equals("int") || lexeme.equals("char") || lexeme.equals("bool") || lexeme.equals("void");
     }
 
     private boolean isSymbol(Token token, String symbol) {
         return token.type() == TokenType.SYMBOL && token.lexeme().equals(symbol);
+    }
+
+    private AggregateKind parseAggregateKindKeyword() {
+        Token token = advance();
+        if (token.type() == TokenType.KEYWORD) {
+            if (token.lexeme().equals("struct")) {
+                return AggregateKind.STRUCT;
+            }
+            if (token.lexeme().equals("union")) {
+                return AggregateKind.UNION;
+            }
+        }
+        throw error(token, "expected aggregate kind");
+    }
+
+    private TypeName parseAggregateTypeName() {
+        AggregateKind kind = parseAggregateKindKeyword();
+        return TypeName.aggregate(kind, expectIdentifier("expected aggregate name").lexeme());
+    }
+
+    private boolean isAggregateDefinitionStart() {
+        return isAggregateKeyword(peek())
+            && peek(1).type() == TokenType.IDENTIFIER
+            && isSymbol(peek(2), "{");
+    }
+
+    private boolean isAggregateKeyword(Token token) {
+        return token.type() == TokenType.KEYWORD
+            && (token.lexeme().equals("struct") || token.lexeme().equals("union"));
     }
 
     private int parseIntegerLiteral(Token token) {
@@ -477,6 +578,14 @@ public final class Parser {
 
     private Token peek() {
         return tokens.get(current);
+    }
+
+    private Token peek(int offset) {
+        int index = current + offset;
+        if (index >= tokens.size()) {
+            return tokens.get(tokens.size() - 1);
+        }
+        return tokens.get(index);
     }
 
     private Token previous() {

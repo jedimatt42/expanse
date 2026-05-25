@@ -72,6 +72,8 @@ block-comment = "/*" , { any-char } , "*/" ;
 - `bool`
 - `void`
 - `handle`
+- `struct`
+- `union`
 - `if`
 - `else`
 - `while`
@@ -92,6 +94,8 @@ Version 1 types:
 - `bool`
 - `void`
 - `handle`
+- named `struct` types
+- named `union` types
 - pointer types
 - array types
 
@@ -102,6 +106,7 @@ Notes:
 - `bool` is represented as `0` or `1`
 - pointers are native 16-bit CPU addresses in version 1
 - `handle` is a 32-bit SAMS heap descriptor `{offset:12, pad:4} + {page_id:16}` (2 words). Dereferencing a handle (`*h`) calls `__deref_handle` to map the handle's page into a 4K heap window and returns the resident 16-bit address. Handle-to-handle assignment copies 4 bytes. Handles are pointer-like (returns address, not value) and scalar.
+- typed heap handles use `handle<struct Name>` or `handle<union Name>`, allowing `->` member access through heap handles
 
 ## Translation Unit Grammar
 
@@ -113,10 +118,21 @@ translation-unit = { declaration } ;
 
 ```ebnf
 declaration =
-    function-declaration
+    aggregate-definition
+  | function-declaration
   | function-definition
   | global-variable-declaration
   | extern-declaration ;
+
+aggregate-definition =
+    aggregate-kind , identifier , "{" , { aggregate-member-declaration } , "}" , ";" ;
+
+aggregate-kind =
+    "struct"
+  | "union" ;
+
+aggregate-member-declaration =
+    type-specifier , declarator , { "," , declarator } , ";" ;
 
 extern-declaration =
     "extern" , type-specifier , declarator , ";" ;
@@ -171,7 +187,13 @@ type-specifier =
   | "char"
   | "bool"
   | "void"
-  | "handle" ;
+  | "handle"
+  | "handle" , "<" , aggregate-type-specifier , ">"
+  | aggregate-type-specifier ;
+
+aggregate-type-specifier =
+    "struct" , identifier
+  | "union" , identifier ;
 ```
 
 ## Initializers
@@ -297,6 +319,8 @@ postfix-expression =
 postfix-operator =
     "[" , expression , "]"
   | "(" , [ argument-list ] , ")"
+  | "." , identifier
+  | "->" , identifier
   | "++" | "--" ;
 
 argument-list =
@@ -328,6 +352,14 @@ primary-expression =
 - dereference requires a pointer-typed operand
 - address-of requires an lvalue
 
+### Aggregates
+
+- `struct` members are laid out in declaration order with natural alignment (`char` = 1 byte, everything else = 2 bytes)
+- `union` members all start at offset 0; the union size is the size of its largest member rounded up to its alignment
+- `.` requires an aggregate lvalue
+- `->` requires a pointer to an aggregate or a typed heap handle such as `handle<struct Node>`
+- aggregate values are not currently assignable, passable, or returnable by value; use pointers or typed handles instead
+
 ### Function Calls
 
 - arguments are evaluated left to right
@@ -342,8 +374,6 @@ primary-expression =
 
 ## Not In Version 1
 
-- `struct`
-- `union`
 - `enum`
 - `typedef`
 - `switch`

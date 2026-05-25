@@ -8,6 +8,7 @@ import com.ti994a.compiler.ir.ModuleIr;
 import com.ti994a.compiler.lexer.Lexer;
 import com.ti994a.compiler.lexer.SourceFile;
 import com.ti994a.compiler.parser.Parser;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class SemanticAnalyzerTest {
@@ -202,6 +203,27 @@ class SemanticAnalyzerTest {
         assertEquals(2, module.functionNames().size());
         assertEquals("my_custom_api", module.functionNames().get(0));
         assertEquals("main", module.functionNames().get(1));
+    }
+
+    @Test
+    void acceptsPointerAndHandleAggregateMemberAccess() {
+        ModuleIr module = analyze(
+            "struct Node { char tag; int value; }; "
+                + "int main() { struct Node node; struct Node* p = &node; handle<struct Node> h; p->value = 7; return h->value + p->value; }"
+        );
+
+        assertEquals(List.of("struct Node"), module.aggregateNames());
+        assertEquals(1, module.functionNames().size());
+    }
+
+    @Test
+    void rejectsUnknownAggregateMember() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("struct Node { int value; }; int main() { struct Node node; return node.missing; }")
+        );
+
+        assertEquals("struct Node has no member 'missing'", exception.getMessage());
     }
 
     private ModuleIr analyze(String source) {

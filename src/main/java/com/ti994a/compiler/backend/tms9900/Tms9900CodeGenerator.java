@@ -1,7 +1,9 @@
 package com.ti994a.compiler.backend.tms9900;
 
 import com.ti994a.compiler.api.ApiRegistry;
+import com.ti994a.compiler.ast.AggregateKind;
 import com.ti994a.compiler.ir.ModuleIr;
+import com.ti994a.compiler.ir.ModuleIr.AggregateTypeIr;
 import com.ti994a.compiler.ir.ModuleIr.AssignmentIr;
 import com.ti994a.compiler.ir.ModuleIr.BinaryIr;
 import com.ti994a.compiler.ir.ModuleIr.BlockIr;
@@ -27,6 +29,7 @@ import com.ti994a.compiler.ir.ModuleIr.InitializerListIr;
 import com.ti994a.compiler.ir.ModuleIr.IntegerLiteralIr;
 import com.ti994a.compiler.ir.ModuleIr.IrType;
 import com.ti994a.compiler.ir.ModuleIr.LocalIr;
+import com.ti994a.compiler.ir.ModuleIr.MemberAccessIr;
 import com.ti994a.compiler.ir.ModuleIr.ParameterIr;
 import com.ti994a.compiler.ir.ModuleIr.ReferenceIr;
 import com.ti994a.compiler.ir.ModuleIr.ReferenceKind;
@@ -98,12 +101,22 @@ public final class Tms9900CodeGenerator {
     };
 
     private final ApiRegistry apiRegistry = new ApiRegistry();
+    private final Map<AggregateKey, AggregateLayoutInfo> aggregateLayouts = new HashMap<>();
+    private final Set<AggregateKey> aggregateLayoutInProgress = new HashSet<>();
+    private Map<AggregateKey, AggregateTypeIr> aggregateTypes = Map.of();
 
     public Tms9900Module generate(ModuleIr module) {
         return generate(module, Map.of());
     }
 
     public Tms9900Module generate(ModuleIr module, Map<String, Integer> forcedBanks) {
+        aggregateTypes = new LinkedHashMap<>();
+        aggregateLayouts.clear();
+        aggregateLayoutInProgress.clear();
+        for (AggregateTypeIr aggregate : module.aggregates()) {
+            aggregateTypes.put(new AggregateKey(aggregate.kind(), aggregate.name()), aggregate);
+        }
+
         Map<String, Tms9900Module.NativeImport> importsByName = new LinkedHashMap<>();
         Map<String, FunctionIr> functionsByName = new LinkedHashMap<>();
         Map<String, GlobalIr> globalsByName = new LinkedHashMap<>();
@@ -942,6 +955,8 @@ public final class Tms9900CodeGenerator {
         } else if (expression instanceof IndexIr index) {
             scanExpressionForLiterals(index.target(), literals);
             scanExpressionForLiterals(index.index(), literals);
+        } else if (expression instanceof MemberAccessIr memberAccess) {
+            scanExpressionForLiterals(memberAccess.target(), literals);
         } else if (expression instanceof CommaIr comma) {
             for (ExpressionIr nested : comma.expressions()) {
                 scanExpressionForLiterals(nested, literals);
@@ -1076,19 +1091,19 @@ public final class Tms9900CodeGenerator {
         throw new UnsupportedOperationException("Global initializer width not yet supported");
     }
 
-    private static int storageSize(IrType type) {
+    private int storageSize(IrType type) {
         if (!type.arrayLengths().isEmpty()) {
             int count = 1;
             for (Integer extent : type.arrayLengths()) {
                 count *= extent;
             }
-            return count * elementSize(new IrType(type.base(), type.pointerDepth(), List.of()));
+            return count * elementSize(new IrType(type.name(), type.aggregateKind(), type.pointerDepth(), List.of(), type.handleTarget()));
         }
         return elementSize(type);
     }
 
-    private static boolean isHandle(IrType type) {
-        return type.pointerDepth() == 0 && !isArray(type) && type.base().equals("handle");
+    private boolean isHandle(IrType type) {
+        return type.pointerDepth() == 0 && !isArray(type) && type.aggregateKind() == null && type.name().equals("handle");
     }
 
     private static int heapIntrinsicDispatch(String name) {
@@ -1100,23 +1115,29 @@ public final class Tms9900CodeGenerator {
         };
     }
 
-    private static int elementSize(IrType type) {
+    private int elementSize(IrType type) {
+        if (isAggregateValue(type)) {
+            return aggregateLayout(type).size();
+        }
         if (isHandle(type)) {
             return 4;
         }
         if (type.pointerDepth() > 0) {
             return 2;
         }
-        return switch (type.base()) {
+        return switch (type.name()) {
             case "char" -> 1;
             case "void" -> 0;
             default -> 2;
         };
     }
 
-    private static int storageAlignment(IrType type) {
+    private int storageAlignment(IrType type) {
         if (!type.arrayLengths().isEmpty()) {
             return storageAlignment(elementType(type));
+        }
+        if (isAggregateValue(type)) {
+            return aggregateLayout(type).alignment();
         }
         return elementSize(type) >= 2 ? 2 : 1;
     }
@@ -1129,51 +1150,62 @@ public final class Tms9900CodeGenerator {
         return (value + mask) & ~mask;
     }
 
-    private static boolean isArray(IrType type) {
+    private boolean isArray(IrType type) {
         return !type.arrayLengths().isEmpty();
     }
 
-    private static boolean isCharArray(IrType type) {
-        return isArray(type) && type.pointerDepth() == 0 && type.base().equals("char");
+    private boolean isCharArray(IrType type) {
+        return isArray(type) && type.pointerDepth() == 0 && type.aggregateKind() == null && type.name().equals("char");
     }
 
-    private static boolean isNumeric(IrType type) {
-        return type.pointerDepth() == 0 && !isArray(type) && (type.base().equals("int") || type.base().equals("char") || type.base().equals("bool"));
+    private boolean isNumeric(IrType type) {
+        return type.aggregateKind() == null
+            && type.handleTarget() == null
+            && type.pointerDepth() == 0
+            && !isArray(type)
+            && (type.name().equals("int") || type.name().equals("char") || type.name().equals("bool"));
     }
 
-    private static boolean isPointerLike(IrType type) {
+    private boolean isPointerLike(IrType type) {
         return type.pointerDepth() > 0 || isArray(type) || isHandle(type);
     }
 
-    private static boolean isByteSized(IrType type) {
-        return !isArray(type) && type.pointerDepth() == 0 && type.base().equals("char");
+    private boolean isAggregateValue(IrType type) {
+        return type.aggregateKind() != null && type.pointerDepth() == 0 && !isArray(type);
     }
 
-    private static IrType decayIfNeeded(IrType type) {
+    private boolean isByteSized(IrType type) {
+        return !isArray(type) && !isAggregateValue(type) && type.pointerDepth() == 0 && type.aggregateKind() == null && type.name().equals("char");
+    }
+
+    private IrType decayIfNeeded(IrType type) {
         if (!isArray(type)) {
             return type;
         }
-        return new IrType(type.base(), type.pointerDepth() + 1, List.of());
+        return new IrType(type.name(), type.aggregateKind(), type.pointerDepth() + 1, List.of(), type.handleTarget());
     }
 
-    private static IrType elementType(IrType type) {
+    private IrType elementType(IrType type) {
         if (isArray(type)) {
             if (type.arrayLengths().size() == 1) {
-                return new IrType(type.base(), type.pointerDepth(), List.of());
+                return new IrType(type.name(), type.aggregateKind(), type.pointerDepth(), List.of(), type.handleTarget());
             }
-            return new IrType(type.base(), type.pointerDepth(), type.arrayLengths().subList(1, type.arrayLengths().size()));
+            return new IrType(type.name(), type.aggregateKind(), type.pointerDepth(), type.arrayLengths().subList(1, type.arrayLengths().size()), type.handleTarget());
         }
         if (type.pointerDepth() > 0) {
-            return new IrType(type.base(), type.pointerDepth() - 1, List.of());
+            return new IrType(type.name(), type.aggregateKind(), type.pointerDepth() - 1, List.of(), type.handleTarget());
         }
         if (isHandle(type)) {
+            if (type.handleTarget() != null) {
+                return type.handleTarget();
+            }
             return new IrType("char", 0, List.of());
         }
         throw new IllegalStateException("Type is not indexable");
     }
 
-    private static IrType addressOf(IrType type) {
-        return new IrType(type.base(), type.pointerDepth() + 1, List.of());
+    private IrType addressOf(IrType type) {
+        return new IrType(type.name(), type.aggregateKind(), type.pointerDepth() + 1, List.of(), type.handleTarget());
     }
 
     private static int parseNumeric(String lexeme) {
@@ -1230,7 +1262,75 @@ public final class Tms9900CodeGenerator {
         return "$$samsPage_" + dataPageId;
     }
 
-    private static final class FunctionEmitter {
+    private boolean returnsAddressAsValue(IrType type) {
+        return isArray(type) || isHandle(type);
+    }
+
+    private IrType memberType(IrType aggregateType, String member) {
+        AggregateMemberLayout memberLayout = aggregateLayout(aggregateType).membersByName().get(member);
+        if (memberLayout == null) {
+            throw new IllegalStateException("Unknown member '" + member + "' on " + aggregateType.describe());
+        }
+        return memberLayout.type();
+    }
+
+    private int memberOffset(IrType aggregateType, String member) {
+        AggregateMemberLayout memberLayout = aggregateLayout(aggregateType).membersByName().get(member);
+        if (memberLayout == null) {
+            throw new IllegalStateException("Unknown member '" + member + "' on " + aggregateType.describe());
+        }
+        return memberLayout.offset();
+    }
+
+    private AggregateLayoutInfo aggregateLayout(IrType type) {
+        if (type.aggregateKind() == null) {
+            throw new IllegalStateException("Type is not an aggregate: " + type.describe());
+        }
+        AggregateKey key = new AggregateKey(type.aggregateKind(), type.name());
+        AggregateLayoutInfo cached = aggregateLayouts.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        if (!aggregateLayoutInProgress.add(key)) {
+            throw new UnsupportedOperationException("Recursive aggregate layout is not supported for " + key.describe());
+        }
+
+        AggregateTypeIr aggregate = aggregateTypes.get(key);
+        if (aggregate == null) {
+            throw new IllegalStateException("Unknown aggregate type " + key.describe());
+        }
+
+        int alignment = 1;
+        int size = 0;
+        int runningOffset = 0;
+        Map<String, AggregateMemberLayout> membersByName = new LinkedHashMap<>();
+        for (ModuleIr.AggregateMemberIr member : aggregate.members()) {
+            int memberAlignment = storageAlignment(member.type());
+            int memberSize = storageSize(member.type());
+            alignment = Math.max(alignment, memberAlignment);
+
+            int memberOffset;
+            if (aggregate.kind() == AggregateKind.STRUCT) {
+                runningOffset = align(runningOffset, memberAlignment);
+                memberOffset = runningOffset;
+                runningOffset += memberSize;
+                size = runningOffset;
+            } else {
+                memberOffset = 0;
+                size = Math.max(size, memberSize);
+            }
+
+            membersByName.put(member.name(), new AggregateMemberLayout(member.name(), member.type(), memberOffset));
+        }
+
+        size = align(size, alignment);
+        AggregateLayoutInfo layout = new AggregateLayoutInfo(key, size, alignment, Map.copyOf(membersByName));
+        aggregateLayouts.put(key, layout);
+        aggregateLayoutInProgress.remove(key);
+        return layout;
+    }
+
+    private final class FunctionEmitter {
         private final FunctionIr function;
         private final FunctionBuilder builder;
         private final Map<String, Tms9900Module.NativeImport> importsByName;
@@ -1494,6 +1594,10 @@ public final class Tms9900CodeGenerator {
                 emitIndexedValue(index);
                 return;
             }
+            if (expression instanceof MemberAccessIr memberAccess) {
+                emitMemberValue(memberAccess);
+                return;
+            }
             if (expression instanceof PostfixIr postfix) {
                 IrType rawType = lvalueType(postfix.operand());
                 emitAddress(postfix.operand());
@@ -1539,14 +1643,14 @@ public final class Tms9900CodeGenerator {
                         emitAddress(unary.operand());
                         builder.emit(Asm.mov(Asm.absAddr(FC_CC_DEREF_HANDLE_DISPATCH), Asm.r(REG_WORK)), null);
                         builder.emit(Asm.bl(Asm.ind(REG_WORK)), "handle deref");
-                        if (!isArray(rawType)) {
+                        if (!returnsAddressAsValue(rawType)) {
                             builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
                             emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
                         }
                         return;
                     }
                     emitExpression(unary.operand());
-                    if (!isArray(rawType)) {
+                    if (!returnsAddressAsValue(rawType)) {
                         builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
                         emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
                     }
@@ -1882,7 +1986,7 @@ public final class Tms9900CodeGenerator {
         }
 
         private void emitReferenceValue(ReferenceIr reference) {
-            if (reference.kind() == ReferenceKind.FUNCTION || isArray(reference.type()) || isHandle(reference.type())) {
+            if (reference.kind() == ReferenceKind.FUNCTION || returnsAddressAsValue(reference.type())) {
                 emitAddress(reference);
                 return;
             }
@@ -1896,7 +2000,17 @@ public final class Tms9900CodeGenerator {
         private void emitIndexedValue(IndexIr index) {
             IrType rawType = lvalueType(index);
             emitAddress(index);
-            if (isArray(rawType)) {
+            if (returnsAddressAsValue(rawType)) {
+                return;
+            }
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+            emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
+        }
+
+        private void emitMemberValue(MemberAccessIr memberAccess) {
+            IrType rawType = lvalueType(memberAccess);
+            emitAddress(memberAccess);
+            if (returnsAddressAsValue(rawType)) {
                 return;
             }
             builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
@@ -1904,6 +2018,17 @@ public final class Tms9900CodeGenerator {
         }
 
         private void storeLValue(ExpressionIr target, IrType type) {
+            if (isHandle(type)) {
+                pushResult();
+                emitAddress(target);
+                builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+                popInto(REG_RESULT);
+                builder.emit(Asm.mov(Asm.ind(REG_RESULT), Asm.r(REG_TEMP)), null);
+                builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.ind(REG_WORK)), null);
+                builder.emit(Asm.mov(Asm.idx(2, REG_RESULT), Asm.r(REG_TEMP)), null);
+                builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.idx(2, REG_WORK)), null);
+                return;
+            }
             pushResult();
             emitAddress(target);
             builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
@@ -1930,7 +2055,19 @@ public final class Tms9900CodeGenerator {
                 emitIndexedAddress(index);
                 return;
             }
+            if (expression instanceof MemberAccessIr memberAccess) {
+                emitMemberAddress(memberAccess);
+                return;
+            }
             throw new UnsupportedOperationException("Expression is not addressable");
+        }
+
+        private void emitMemberAddress(MemberAccessIr memberAccess) {
+            emitAddress(memberAccess.target());
+            int offset = memberOffset(lvalueType(memberAccess.target()), memberAccess.member());
+            if (offset != 0) {
+                builder.emit(Asm.ai(REG_RESULT, offset), null);
+            }
         }
 
         private void emitReferenceAddress(ReferenceIr reference) {
@@ -2056,6 +2193,9 @@ public final class Tms9900CodeGenerator {
             if (expression instanceof IndexIr index) {
                 return decayIfNeeded(lvalueType(index));
             }
+            if (expression instanceof MemberAccessIr memberAccess) {
+                return decayIfNeeded(lvalueType(memberAccess));
+            }
             if (expression instanceof PostfixIr postfix) {
                 return decayIfNeeded(lvalueType(postfix.operand()));
             }
@@ -2077,6 +2217,9 @@ public final class Tms9900CodeGenerator {
             }
             if (expression instanceof IndexIr index) {
                 return elementType(valueType(index.target()));
+            }
+            if (expression instanceof MemberAccessIr memberAccess) {
+                return memberType(lvalueType(memberAccess.target()), memberAccess.member());
             }
             throw new UnsupportedOperationException("Expression is not an lvalue");
         }
@@ -2110,8 +2253,8 @@ public final class Tms9900CodeGenerator {
             }
         }
 
-        private static boolean isVoid(IrType type) {
-            return type.pointerDepth() == 0 && type.arrayLengths().isEmpty() && type.base().equals("void");
+        private boolean isVoid(IrType type) {
+            return type.pointerDepth() == 0 && type.arrayLengths().isEmpty() && type.aggregateKind() == null && type.handleTarget() == null && type.name().equals("void");
         }
     }
 
@@ -2231,6 +2374,23 @@ public final class Tms9900CodeGenerator {
     }
 
     private record DataPageAssignment(int pageId, int byteOffset, int size) {
+    }
+
+    private record AggregateKey(AggregateKind kind, String name) {
+        private String describe() {
+            return kind.keyword() + " " + name;
+        }
+    }
+
+    private record AggregateMemberLayout(String name, IrType type, int offset) {
+    }
+
+    private record AggregateLayoutInfo(
+        AggregateKey key,
+        int size,
+        int alignment,
+        Map<String, AggregateMemberLayout> membersByName
+    ) {
     }
 
     private static final class TrampolineData {

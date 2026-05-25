@@ -18,6 +18,8 @@ public final class Lexer {
         "char",
         "bool",
         "void",
+        "struct",
+        "union",
         "if",
         "else",
         "while",
@@ -44,12 +46,13 @@ public final class Lexer {
         "&&",
         "||",
         "++",
-        "--"
+        "--",
+        "->"
     );
 
     private static final Set<Character> ONE_CHAR_SYMBOLS = Set.of(
         '(', ')', '{', '}', '[', ']', ',', ';',
-        '=', '+', '-', '*', '/', '%', '!', '&', '<', '>'
+        '=', '+', '-', '*', '/', '%', '!', '&', '<', '>', '.'
     );
 
     public List<Token> tokenize(SourceFile sourceFile) {

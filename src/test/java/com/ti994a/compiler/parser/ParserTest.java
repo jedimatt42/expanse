@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 
 import com.ti994a.compiler.ast.AssignmentExpression;
+import com.ti994a.compiler.ast.AggregateDefinition;
+import com.ti994a.compiler.ast.AggregateKind;
 import com.ti994a.compiler.ast.BinaryExpression;
 import com.ti994a.compiler.ast.BooleanLiteralExpression;
 import com.ti994a.compiler.ast.CallExpression;
@@ -17,6 +19,7 @@ import com.ti994a.compiler.ast.GlobalVariableDeclaration;
 import com.ti994a.compiler.ast.IdentifierExpression;
 import com.ti994a.compiler.ast.IfStatement;
 import com.ti994a.compiler.ast.IndexExpression;
+import com.ti994a.compiler.ast.MemberAccessExpression;
 import com.ti994a.compiler.ast.PostfixExpression;
 import com.ti994a.compiler.ast.UnaryExpression;
 import com.ti994a.compiler.ast.IntegerLiteralExpression;
@@ -174,6 +177,40 @@ class ParserTest {
         PostfixExpression postInc = assertInstanceOf(PostfixExpression.class, deref.operand());
         assertEquals("++", postInc.operator());
         assertEquals("p", assertInstanceOf(IdentifierExpression.class, postInc.operand()).name());
+    }
+
+    @Test
+    void parsesAggregateDefinitionsAndMemberAccess() {
+        TranslationUnit unit = parse(
+            "struct Node { char tag; int value; }; "
+                + "union Bits { char c; int i; }; "
+                + "int main() { struct Node node; handle<struct Node> h; node.value = h->value; return node.value; }"
+        );
+
+        AggregateDefinition structDef = assertInstanceOf(AggregateDefinition.class, unit.declarations().get(0));
+        assertEquals(AggregateKind.STRUCT, structDef.kind());
+        assertEquals("Node", structDef.name());
+        assertEquals(2, structDef.members().size());
+        assertEquals("value", structDef.members().get(1).declarator().name());
+
+        AggregateDefinition unionDef = assertInstanceOf(AggregateDefinition.class, unit.declarations().get(1));
+        assertEquals(AggregateKind.UNION, unionDef.kind());
+
+        FunctionDefinition function = assertInstanceOf(FunctionDefinition.class, unit.declarations().get(2));
+        VariableDeclarationStatement handleDecl = assertInstanceOf(VariableDeclarationStatement.class, function.body().statements().get(1));
+        assertEquals("handle", handleDecl.declaration().type().name());
+        assertEquals(AggregateKind.STRUCT, handleDecl.declaration().type().handleTarget().aggregateKind());
+        assertEquals("Node", handleDecl.declaration().type().handleTarget().name());
+
+        ExpressionStatement assignmentStatement = assertInstanceOf(ExpressionStatement.class, function.body().statements().get(2));
+        AssignmentExpression assignment = assertInstanceOf(AssignmentExpression.class, assignmentStatement.expression());
+        MemberAccessExpression left = assertInstanceOf(MemberAccessExpression.class, assignment.target());
+        assertEquals("value", left.member());
+        MemberAccessExpression right = assertInstanceOf(MemberAccessExpression.class, assignment.value());
+        assertEquals("value", right.member());
+        UnaryExpression deref = assertInstanceOf(UnaryExpression.class, right.target());
+        assertEquals("*", deref.operator());
+        assertEquals("h", assertInstanceOf(IdentifierExpression.class, deref.operand()).name());
     }
 
     @Test

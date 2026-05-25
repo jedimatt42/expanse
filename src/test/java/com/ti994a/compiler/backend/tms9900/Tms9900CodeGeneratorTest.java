@@ -433,6 +433,24 @@ class Tms9900CodeGeneratorTest {
         ));
     }
 
+    @Test
+    void emitsMemberOffsetForPointerAndHandleAggregateAccess() {
+        Tms9900Module module = generate(
+            "struct Node { char tag; int value; }; "
+                + "int main() { struct Node node; struct Node* p = &node; handle<struct Node> h; p->value = 7; h->value = p->value; return h->value; }"
+        );
+
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertTrue(main.instructions().stream().anyMatch(instruction ->
+            instruction.mnemonic().equals("AI") && instruction.operands().equals(List.of("R1", ">0002"))
+        ), "member access should add the aligned field offset");
+        assertContainsSequence(main, List.of(
+            instruction("MOV", "@>2036", "R2"),
+            instruction("BL", "*R2"),
+            instruction("AI", "R1", ">0002")
+        ));
+    }
+
     private Tms9900Module generate(String source) {
         TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.fc", source)));
         ModuleIr ir = analyzer.analyze(unit);
