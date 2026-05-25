@@ -105,6 +105,16 @@ class LexerTest {
     }
 
     @Test
+    void tokenizesSwitchKeywordsAndCaseColon() {
+        String source = "switch (x) { case 1: default: break; }";
+
+        List<Token> tokens = lexer.tokenize(new SourceFile("sample.fc", source));
+
+        assertEquals(List.of("switch", "(", "x", ")", "{", "case", "1", ":", "default", ":", "break", ";", "}", ""),
+            tokens.stream().map(Token::lexeme).toList());
+    }
+
+    @Test
     void rejectsUnsupportedEscape() {
         LexerException exception = assertThrows(
             LexerException.class,

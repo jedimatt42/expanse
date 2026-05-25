@@ -8,8 +8,10 @@ import com.ti994a.compiler.ast.AggregateDefinition;
 import com.ti994a.compiler.ast.AggregateKind;
 import com.ti994a.compiler.ast.BinaryExpression;
 import com.ti994a.compiler.ast.BooleanLiteralExpression;
+import com.ti994a.compiler.ast.CaseStatement;
 import com.ti994a.compiler.ast.CallExpression;
 import com.ti994a.compiler.ast.CompoundStatement;
+import com.ti994a.compiler.ast.DefaultStatement;
 import com.ti994a.compiler.ast.ExpressionStatement;
 import com.ti994a.compiler.ast.ExpressionInitializer;
 import com.ti994a.compiler.ast.ForStatement;
@@ -24,6 +26,7 @@ import com.ti994a.compiler.ast.PostfixExpression;
 import com.ti994a.compiler.ast.UnaryExpression;
 import com.ti994a.compiler.ast.IntegerLiteralExpression;
 import com.ti994a.compiler.ast.ReturnStatement;
+import com.ti994a.compiler.ast.SwitchStatement;
 import com.ti994a.compiler.ast.TranslationUnit;
 import com.ti994a.compiler.ast.VariableDeclarationForInitializer;
 import com.ti994a.compiler.ast.VariableDeclarationStatement;
@@ -211,6 +214,29 @@ class ParserTest {
         UnaryExpression deref = assertInstanceOf(UnaryExpression.class, right.target());
         assertEquals("*", deref.operator());
         assertEquals("h", assertInstanceOf(IdentifierExpression.class, deref.operand()).name());
+    }
+
+    @Test
+    void parsesSwitchCaseDefaultAndFallthroughLabels() {
+        TranslationUnit unit = parse("int main() { switch (x) { case 1: case 2: y = 3; break; default: y = 4; } return y; }");
+
+        FunctionDefinition function = assertInstanceOf(FunctionDefinition.class, unit.declarations().get(0));
+        SwitchStatement switchStatement = assertInstanceOf(SwitchStatement.class, function.body().statements().get(0));
+        IdentifierExpression condition = assertInstanceOf(IdentifierExpression.class, switchStatement.expression());
+        assertEquals("x", condition.name());
+
+        CompoundStatement body = assertInstanceOf(CompoundStatement.class, switchStatement.body());
+        CaseStatement caseOne = assertInstanceOf(CaseStatement.class, body.statements().get(0));
+        IntegerLiteralExpression one = assertInstanceOf(IntegerLiteralExpression.class, caseOne.value());
+        assertEquals("1", one.lexeme());
+
+        CaseStatement caseTwo = assertInstanceOf(CaseStatement.class, caseOne.statement());
+        IntegerLiteralExpression two = assertInstanceOf(IntegerLiteralExpression.class, caseTwo.value());
+        assertEquals("2", two.lexeme());
+
+        DefaultStatement defaultStatement = assertInstanceOf(DefaultStatement.class, body.statements().get(2));
+        ExpressionStatement defaultExpr = assertInstanceOf(ExpressionStatement.class, defaultStatement.statement());
+        assertInstanceOf(AssignmentExpression.class, defaultExpr.expression());
     }
 
     @Test

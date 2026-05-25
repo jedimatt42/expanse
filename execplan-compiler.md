@@ -64,7 +64,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 - [x] `++`/`--` (pre/post increment and decrement).
 - [x] `struct` / `union` type definitions and member access (`.` and `->`).
-- [ ] `switch` / `case` / `default` with fall-through and `break`.
+- [x] `switch` / `case` / `default` with fall-through and `break`.
 - [ ] `typedef` type aliases.
 - [ ] `enum` constants.
 - [ ] 32-bit (`long` / `int32_t`) integer arithmetic and comparisons.
@@ -111,6 +111,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Phase 5 is complete. SAMS-aware native layout is the default output mode. The compiler produces SAMS-native executables with banked code in 8K banks at `0xA000-0xBFFF` and data at `0xC000+`. Cross-bank calls use the FC SAMS trampoline (`>2004`). Forced function-to-bank assignment via `--bank <function>:<bankId>` CLI flag enables testing of cross-bank trampolines. Functions exceeding 8 KB are automatically split at instruction boundaries into continuation pieces that span multiple banks, linked by `LI R9, <cont>; B *R9`.
 - `++`/`--` (pre/post increment and decrement) are now implemented across the full pipeline: lexer, parser, AST, sema, IR, and TMS9900 code generation. Prefix uses `UnaryIr` (existing node), postfix uses a new `PostfixIr` node. The backend emits `INC`/`DEC` instructions and handles postfix value preservation via stack save/restore.
 - `struct`/`union` definitions and member access are now implemented across the full pipeline. The parser accepts file-scope aggregate definitions, `.` and `->`, aggregate-typed locals/globals, and typed heap handles via `handle<struct Name>` / `handle<union Name>`. Semantic analysis validates aggregate references and member names, allows member access through aggregate lvalues, pointers, and typed handles, and still rejects aggregate pass/return-by-value. `ModuleIr` now carries aggregate definitions and member-access expressions, and the TMS9900 backend computes aggregate size, alignment, and member offsets for pointer and handle-based field access.
+- `switch`/`case`/`default` are now implemented across the full pipeline. The lexer recognizes the new keywords and `:` labels, the parser builds `SwitchStatement`/`CaseStatement`/`DefaultStatement`, semantic analysis validates numeric switch expressions, integer constant case values, duplicate-case/default errors, and `break` inside switches, `ModuleIr` carries lowered `SwitchIr`/`CaseIr`/`DefaultIr`, and the TMS9900 backend emits compare-and-branch dispatch plus labeled fall-through blocks.
 - Automatic function splitting across SAMS banks: single functions exceeding 8 KB are split at instruction boundaries into continuation pieces, each in a separate bank, entered via `BL @<cont_name>` through the existing SAMS trampoline mechanism.
 - Fixed a comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation`: the `<`, `<=`, `>`, `>=` dispatch entries used the wrong TMS9900 branch mnemonics. Because `C R1,R2` computes `right - left` (R1=right, R2=left from `emitBinary`), `JLT` tests `right < left`, but `<` needs `left < right`. Fixed by swapping to the correct opposite condition: `<` → `JGT`, `<=` → `JHE`, `>` → `JLT`, `>=` → `JLE`.
 
@@ -157,6 +158,10 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-05-25
+
+- **Phase 7 item 3 complete** — `switch`/`case`/`default` implemented across lexer, parser, AST, semantic analysis, IR, and TMS9900 code generation. Added `:` tokenization plus the new keywords, `SwitchStatement`/`CaseStatement`/`DefaultStatement` AST nodes, semantic validation for numeric switch expressions, integer constant case labels, duplicate-case/default rejection, and `break` inside switches. `ModuleIr` now carries `SwitchIr`/`CaseIr`/`DefaultIr`, and the backend emits `CI`/`JEQ` dispatch branches into labeled case blocks so fall-through works naturally. Added focused lexer/parser/sema/IR/codegen tests.
 
 ### 2026-05-24
 

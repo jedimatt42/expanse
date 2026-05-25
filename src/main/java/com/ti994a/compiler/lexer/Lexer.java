@@ -22,6 +22,9 @@ public final class Lexer {
         "union",
         "if",
         "else",
+        "switch",
+        "case",
+        "default",
         "while",
         "for",
         "return",
@@ -52,7 +55,7 @@ public final class Lexer {
 
     private static final Set<Character> ONE_CHAR_SYMBOLS = Set.of(
         '(', ')', '{', '}', '[', ']', ',', ';',
-        '=', '+', '-', '*', '/', '%', '!', '&', '<', '>', '.'
+        ':', '=', '+', '-', '*', '/', '%', '!', '&', '<', '>', '.'
     );
 
     public List<Token> tokenize(SourceFile sourceFile) {

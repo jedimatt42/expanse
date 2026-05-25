@@ -10,10 +10,12 @@ import com.ti994a.compiler.ast.BinaryExpression;
 import com.ti994a.compiler.ast.BooleanLiteralExpression;
 import com.ti994a.compiler.ast.BreakStatement;
 import com.ti994a.compiler.ast.CallExpression;
+import com.ti994a.compiler.ast.CaseStatement;
 import com.ti994a.compiler.ast.CharacterLiteralExpression;
 import com.ti994a.compiler.ast.CommaExpression;
 import com.ti994a.compiler.ast.CompoundStatement;
 import com.ti994a.compiler.ast.ContinueStatement;
+import com.ti994a.compiler.ast.DefaultStatement;
 import com.ti994a.compiler.ast.Declarator;
 import com.ti994a.compiler.ast.Expression;
 import com.ti994a.compiler.ast.ExpressionForInitializer;
@@ -37,6 +39,7 @@ import com.ti994a.compiler.ast.PostfixExpression;
 import com.ti994a.compiler.ast.ReturnStatement;
 import com.ti994a.compiler.ast.Statement;
 import com.ti994a.compiler.ast.StringLiteralExpression;
+import com.ti994a.compiler.ast.SwitchStatement;
 import com.ti994a.compiler.ast.TranslationUnit;
 import com.ti994a.compiler.ast.TypeName;
 import com.ti994a.compiler.ast.UnaryExpression;
@@ -52,6 +55,8 @@ import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.HashSet;
+import java.util.Set;
 
 public final class SemanticAnalyzer {
     private final ApiRegistry apiRegistry = new ApiRegistry();
@@ -61,6 +66,7 @@ public final class SemanticAnalyzer {
     private final Deque<Map<String, VariableSymbol>> scopes = new ArrayDeque<>();
 
     private FunctionSymbol currentFunction;
+    private int breakDepth;
     private int loopDepth;
 
     public ModuleIr analyze(TranslationUnit translationUnit) {
@@ -69,6 +75,7 @@ public final class SemanticAnalyzer {
         globals.clear();
         scopes.clear();
         currentFunction = null;
+        breakDepth = 0;
         loopDepth = 0;
 
         collectAggregateSymbols(translationUnit);
@@ -215,19 +222,19 @@ public final class SemanticAnalyzer {
             declareLocal(parameter.declarator().name(), parameterType);
         }
 
-        analyzeCompoundStatement(definition.body(), false);
+        analyzeCompoundStatement(definition.body(), false, null);
 
         popScope();
         currentFunction = null;
     }
 
-    private void analyzeCompoundStatement(CompoundStatement compoundStatement, boolean createScope) {
+    private void analyzeCompoundStatement(CompoundStatement compoundStatement, boolean createScope, SwitchContext switchContext) {
         if (createScope) {
             pushScope();
         }
 
         for (Statement statement : compoundStatement.statements()) {
-            analyzeStatement(statement);
+            analyzeStatement(statement, switchContext);
         }
 
         if (createScope) {
@@ -235,24 +242,62 @@ public final class SemanticAnalyzer {
         }
     }
 
-    private void analyzeStatement(Statement statement) {
+    private void analyzeStatement(Statement statement, SwitchContext switchContext) {
         if (statement instanceof CompoundStatement compoundStatement) {
-            analyzeCompoundStatement(compoundStatement, true);
+            analyzeCompoundStatement(compoundStatement, true, switchContext);
             return;
         }
         if (statement instanceof IfStatement ifStatement) {
             requireConditionType(analyzeExpression(ifStatement.condition(), true), "if condition");
-            analyzeStatement(ifStatement.thenBranch());
+            analyzeStatement(ifStatement.thenBranch(), switchContext);
             if (ifStatement.elseBranch() != null) {
-                analyzeStatement(ifStatement.elseBranch());
+                analyzeStatement(ifStatement.elseBranch(), switchContext);
             }
+            return;
+        }
+        if (statement instanceof SwitchStatement switchStatement) {
+            ExpressionInfo expression = analyzeExpression(switchStatement.expression(), true);
+            if (!expression.type().isNumeric()) {
+                throw error("switch expression must be numeric");
+            }
+            breakDepth++;
+            analyzeStatement(switchStatement.body(), new SwitchContext());
+            breakDepth--;
+            return;
+        }
+        if (statement instanceof CaseStatement caseStatement) {
+            if (switchContext == null) {
+                throw error("case used outside of a switch");
+            }
+            ExpressionInfo value = analyzeExpression(caseStatement.value(), true);
+            if (!value.type().isNumeric()) {
+                throw error("case value must be an integer constant expression");
+            }
+            int constant = evaluateCaseValue(caseStatement.value());
+            if (!switchContext.caseValues.add(constant)) {
+                throw error("duplicate case value " + constant);
+            }
+            analyzeStatement(caseStatement.statement(), switchContext);
+            return;
+        }
+        if (statement instanceof DefaultStatement defaultStatement) {
+            if (switchContext == null) {
+                throw error("default used outside of a switch");
+            }
+            if (switchContext.hasDefault) {
+                throw error("switch may contain only one default label");
+            }
+            switchContext.hasDefault = true;
+            analyzeStatement(defaultStatement.statement(), switchContext);
             return;
         }
         if (statement instanceof WhileStatement whileStatement) {
             requireConditionType(analyzeExpression(whileStatement.condition(), true), "while condition");
+            breakDepth++;
             loopDepth++;
-            analyzeStatement(whileStatement.body());
+            analyzeStatement(whileStatement.body(), switchContext);
             loopDepth--;
+            breakDepth--;
             return;
         }
         if (statement instanceof ForStatement forStatement) {
@@ -268,9 +313,11 @@ public final class SemanticAnalyzer {
             if (forStatement.update() != null) {
                 analyzeExpression(forStatement.update(), true);
             }
+            breakDepth++;
             loopDepth++;
-            analyzeStatement(forStatement.body());
+            analyzeStatement(forStatement.body(), switchContext);
             loopDepth--;
+            breakDepth--;
             popScope();
             return;
         }
@@ -279,8 +326,8 @@ public final class SemanticAnalyzer {
             return;
         }
         if (statement instanceof BreakStatement) {
-            if (loopDepth == 0) {
-                throw error("break used outside of a loop");
+            if (breakDepth == 0) {
+                throw error("break used outside of a loop or switch");
             }
             return;
         }
@@ -316,6 +363,70 @@ public final class SemanticAnalyzer {
 
         ExpressionInfo value = analyzeExpression(returnStatement.expression(), true);
         requireAssignable(returnType, value.type(), "return value");
+    }
+
+    private int evaluateCaseValue(Expression expression) {
+        if (expression instanceof IntegerLiteralExpression integerLiteralExpression) {
+            return parseIntegerLiteral(integerLiteralExpression.lexeme());
+        }
+        if (expression instanceof CharacterLiteralExpression characterLiteralExpression) {
+            return parseCharacterLiteral(characterLiteralExpression.lexeme());
+        }
+        if (expression instanceof BooleanLiteralExpression booleanLiteralExpression) {
+            return booleanLiteralExpression.value() ? 1 : 0;
+        }
+        if (expression instanceof UnaryExpression unaryExpression) {
+            int operand = evaluateCaseValue(unaryExpression.operand());
+            return switch (unaryExpression.operator()) {
+                case "+" -> operand;
+                case "-" -> -operand;
+                case "!" -> operand == 0 ? 1 : 0;
+                default -> throw error("case value must be an integer constant expression");
+            };
+        }
+        if (expression instanceof BinaryExpression binaryExpression) {
+            int left = evaluateCaseValue(binaryExpression.left());
+            int right = evaluateCaseValue(binaryExpression.right());
+            return switch (binaryExpression.operator()) {
+                case "+" -> left + right;
+                case "-" -> left - right;
+                case "*" -> left * right;
+                case "/" -> right == 0 ? 0 : left / right;
+                case "%" -> right == 0 ? 0 : left % right;
+                case "<" -> left < right ? 1 : 0;
+                case "<=" -> left <= right ? 1 : 0;
+                case ">" -> left > right ? 1 : 0;
+                case ">=" -> left >= right ? 1 : 0;
+                case "==" -> left == right ? 1 : 0;
+                case "!=" -> left != right ? 1 : 0;
+                case "&&" -> left != 0 && right != 0 ? 1 : 0;
+                case "||" -> left != 0 || right != 0 ? 1 : 0;
+                default -> throw error("case value must be an integer constant expression");
+            };
+        }
+        throw error("case value must be an integer constant expression");
+    }
+
+    private int parseIntegerLiteral(String lexeme) {
+        return lexeme.startsWith("0x") || lexeme.startsWith("0X")
+            ? Integer.parseInt(lexeme.substring(2), 16)
+            : Integer.parseInt(lexeme, 10);
+    }
+
+    private int parseCharacterLiteral(String lexeme) {
+        if (lexeme.charAt(1) != '\\') {
+            return lexeme.charAt(1);
+        }
+        return switch (lexeme.charAt(2)) {
+            case 'n' -> '\n';
+            case 'r' -> '\r';
+            case 't' -> '\t';
+            case '\\' -> '\\';
+            case '\'' -> '\'';
+            case '"' -> '"';
+            case '0' -> 0;
+            default -> lexeme.charAt(2);
+        };
     }
 
     private void analyzeVariableDeclaration(VariableDeclaration declaration, boolean global) {
@@ -778,6 +889,11 @@ public final class SemanticAnalyzer {
         private static ExpressionInfo forFunction(FunctionType functionType) {
             return new ExpressionInfo(functionType.returnType(), false, false, true);
         }
+    }
+
+    private static final class SwitchContext {
+        private final Set<Integer> caseValues = new HashSet<>();
+        private boolean hasDefault;
     }
 
     private record SemanticType(

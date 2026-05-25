@@ -7,10 +7,12 @@ import com.ti994a.compiler.ast.BinaryExpression;
 import com.ti994a.compiler.ast.BooleanLiteralExpression;
 import com.ti994a.compiler.ast.BreakStatement;
 import com.ti994a.compiler.ast.CallExpression;
+import com.ti994a.compiler.ast.CaseStatement;
 import com.ti994a.compiler.ast.CharacterLiteralExpression;
 import com.ti994a.compiler.ast.CommaExpression;
 import com.ti994a.compiler.ast.CompoundStatement;
 import com.ti994a.compiler.ast.ContinueStatement;
+import com.ti994a.compiler.ast.DefaultStatement;
 import com.ti994a.compiler.ast.Declarator;
 import com.ti994a.compiler.ast.Expression;
 import com.ti994a.compiler.ast.ExpressionForInitializer;
@@ -34,6 +36,7 @@ import com.ti994a.compiler.ast.PostfixExpression;
 import com.ti994a.compiler.ast.ReturnStatement;
 import com.ti994a.compiler.ast.Statement;
 import com.ti994a.compiler.ast.StringLiteralExpression;
+import com.ti994a.compiler.ast.SwitchStatement;
 import com.ti994a.compiler.ast.TranslationUnit;
 import com.ti994a.compiler.ast.TypeName;
 import com.ti994a.compiler.ast.UnaryExpression;
@@ -218,6 +221,15 @@ public final class IrLowerer {
                 ifStatement.elseBranch() == null ? null : lowerStatement(ifStatement.elseBranch())
             );
         }
+        if (statement instanceof SwitchStatement switchStatement) {
+            return new ModuleIr.SwitchIr(lowerExpression(switchStatement.expression()), lowerStatement(switchStatement.body()));
+        }
+        if (statement instanceof CaseStatement caseStatement) {
+            return new ModuleIr.CaseIr(lowerCaseValue(caseStatement.value()), lowerStatement(caseStatement.statement()));
+        }
+        if (statement instanceof DefaultStatement defaultStatement) {
+            return new ModuleIr.DefaultIr(lowerStatement(defaultStatement.statement()));
+        }
         if (statement instanceof WhileStatement whileStatement) {
             return new ModuleIr.WhileIr(lowerExpression(whileStatement.condition()), lowerStatement(whileStatement.body()));
         }
@@ -341,6 +353,70 @@ public final class IrLowerer {
             expressions.add(lowerExpression(nested));
         }
         return new ModuleIr.CommaIr(List.copyOf(expressions));
+    }
+
+    private int lowerCaseValue(Expression expression) {
+        if (expression instanceof IntegerLiteralExpression integerLiteralExpression) {
+            return parseIntegerLiteral(integerLiteralExpression.lexeme());
+        }
+        if (expression instanceof CharacterLiteralExpression characterLiteralExpression) {
+            return parseCharacterLiteral(characterLiteralExpression.lexeme());
+        }
+        if (expression instanceof BooleanLiteralExpression booleanLiteralExpression) {
+            return booleanLiteralExpression.value() ? 1 : 0;
+        }
+        if (expression instanceof UnaryExpression unaryExpression) {
+            int value = lowerCaseValue(unaryExpression.operand());
+            return switch (unaryExpression.operator()) {
+                case "+" -> value;
+                case "-" -> -value;
+                case "!" -> value == 0 ? 1 : 0;
+                default -> throw new IllegalStateException("unsupported case constant operator " + unaryExpression.operator());
+            };
+        }
+        if (expression instanceof BinaryExpression binaryExpression) {
+            int left = lowerCaseValue(binaryExpression.left());
+            int right = lowerCaseValue(binaryExpression.right());
+            return switch (binaryExpression.operator()) {
+                case "+" -> left + right;
+                case "-" -> left - right;
+                case "*" -> left * right;
+                case "/" -> right == 0 ? 0 : left / right;
+                case "%" -> right == 0 ? 0 : left % right;
+                case "<" -> left < right ? 1 : 0;
+                case "<=" -> left <= right ? 1 : 0;
+                case ">" -> left > right ? 1 : 0;
+                case ">=" -> left >= right ? 1 : 0;
+                case "==" -> left == right ? 1 : 0;
+                case "!=" -> left != right ? 1 : 0;
+                case "&&" -> left != 0 && right != 0 ? 1 : 0;
+                case "||" -> left != 0 || right != 0 ? 1 : 0;
+                default -> throw new IllegalStateException("unsupported case constant operator " + binaryExpression.operator());
+            };
+        }
+        throw new IllegalStateException("unsupported case constant expression " + expression.getClass().getSimpleName());
+    }
+
+    private int parseIntegerLiteral(String lexeme) {
+        return lexeme.startsWith("0x") || lexeme.startsWith("0X")
+            ? Integer.parseInt(lexeme.substring(2), 16)
+            : Integer.parseInt(lexeme, 10);
+    }
+
+    private int parseCharacterLiteral(String lexeme) {
+        if (lexeme.charAt(1) != '\\') {
+            return lexeme.charAt(1);
+        }
+        return switch (lexeme.charAt(2)) {
+            case 'n' -> '\n';
+            case 'r' -> '\r';
+            case 't' -> '\t';
+            case '\\' -> '\\';
+            case '\'' -> '\'';
+            case '"' -> '"';
+            case '0' -> 0;
+            default -> lexeme.charAt(2);
+        };
     }
 
     private ModuleIr.IrType toIrType(TypeName typeName, int pointerDepth) {

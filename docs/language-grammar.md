@@ -220,6 +220,9 @@ Version 1 restriction:
 statement =
     compound-statement
   | if-statement
+  | switch-statement
+  | case-statement
+  | default-statement
   | while-statement
   | for-statement
   | return-statement
@@ -234,6 +237,15 @@ compound-statement =
 if-statement =
     "if" , "(" , expression , ")" , statement ,
     [ "else" , statement ] ;
+
+switch-statement =
+    "switch" , "(" , expression , ")" , statement ;
+
+case-statement =
+    "case" , expression , ":" , statement ;
+
+default-statement =
+    "default" , ":" , statement ;
 
 while-statement =
     "while" , "(" , expression , ")" , statement ;
@@ -369,14 +381,15 @@ primary-expression =
 
 ### Control Flow
 
-- `break` exits the nearest `while` or `for`
+- `switch` dispatches to the matching `case` label or `default`; execution then falls through until a `break` or the end of the switch body
+- `case` values must be unique integer constant expressions, and each `switch` may contain at most one `default`
+- `break` exits the nearest `while`, `for`, or `switch`
 - `continue` advances the nearest `while` or `for`
 
 ## Not In Version 1
 
 - `enum`
 - `typedef`
-- `switch`
 - `goto`
 - function pointers
 - variadic functions

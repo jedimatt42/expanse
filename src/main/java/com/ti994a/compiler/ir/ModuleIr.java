@@ -79,13 +79,22 @@ public record ModuleIr(List<AggregateTypeIr> aggregates, List<FunctionIr> functi
         FUNCTION
     }
 
-    public sealed interface StatementIr permits BlockIr, IfIr, WhileIr, ForIr, ReturnIr, BreakIr, ContinueIr, ExpressionStatementIr, VariableDeclarationStatementIr {
+    public sealed interface StatementIr permits BlockIr, IfIr, SwitchIr, CaseIr, DefaultIr, WhileIr, ForIr, ReturnIr, BreakIr, ContinueIr, ExpressionStatementIr, VariableDeclarationStatementIr {
     }
 
     public record BlockIr(List<StatementIr> statements) implements StatementIr {
     }
 
     public record IfIr(ExpressionIr condition, StatementIr thenBranch, StatementIr elseBranch) implements StatementIr {
+    }
+
+    public record SwitchIr(ExpressionIr expression, StatementIr body) implements StatementIr {
+    }
+
+    public record CaseIr(int value, StatementIr statement) implements StatementIr {
+    }
+
+    public record DefaultIr(StatementIr statement) implements StatementIr {
     }
 
     public record WhileIr(ExpressionIr condition, StatementIr body) implements StatementIr {

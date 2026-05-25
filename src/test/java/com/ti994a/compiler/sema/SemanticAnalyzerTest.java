@@ -48,7 +48,7 @@ class SemanticAnalyzerTest {
             () -> analyze("int main() { break; return 0; }")
         );
 
-        assertEquals("break used outside of a loop", exception.getMessage());
+        assertEquals("break used outside of a loop or switch", exception.getMessage());
     }
 
     @Test
@@ -224,6 +224,39 @@ class SemanticAnalyzerTest {
         );
 
         assertEquals("struct Node has no member 'missing'", exception.getMessage());
+    }
+
+    @Test
+    void acceptsSwitchCaseDefaultAndBreak() {
+        ModuleIr module = analyze("int main() { int x = 2; int y = 0; switch (x) { case 1: y = 1; break; case 2: y = 2; default: y = y + 1; break; } return y; }");
+        assertEquals(1, module.functions().size());
+    }
+
+    @Test
+    void rejectsCaseOutsideSwitch() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int main() { case 1: return 0; }")
+        );
+        assertEquals("case used outside of a switch", exception.getMessage());
+    }
+
+    @Test
+    void rejectsDuplicateCaseValues() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int main() { switch (1) { case 1: return 1; case 1: return 2; } }")
+        );
+        assertEquals("duplicate case value 1", exception.getMessage());
+    }
+
+    @Test
+    void rejectsMultipleDefaultLabels() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int main() { switch (1) { default: return 1; default: return 2; } }")
+        );
+        assertEquals("switch may contain only one default label", exception.getMessage());
     }
 
     private ModuleIr analyze(String source) {

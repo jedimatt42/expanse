@@ -117,6 +117,18 @@ class Tms9900CodeGeneratorTest {
     }
 
     @Test
+    void emitsSwitchComparisonsAndFallthroughCode() {
+        Tms9900Module module = generate(
+            "int main() { int x = 2; int y = 0; switch (x) { case 1: y = 1; break; case 2: y = 2; default: y = y + 1; break; } return y; }"
+        );
+        Tms9900Module.NativeFunction main = function(module, "main");
+
+        assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("CI") && i.operands().equals(List.of("R1", ">0001"))));
+        assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("CI") && i.operands().equals(List.of("R1", ">0002"))));
+        assertTrue(main.instructions().stream().filter(i -> i.mnemonic().equals("JEQ")).count() >= 2);
+    }
+
+    @Test
     void inlinePageSwitchBetweenPagedGlobals() {
         // pad[4096] → pages 0-1, pad2[4096] → pages 2-3
         // a at offset 16384 (page 4), pad3[4095] fills rest of page 4 + all of page 5

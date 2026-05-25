@@ -10,9 +10,11 @@ import com.ti994a.compiler.ir.ModuleIr.BlockIr;
 import com.ti994a.compiler.ir.ModuleIr.BooleanLiteralIr;
 import com.ti994a.compiler.ir.ModuleIr.BreakIr;
 import com.ti994a.compiler.ir.ModuleIr.CallIr;
+import com.ti994a.compiler.ir.ModuleIr.CaseIr;
 import com.ti994a.compiler.ir.ModuleIr.CharacterLiteralIr;
 import com.ti994a.compiler.ir.ModuleIr.CommaIr;
 import com.ti994a.compiler.ir.ModuleIr.ContinueIr;
+import com.ti994a.compiler.ir.ModuleIr.DefaultIr;
 import com.ti994a.compiler.ir.ModuleIr.ExpressionForInitializerIr;
 import com.ti994a.compiler.ir.ModuleIr.ExpressionInitializerIr;
 import com.ti994a.compiler.ir.ModuleIr.ExpressionIr;
@@ -34,6 +36,7 @@ import com.ti994a.compiler.ir.ModuleIr.ParameterIr;
 import com.ti994a.compiler.ir.ModuleIr.ReferenceIr;
 import com.ti994a.compiler.ir.ModuleIr.ReferenceKind;
 import com.ti994a.compiler.ir.ModuleIr.ReturnIr;
+import com.ti994a.compiler.ir.ModuleIr.SwitchIr;
 import com.ti994a.compiler.ir.ModuleIr.StatementIr;
 import com.ti994a.compiler.ir.ModuleIr.StringLiteralIr;
 import com.ti994a.compiler.ir.ModuleIr.UnaryIr;
@@ -1339,7 +1342,9 @@ public final class Tms9900CodeGenerator {
         private final Map<String, Integer> symbolDataPages;
         private final Map<String, Integer> parameterOffsets = new LinkedHashMap<>();
         private final Map<String, Integer> localOffsets = new LinkedHashMap<>();
-        private final Deque<LoopLabels> loopStack = new ArrayDeque<>();
+        private final Deque<Label> breakStack = new ArrayDeque<>();
+        private final Deque<Label> continueStack = new ArrayDeque<>();
+        private final Deque<SwitchDispatch> switchStack = new ArrayDeque<>();
         private final int frameSize;
         private final int pageSaveFrameOffset;
         private final int primaryDataPageId;
@@ -1459,16 +1464,34 @@ public final class Tms9900CodeGenerator {
                 }
                 return;
             }
+            if (statement instanceof SwitchIr switchIr) {
+                emitSwitch(switchIr);
+                return;
+            }
+            if (statement instanceof CaseIr caseIr) {
+                builder.mark(switchStack.peek().caseLabels().get(caseIr.value()));
+                emitStatement(caseIr.statement());
+                return;
+            }
+            if (statement instanceof DefaultIr defaultIr) {
+                if (switchStack.peek().defaultLabel() != null) {
+                    builder.mark(switchStack.peek().defaultLabel());
+                }
+                emitStatement(defaultIr.statement());
+                return;
+            }
             if (statement instanceof WhileIr whileIr) {
                 Label start = builder.label();
                 Label end = builder.label();
-                loopStack.push(new LoopLabels(start, end));
+                continueStack.push(start);
+                breakStack.push(end);
                 builder.mark(start);
                 emitBranchIfZero(whileIr.condition(), end);
                 emitStatement(whileIr.body());
                 builder.emit(Asm.jmp(start.id()), null);
                 builder.mark(end);
-                loopStack.pop();
+                breakStack.pop();
+                continueStack.pop();
                 return;
             }
             if (statement instanceof ForIr forIr) {
@@ -1476,7 +1499,8 @@ public final class Tms9900CodeGenerator {
                 Label update = builder.label();
                 Label end = builder.label();
                 emitForInitializer(forIr.initializer());
-                loopStack.push(new LoopLabels(update, end));
+                continueStack.push(update);
+                breakStack.push(end);
                 builder.mark(start);
                 if (forIr.condition() != null) {
                     emitBranchIfZero(forIr.condition(), end);
@@ -1488,7 +1512,8 @@ public final class Tms9900CodeGenerator {
                 }
                 builder.emit(Asm.jmp(start.id()), null);
                 builder.mark(end);
-                loopStack.pop();
+                breakStack.pop();
+                continueStack.pop();
                 return;
             }
             if (statement instanceof ReturnIr returnIr) {
@@ -1501,11 +1526,11 @@ public final class Tms9900CodeGenerator {
                 return;
             }
             if (statement instanceof BreakIr) {
-                builder.emit(Asm.jmp(loopStack.peek().breakLabel.id()), null);
+                builder.emit(Asm.jmp(breakStack.peek().id()), null);
                 return;
             }
             if (statement instanceof ContinueIr) {
-                builder.emit(Asm.jmp(loopStack.peek().continueLabel.id()), null);
+                builder.emit(Asm.jmp(continueStack.peek().id()), null);
                 return;
             }
             if (statement instanceof ExpressionStatementIr expressionStatement) {
@@ -1523,6 +1548,69 @@ public final class Tms9900CodeGenerator {
                 } else if (declaration.initializer() != null) {
                     throw new UnsupportedOperationException("Non-scalar local initializers are not yet supported");
                 }
+            }
+        }
+
+        private void emitSwitch(SwitchIr switchIr) {
+            Label end = builder.label();
+            SwitchDispatch dispatch = collectSwitchDispatch(switchIr.body());
+
+            emitExpression(switchIr.expression());
+            for (Map.Entry<Integer, Label> entry : dispatch.caseLabels().entrySet()) {
+                builder.emit(Asm.ci(REG_RESULT, entry.getKey()), null);
+                builder.emit(Asm.jeq(entry.getValue().id()), null);
+            }
+            builder.emit(Asm.jmp((dispatch.defaultLabel() == null ? end : dispatch.defaultLabel()).id()), null);
+
+            breakStack.push(end);
+            switchStack.push(dispatch);
+            emitStatement(switchIr.body());
+            switchStack.pop();
+            breakStack.pop();
+            builder.mark(end);
+        }
+
+        private SwitchDispatch collectSwitchDispatch(StatementIr statement) {
+            LinkedHashMap<Integer, Label> caseLabels = new LinkedHashMap<>();
+            DefaultLabelHolder defaultLabelHolder = new DefaultLabelHolder();
+            collectSwitchLabels(statement, caseLabels, defaultLabelHolder);
+            return new SwitchDispatch(Map.copyOf(caseLabels), defaultLabelHolder.label);
+        }
+
+        private void collectSwitchLabels(StatementIr statement, Map<Integer, Label> caseLabels, DefaultLabelHolder defaultLabelHolder) {
+            if (statement instanceof BlockIr block) {
+                for (StatementIr nested : block.statements()) {
+                    collectSwitchLabels(nested, caseLabels, defaultLabelHolder);
+                }
+                return;
+            }
+            if (statement instanceof IfIr ifIr) {
+                collectSwitchLabels(ifIr.thenBranch(), caseLabels, defaultLabelHolder);
+                if (ifIr.elseBranch() != null) {
+                    collectSwitchLabels(ifIr.elseBranch(), caseLabels, defaultLabelHolder);
+                }
+                return;
+            }
+            if (statement instanceof WhileIr whileIr) {
+                collectSwitchLabels(whileIr.body(), caseLabels, defaultLabelHolder);
+                return;
+            }
+            if (statement instanceof ForIr forIr) {
+                collectSwitchLabels(forIr.body(), caseLabels, defaultLabelHolder);
+                return;
+            }
+            if (statement instanceof CaseIr caseIr) {
+                caseLabels.put(caseIr.value(), builder.label());
+                collectSwitchLabels(caseIr.statement(), caseLabels, defaultLabelHolder);
+                return;
+            }
+            if (statement instanceof DefaultIr defaultIr) {
+                defaultLabelHolder.label = builder.label();
+                collectSwitchLabels(defaultIr.statement(), caseLabels, defaultLabelHolder);
+                return;
+            }
+            if (statement instanceof SwitchIr) {
+                return;
             }
         }
 
@@ -2361,7 +2449,11 @@ public final class Tms9900CodeGenerator {
     private record Label(int id) {
     }
 
-    private record LoopLabels(Label continueLabel, Label breakLabel) {
+    private static final class DefaultLabelHolder {
+        private Label label;
+    }
+
+    private record SwitchDispatch(Map<Integer, Label> caseLabels, Label defaultLabel) {
     }
 
     private record GlobalLayout(GlobalIr global, int storageOffset, int storageSize) {

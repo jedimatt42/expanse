@@ -8,10 +8,12 @@ import com.ti994a.compiler.ast.BinaryExpression;
 import com.ti994a.compiler.ast.BooleanLiteralExpression;
 import com.ti994a.compiler.ast.BreakStatement;
 import com.ti994a.compiler.ast.CallExpression;
+import com.ti994a.compiler.ast.CaseStatement;
 import com.ti994a.compiler.ast.CharacterLiteralExpression;
 import com.ti994a.compiler.ast.CommaExpression;
 import com.ti994a.compiler.ast.CompoundStatement;
 import com.ti994a.compiler.ast.ContinueStatement;
+import com.ti994a.compiler.ast.DefaultStatement;
 import com.ti994a.compiler.ast.Declarator;
 import com.ti994a.compiler.ast.Expression;
 import com.ti994a.compiler.ast.ExpressionForInitializer;
@@ -36,6 +38,7 @@ import com.ti994a.compiler.ast.PostfixExpression;
 import com.ti994a.compiler.ast.ReturnStatement;
 import com.ti994a.compiler.ast.Statement;
 import com.ti994a.compiler.ast.StringLiteralExpression;
+import com.ti994a.compiler.ast.SwitchStatement;
 import com.ti994a.compiler.ast.TranslationUnit;
 import com.ti994a.compiler.ast.TypeName;
 import com.ti994a.compiler.ast.UnaryExpression;
@@ -231,6 +234,15 @@ public final class Parser {
         if (matchKeyword("while")) {
             return parseWhileStatement();
         }
+        if (matchKeyword("switch")) {
+            return parseSwitchStatement();
+        }
+        if (matchKeyword("case")) {
+            return parseCaseStatement();
+        }
+        if (matchKeyword("default")) {
+            return parseDefaultStatement();
+        }
         if (matchKeyword("for")) {
             return parseForStatement();
         }
@@ -274,6 +286,24 @@ public final class Parser {
         Expression condition = parseExpression();
         expectSymbol(")", "expected ')' after while condition");
         return new WhileStatement(condition, parseStatement());
+    }
+
+    private Statement parseSwitchStatement() {
+        expectSymbol("(", "expected '(' after switch");
+        Expression expression = parseExpression();
+        expectSymbol(")", "expected ')' after switch expression");
+        return new SwitchStatement(expression, parseStatement());
+    }
+
+    private Statement parseCaseStatement() {
+        Expression value = parseExpression();
+        expectSymbol(":", "expected ':' after case value");
+        return new CaseStatement(value, parseStatement());
+    }
+
+    private Statement parseDefaultStatement() {
+        expectSymbol(":", "expected ':' after default");
+        return new DefaultStatement(parseStatement());
     }
 
     private Statement parseForStatement() {

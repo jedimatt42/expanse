@@ -146,6 +146,19 @@ class IrLoweringTest {
         assertEquals("*", deref.operator());
     }
 
+    @Test
+    void lowersSwitchCaseAndDefault() {
+        ModuleIr module = analyze("int main() { int x = 1; int y = 0; switch (x) { case 1: y = 1; break; default: y = 2; } return y; }");
+
+        ModuleIr.FunctionIr main = module.functions().get(0);
+        ModuleIr.SwitchIr switchIr = assertInstanceOf(ModuleIr.SwitchIr.class, main.body().statements().get(2));
+        ModuleIr.BlockIr body = assertInstanceOf(ModuleIr.BlockIr.class, switchIr.body());
+        ModuleIr.CaseIr caseIr = assertInstanceOf(ModuleIr.CaseIr.class, body.statements().get(0));
+        assertEquals(1, caseIr.value());
+        ModuleIr.DefaultIr defaultIr = assertInstanceOf(ModuleIr.DefaultIr.class, body.statements().get(2));
+        assertInstanceOf(ModuleIr.ExpressionStatementIr.class, defaultIr.statement());
+    }
+
     private ModuleIr analyze(String source) {
         TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.fc", source)));
         return analyzer.analyze(unit);
