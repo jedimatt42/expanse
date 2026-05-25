@@ -716,10 +716,13 @@ public final class Tms9900CodeGenerator {
             FunctionBuilder piece = new FunctionBuilder(pieceName, builder.parameterCount, builder.localCount);
             piece.nextLabelId = builder.nextLabelId;
 
-            int aiWordOffset = 0;
+            int entryWordOffset = 0;
             if (pieceIndex > 0) {
+                // The FC SAMS trampoline allocates 10 bytes on the stack before BLing
+                // into the target piece. Continuations never return through that
+                // trampoline frame, so they must discard it on entry.
                 piece.emit(Asm.ai(REG_STACK, 10), "fix_stack_for_trampoline");
-                aiWordOffset = 1;
+                entryWordOffset = 2;
             }
 
             for (int i = wordCursor; i < wordCursor + wordsInThisPiece; i++) {
@@ -727,7 +730,7 @@ public final class Tms9900CodeGenerator {
             }
             for (Patch p : builder.patches) {
                 if (p.wordIndex >= wordCursor && p.wordIndex < wordCursor + wordsInThisPiece) {
-                    piece.patches.add(new Patch(p.kind, p.wordIndex - wordCursor + aiWordOffset, p.symbol, p.labelId));
+                    piece.patches.add(new Patch(p.kind, p.wordIndex - wordCursor + entryWordOffset, p.symbol, p.labelId));
                 }
             }
             for (InstructionSeed is : builder.instructions) {
@@ -735,13 +738,13 @@ public final class Tms9900CodeGenerator {
                 int seedEndWord = seedStartWord + is.wordCount;
                 if (seedStartWord >= wordCursor && seedEndWord <= wordCursor + wordsInThisPiece) {
                     piece.instructions.add(new InstructionSeed(
-                        is.offset - (wordCursor * 2) + (aiWordOffset * 2), is.wordCount, is.mnemonic, is.operands, is.comment));
+                        is.offset - (wordCursor * 2) + (entryWordOffset * 2), is.wordCount, is.mnemonic, is.operands, is.comment));
                 }
             }
             for (var e : builder.labels.entrySet()) {
                 int labelWord = e.getValue() / 2;
                 if (labelWord >= wordCursor && labelWord < wordCursor + wordsInThisPiece) {
-                    piece.labels.put(e.getKey(), e.getValue() - (wordCursor * 2) + (aiWordOffset * 2));
+                    piece.labels.put(e.getKey(), e.getValue() - (wordCursor * 2) + (entryWordOffset * 2));
                 }
             }
 
@@ -792,15 +795,14 @@ public final class Tms9900CodeGenerator {
             }
 
             if (valid) {
-                boolean atInstructionBoundary = false;
+                boolean atInstructionBoundary = true;
                 for (InstructionSeed is : builder.instructions) {
-                    if (is.offset / 2 == splitWord) {
-                        atInstructionBoundary = true;
+                    int seedStartWord = is.offset / 2;
+                    int seedEndWord = seedStartWord + is.wordCount;
+                    if (seedStartWord < splitWord && splitWord < seedEndWord) {
+                        atInstructionBoundary = false;
                         break;
                     }
-                }
-                if (splitWord == maxEndWord) {
-                    atInstructionBoundary = true;
                 }
                 if (atInstructionBoundary) {
                     return splitWord;

@@ -3,6 +3,9 @@ package com.ti994a.compiler;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -122,6 +125,33 @@ class CompilerPipelineTest {
     }
 
     @Test
+    void splitContinuationRestoresTrampolineStackFrame() throws IOException {
+        String source = Files.readString(Path.of("examples/operators.fc"));
+        CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
+            "operators.fc",
+            source,
+            "OPERATORS"
+        );
+
+        var module = artifacts.nativeModule();
+        var cont0 = module.functions().stream()
+            .filter(f -> f.name().equals("main$$cont0"))
+            .findFirst()
+            .orElseThrow();
+        byte[] bankBytes = module.banks().stream()
+            .filter(b -> b.bankId() == cont0.bankId())
+            .findFirst()
+            .orElseThrow()
+            .bytes();
+
+        int offset = cont0.entryOffset();
+        assertEquals(0x022A, wordAt(bankBytes, offset), "continuation should start with AI R10, >000A opcode");
+        assertEquals(0x000A, wordAt(bankBytes, offset + 2), "continuation should discard trampoline's 10-byte stack frame");
+        assertEquals(0xC0FA, wordAt(bankBytes, offset + 4), "continuation should then resume pending MOV *R10+, R3");
+        assertEquals(0x06A0, wordAt(bankBytes, offset + 6), "continuation should continue into the deferred call");
+    }
+
+    @Test
     void largeDataProducesMultipleDataPagesAndPageSwitchStubs() {
         // 2x 4096 ints = 16384 bytes (4 pages), then a target on page 4
         String source = "int pad1[" + 4096 + "]; int pad2[" + 4096 + "]; "
@@ -192,5 +222,9 @@ class CompilerPipelineTest {
             threw = true;
         }
         assertTrue(threw, "forcing unknown function should throw");
+    }
+
+    private static int wordAt(byte[] bytes, int offset) {
+        return ((bytes[offset] & 0xFF) << 8) | (bytes[offset + 1] & 0xFF);
     }
 }
