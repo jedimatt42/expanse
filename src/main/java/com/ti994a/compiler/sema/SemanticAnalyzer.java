@@ -47,6 +47,7 @@ import com.ti994a.compiler.ast.VariableDeclaration;
 import com.ti994a.compiler.ast.VariableDeclarationForInitializer;
 import com.ti994a.compiler.ast.VariableDeclarationStatement;
 import com.ti994a.compiler.ast.WhileStatement;
+import com.ti994a.compiler.ast.TypedefDeclaration;
 import com.ti994a.compiler.ir.IrLowerer;
 import com.ti994a.compiler.ir.ModuleIr;
 import java.util.ArrayDeque;
@@ -61,6 +62,7 @@ import java.util.Set;
 public final class SemanticAnalyzer {
     private final ApiRegistry apiRegistry = new ApiRegistry();
     private final Map<AggregateKey, AggregateSymbol> aggregates = new LinkedHashMap<>();
+    private final Map<String, SemanticType> typeAliases = new LinkedHashMap<>();
     private final Map<String, FunctionSymbol> functions = new LinkedHashMap<>();
     private final Map<String, VariableSymbol> globals = new LinkedHashMap<>();
     private final Deque<Map<String, VariableSymbol>> scopes = new ArrayDeque<>();
@@ -71,6 +73,7 @@ public final class SemanticAnalyzer {
 
     public ModuleIr analyze(TranslationUnit translationUnit) {
         aggregates.clear();
+        typeAliases.clear();
         functions.clear();
         globals.clear();
         scopes.clear();
@@ -78,7 +81,9 @@ public final class SemanticAnalyzer {
         breakDepth = 0;
         loopDepth = 0;
 
-        collectAggregateSymbols(translationUnit);
+        collectAggregateHeaders(translationUnit);
+        collectTypedefSymbols(translationUnit);
+        populateAggregateSymbols(translationUnit);
         collectTopLevelSymbols(translationUnit);
 
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
@@ -88,36 +93,85 @@ public final class SemanticAnalyzer {
         return new IrLowerer().lower(translationUnit);
     }
 
-    private void collectAggregateSymbols(TranslationUnit translationUnit) {
+    private void collectAggregateHeaders(TranslationUnit translationUnit) {
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
-            if (!(declaration instanceof AggregateDefinition aggregateDefinition)) {
-                continue;
+            if (declaration instanceof AggregateDefinition aggregateDefinition) {
+                declareAggregateHeader(aggregateDefinition.kind(), aggregateDefinition.name());
+            } else if (declaration instanceof TypedefDeclaration typedefDeclaration && typedefDeclaration.aggregateDefinition() != null) {
+                AggregateDefinition aggregateDefinition = typedefDeclaration.aggregateDefinition();
+                declareAggregateHeader(aggregateDefinition.kind(), effectiveAggregateName(typedefDeclaration));
             }
-            AggregateKey key = new AggregateKey(aggregateDefinition.kind(), aggregateDefinition.name());
-            if (aggregates.putIfAbsent(key, new AggregateSymbol(key, new LinkedHashMap<>())) != null) {
-                throw error(key.describe() + " is defined more than once");
+        }
+    }
+
+    private void collectTypedefSymbols(TranslationUnit translationUnit) {
+        for (ExternalDeclaration declaration : translationUnit.declarations()) {
+            if (declaration instanceof TypedefDeclaration typedefDeclaration) {
+                declareTypedef(typedefDeclaration);
             }
+        }
+    }
+
+    private void populateAggregateSymbols(TranslationUnit translationUnit) {
+        for (ExternalDeclaration declaration : translationUnit.declarations()) {
+            if (declaration instanceof AggregateDefinition aggregateDefinition) {
+                populateAggregateSymbol(aggregateDefinition.kind(), aggregateDefinition.name(), aggregateDefinition.members());
+            } else if (declaration instanceof TypedefDeclaration typedefDeclaration && typedefDeclaration.aggregateDefinition() != null) {
+                AggregateDefinition aggregateDefinition = typedefDeclaration.aggregateDefinition();
+                populateAggregateSymbol(aggregateDefinition.kind(), effectiveAggregateName(typedefDeclaration), aggregateDefinition.members());
+            }
+        }
+    }
+
+    private void declareAggregateHeader(AggregateKind kind, String name) {
+        AggregateKey key = new AggregateKey(kind, name);
+        if (aggregates.putIfAbsent(key, new AggregateSymbol(key, new LinkedHashMap<>())) != null) {
+            throw error(key.describe() + " is defined more than once");
+        }
+    }
+
+    private void populateAggregateSymbol(AggregateKind kind, String name, List<AggregateMember> aggregateMembers) {
+        AggregateKey key = new AggregateKey(kind, name);
+        Map<String, SemanticType> members = new LinkedHashMap<>();
+        for (AggregateMember member : aggregateMembers) {
+            SemanticType type = buildVariableType(member.type(), member.declarator());
+            validateTypeReference(type, "aggregate member '" + member.declarator().name() + "'");
+            validateVariableType(type, member.declarator().name(), "aggregate member");
+            if (type.isAggregateValue() && key.equals(type.aggregateKey())) {
+                throw error("aggregate member '" + member.declarator().name() + "' may not contain its own aggregate type by value");
+            }
+            if (members.putIfAbsent(member.declarator().name(), type) != null) {
+                throw error(key.describe() + " member '" + member.declarator().name() + "' is declared more than once");
+            }
+        }
+        aggregates.put(key, new AggregateSymbol(key, Map.copyOf(members)));
+    }
+
+    private void declareTypedef(TypedefDeclaration typedefDeclaration) {
+        if (typeAliases.containsKey(typedefDeclaration.name())) {
+            throw error("typedef '" + typedefDeclaration.name() + "' is defined more than once");
         }
 
-        for (ExternalDeclaration declaration : translationUnit.declarations()) {
-            if (!(declaration instanceof AggregateDefinition aggregateDefinition)) {
-                continue;
-            }
-            AggregateKey key = new AggregateKey(aggregateDefinition.kind(), aggregateDefinition.name());
-            Map<String, SemanticType> members = new LinkedHashMap<>();
-            for (AggregateMember member : aggregateDefinition.members()) {
-                SemanticType type = buildVariableType(member.type(), member.declarator());
-                validateTypeReference(type, "aggregate member '" + member.declarator().name() + "'");
-                validateVariableType(type, member.declarator().name(), "aggregate member");
-                if (type.isAggregateValue() && key.equals(type.aggregateKey())) {
-                    throw error("aggregate member '" + member.declarator().name() + "' may not contain its own aggregate type by value");
-                }
-                if (members.putIfAbsent(member.declarator().name(), type) != null) {
-                    throw error(key.describe() + " member '" + member.declarator().name() + "' is declared more than once");
-                }
-            }
-            aggregates.put(key, new AggregateSymbol(key, Map.copyOf(members)));
+        TypeName type = typedefDeclaration.type();
+        if (typedefDeclaration.aggregateDefinition() != null) {
+            AggregateDefinition aggregateDefinition = typedefDeclaration.aggregateDefinition();
+            type = new TypeName(
+                effectiveAggregateName(typedefDeclaration),
+                aggregateDefinition.kind(),
+                null,
+                typedefDeclaration.type().pointerDepth(),
+                typedefDeclaration.type().arrayLengths()
+            );
         }
+
+        SemanticType resolved = resolveTypeName(type, new HashSet<>());
+        validateTypeReference(resolved, "typedef '" + typedefDeclaration.name() + "'");
+        typeAliases.put(typedefDeclaration.name(), resolved);
+    }
+
+    private String effectiveAggregateName(TypedefDeclaration typedefDeclaration) {
+        AggregateDefinition aggregateDefinition = typedefDeclaration.aggregateDefinition();
+        return aggregateDefinition.name().isEmpty() ? typedefDeclaration.name() : aggregateDefinition.name();
     }
 
     private void collectTopLevelSymbols(TranslationUnit translationUnit) {
@@ -809,8 +863,8 @@ public final class SemanticAnalyzer {
     }
 
     private SemanticType buildVariableType(TypeName typeName, Declarator declarator) {
-        AggregateKey handleTarget = typeName.handleTarget() == null ? null : new AggregateKey(typeName.handleTarget().aggregateKind(), typeName.handleTarget().name());
-        return new SemanticType(typeName.name(), typeName.aggregateKind(), declarator.pointerDepth(), List.copyOf(declarator.arrayLengths()), handleTarget);
+        SemanticType base = resolveTypeName(typeName, new HashSet<>());
+        return applyDeclarator(base, declarator.pointerDepth(), declarator.arrayLengths());
     }
 
     private FunctionType buildFunctionType(TypeName returnType, int pointerDepth, List<Parameter> parameters) {
@@ -821,11 +875,65 @@ public final class SemanticAnalyzer {
             validateParameterType(parameterType, parameter.declarator().name());
             parameterTypes.add(parameterType);
         }
-        AggregateKey returnHandleTarget = returnType.handleTarget() == null ? null : new AggregateKey(returnType.handleTarget().aggregateKind(), returnType.handleTarget().name());
-        SemanticType loweredReturnType = new SemanticType(returnType.name(), returnType.aggregateKind(), pointerDepth, List.of(), returnHandleTarget);
+        SemanticType loweredReturnType = applyDeclarator(resolveTypeName(returnType, new HashSet<>()), pointerDepth, List.of());
         validateTypeReference(loweredReturnType, "function return type");
         validateReturnType(loweredReturnType);
         return new FunctionType(loweredReturnType, List.copyOf(parameterTypes));
+    }
+
+    private SemanticType resolveTypeName(TypeName typeName, Set<String> resolving) {
+        AggregateKey handleTarget = null;
+        if (typeName.handleTarget() != null) {
+            handleTarget = aggregateKeyForTypeName(typeName.handleTarget());
+        }
+
+        SemanticType base;
+        if (typeName.aggregateKind() != null) {
+            base = new SemanticType(typeName.name(), typeName.aggregateKind(), 0, List.of(), null);
+        } else if (handleTarget != null) {
+            base = new SemanticType(typeName.name(), null, 0, List.of(), handleTarget);
+        } else if (isBuiltinTypeName(typeName.name())) {
+            base = new SemanticType(typeName.name(), null, 0, List.of(), null);
+        } else {
+            SemanticType alias = typeAliases.get(typeName.name());
+            if (alias == null) {
+                throw error("unknown type '" + typeName.name() + "'");
+            }
+            if (!resolving.add(typeName.name())) {
+                throw error("typedef '" + typeName.name() + "' is recursive");
+            }
+            base = alias;
+            resolving.remove(typeName.name());
+        }
+
+        return applyDeclarator(base, typeName.pointerDepth(), typeName.arrayLengths());
+    }
+
+    private SemanticType applyDeclarator(SemanticType base, int pointerDepth, List<Integer> arrayLengths) {
+        List<Integer> combinedArrays = new ArrayList<>(base.arrayLengths());
+        combinedArrays.addAll(arrayLengths);
+        return new SemanticType(
+            base.name(),
+            base.aggregateKind(),
+            base.pointerDepth() + pointerDepth,
+            List.copyOf(combinedArrays),
+            base.handleTarget()
+        );
+    }
+
+    private AggregateKey aggregateKeyForTypeName(TypeName typeName) {
+        if (typeName.aggregateKind() == null) {
+            SemanticType alias = typeAliases.get(typeName.name());
+            if (alias != null && alias.aggregateKind() != null) {
+                return alias.aggregateKey();
+            }
+            throw error("handle target must be a struct or union");
+        }
+        return new AggregateKey(typeName.aggregateKind(), typeName.name());
+    }
+
+    private boolean isBuiltinTypeName(String name) {
+        return name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("void") || name.equals("handle");
     }
 
     private boolean isDirectlyAssignable(SemanticType type) {

@@ -8,6 +8,7 @@ import com.ti994a.compiler.ir.ModuleIr;
 import com.ti994a.compiler.lexer.Lexer;
 import com.ti994a.compiler.lexer.SourceFile;
 import com.ti994a.compiler.parser.Parser;
+import com.ti994a.compiler.sema.SemanticException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -257,6 +258,50 @@ class SemanticAnalyzerTest {
             () -> analyze("int main() { switch (1) { default: return 1; default: return 2; } }")
         );
         assertEquals("switch may contain only one default label", exception.getMessage());
+    }
+
+    @Test
+    void acceptsTypedefDeclarations() {
+        ModuleIr module = analyze(
+            "typedef int my_int_t; "
+                + "typedef char* my_char_ptr_t; "
+                + "typedef struct { int x; int y; } point_t; "
+                + "typedef point_t* point_ptr_t; "
+                + "my_int_t global_var; "
+                + "my_char_ptr_t ptr; "
+                + "point_t point; "
+                + "point_ptr_t ppoint; "
+                + "int main() { "
+                + "my_int_t local_var = 42; "
+                + "my_char_ptr_t local_ptr = \"hello\"; "
+                + "point_t local_point; "
+                + "point_ptr_t local_pptr = &local_point; "
+                + "local_point.x = local_var; "
+                + "return local_pptr->x; "
+                + "}"
+        );
+
+        // Should have 2 functions (main and implicit return 0 at end)
+        assertEquals(1, module.functions().size());
+        // Should have 4 global variables
+        assertEquals(4, module.globalNames().size());
+        assertEquals(true, module.globalNames().contains("global_var"));
+        assertEquals(true, module.globalNames().contains("ptr"));
+        assertEquals(true, module.globalNames().contains("point"));
+        assertEquals(true, module.globalNames().contains("ppoint"));
+        // Should have 1 aggregate (the struct)
+        assertEquals(1, module.aggregateNames().size());
+        assertEquals(true, module.aggregateNames().contains("struct point_t"));
+    }
+
+    @Test
+    void rejectsUndefinedTypedefName() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("missing_t value; int main() { return 0; }")
+        );
+
+        assertEquals("unknown type 'missing_t'", exception.getMessage());
     }
 
     private ModuleIr analyze(String source) {

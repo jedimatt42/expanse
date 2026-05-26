@@ -84,6 +84,7 @@ block-comment = "/*" , { any-char } , "*/" ;
 - `true`
 - `false`
 - `extern`
+- `typedef`
 
 ## Types
 
@@ -96,6 +97,7 @@ Version 1 types:
 - `handle`
 - named `struct` types
 - named `union` types
+- typedef aliases
 - pointer types
 - array types
 
@@ -107,6 +109,8 @@ Notes:
 - pointers are native 16-bit CPU addresses in version 1
 - `handle` is a 32-bit SAMS heap descriptor `{offset:12, pad:4} + {page_id:16}` (2 words). Dereferencing a handle (`*h`) calls `__deref_handle` to map the handle's page into a 4K heap window and returns the resident 16-bit address. Handle-to-handle assignment copies 4 bytes. Handles are pointer-like (returns address, not value) and scalar.
 - typed heap handles use `handle<struct Name>` or `handle<union Name>`, allowing `->` member access through heap handles
+- typedef aliases may name scalar, pointer, array, handle, `struct`, or `union` types
+- anonymous `struct` or `union` definitions in typedef declarations use the typedef name as the aggregate identity
 
 ## Translation Unit Grammar
 
@@ -119,6 +123,7 @@ translation-unit = { declaration } ;
 ```ebnf
 declaration =
     aggregate-definition
+  | typedef-declaration
   | function-declaration
   | function-definition
   | global-variable-declaration
@@ -133,6 +138,13 @@ aggregate-kind =
 
 aggregate-member-declaration =
     type-specifier , declarator , { "," , declarator } , ";" ;
+
+typedef-declaration =
+    "typedef" , typedef-type-specifier , declarator , ";" ;
+
+typedef-type-specifier =
+    type-specifier
+  | aggregate-kind , [ identifier ] , "{" , { aggregate-member-declaration } , "}" ;
 
 extern-declaration =
     "extern" , type-specifier , declarator , ";" ;
@@ -189,11 +201,15 @@ type-specifier =
   | "void"
   | "handle"
   | "handle" , "<" , aggregate-type-specifier , ">"
-  | aggregate-type-specifier ;
+  | aggregate-type-specifier
+  | typedef-name ;
 
 aggregate-type-specifier =
     "struct" , identifier
   | "union" , identifier ;
+
+typedef-name =
+    identifier ;
 ```
 
 ## Initializers
@@ -372,6 +388,14 @@ primary-expression =
 - `->` requires a pointer to an aggregate or a typed heap handle such as `handle<struct Node>`
 - aggregate values are not currently assignable, passable, or returnable by value; use pointers or typed handles instead
 
+### Typedefs
+
+- `typedef` introduces a type alias usable in later declarations and type specifiers
+- typedef aliases do not create storage and do not appear as globals
+- aliases preserve the full aliased type, including pointer depth, array suffixes, handle targets, and aggregate metadata
+- `typedef struct { ... } Name;` and `typedef union { ... } Name;` define an anonymous aggregate whose compiler-visible aggregate name is `Name`
+- typedef declarations may reference earlier typedef aliases, such as `typedef Name* NamePtr;`
+
 ### Function Calls
 
 - arguments are evaluated left to right
@@ -389,7 +413,6 @@ primary-expression =
 ## Not In Version 1
 
 - `enum`
-- `typedef`
 - `goto`
 - function pointers
 - variadic functions

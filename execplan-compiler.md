@@ -65,7 +65,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] `++`/`--` (pre/post increment and decrement).
 - [x] `struct` / `union` type definitions and member access (`.` and `->`).
 - [x] `switch` / `case` / `default` with fall-through and `break`.
-- [ ] `typedef` type aliases.
+- [x] `typedef` type aliases.
 - [ ] `enum` constants.
 - [ ] 32-bit (`long` / `int32_t`) integer arithmetic and comparisons.
 - [ ] `goto` and labelled statements.

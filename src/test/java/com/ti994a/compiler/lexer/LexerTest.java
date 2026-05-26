@@ -115,6 +115,15 @@ class LexerTest {
     }
 
     @Test
+    void tokenizesTypedefKeyword() {
+        List<Token> tokens = lexer.tokenize(new SourceFile("sample.fc", "typedef int word_t;"));
+
+        assertToken(tokens.get(0), TokenType.KEYWORD, "typedef", 0);
+        assertToken(tokens.get(1), TokenType.KEYWORD, "int", 8);
+        assertToken(tokens.get(2), TokenType.IDENTIFIER, "word_t", 12);
+    }
+
+    @Test
     void rejectsUnsupportedEscape() {
         LexerException exception = assertThrows(
             LexerException.class,

@@ -33,7 +33,8 @@ public final class Lexer {
         "true",
         "false",
         "extern",
-        "handle"
+        "handle",
+        "typedef"
     );
 
     private static final Set<String> TWO_CHAR_SYMBOLS = Set.of(

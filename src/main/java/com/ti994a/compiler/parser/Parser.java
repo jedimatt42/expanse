@@ -46,18 +46,23 @@ import com.ti994a.compiler.ast.VariableDeclaration;
 import com.ti994a.compiler.ast.VariableDeclarationForInitializer;
 import com.ti994a.compiler.ast.VariableDeclarationStatement;
 import com.ti994a.compiler.ast.WhileStatement;
+import com.ti994a.compiler.ast.TypedefDeclaration;
 import com.ti994a.compiler.lexer.Token;
 import com.ti994a.compiler.lexer.TokenType;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public final class Parser {
     private List<Token> tokens = List.of();
+    private final Set<String> typedefNames = new HashSet<>();
     private int current;
 
     public TranslationUnit parse(List<Token> tokens) {
         this.tokens = tokens;
         this.current = 0;
+        this.typedefNames.clear();
 
         List<ExternalDeclaration> declarations = new ArrayList<>();
         while (!isAtEnd()) {
@@ -67,6 +72,10 @@ public final class Parser {
     }
 
     private ExternalDeclaration parseExternalDeclaration() {
+        if (matchKeyword("typedef")) {
+            return parseTypedefDeclaration();
+        }
+
         boolean isExtern = matchKeyword("extern");
         if (!isExtern && isAggregateDefinitionStart()) {
             return parseAggregateDefinition();
@@ -101,6 +110,52 @@ public final class Parser {
         return new GlobalVariableDeclaration(new VariableDeclaration(type, List.copyOf(declarators), isExtern));
     }
 
+    private TypedefDeclaration parseTypedefDeclaration() {
+        TypedefType typedefType = parseTypedefTypeSpecifier();
+        int pointerDepth = parsePointerDepth();
+        String name = expectIdentifier("expected typedef name").lexeme();
+        List<Integer> arrayLengths = parseArraySuffixes();
+        TypeName finalType = new TypeName(
+            typedefType.type().name(),
+            typedefType.type().aggregateKind(),
+            typedefType.type().handleTarget(),
+            typedefType.type().pointerDepth() + pointerDepth,
+            arrayLengths
+        );
+
+        expectSymbol(";", "expected ';' after typedef declaration");
+        typedefNames.add(name);
+        return new TypedefDeclaration(finalType, name, typedefType.aggregateDefinition());
+    }
+
+    private TypedefType parseTypedefTypeSpecifier() {
+        if (isAggregateKeyword(peek())) {
+            AggregateKind kind = parseAggregateKindKeyword();
+            String name = "";
+            if (peek().type() == TokenType.IDENTIFIER) {
+                name = expectIdentifier("expected aggregate name").lexeme();
+            }
+
+            if (matchSymbol("{")) {
+                List<AggregateMember> members = new ArrayList<>();
+                while (!checkSymbol("}")) {
+                    TypeName memberType = parseTypeName();
+                    members.addAll(parseAggregateMembers(memberType));
+                }
+                expectSymbol("}", "expected '}' after struct/union member list");
+                AggregateDefinition aggregateDefinition = new AggregateDefinition(kind, name, List.copyOf(members));
+                return new TypedefType(TypeName.aggregate(kind, name), aggregateDefinition);
+            }
+
+            if (name.isEmpty()) {
+                throw error(peek(), "expected aggregate name or definition");
+            }
+            return new TypedefType(TypeName.aggregate(kind, name), null);
+        }
+
+        return new TypedefType(parseTypeName(), null);
+    }
+
     private AggregateDefinition parseAggregateDefinition() {
         AggregateKind kind = parseAggregateKindKeyword();
         String name = expectIdentifier("expected aggregate name").lexeme();
@@ -129,6 +184,13 @@ public final class Parser {
 
     private TypeName parseTypeName() {
         Token token = peek();
+        if (token.type() == TokenType.IDENTIFIER) {
+            // Could be a typedef name or a variable name (in function parameters, etc.)
+            // We'll treat it as a type name and let semantic analysis resolve typedefs
+            advance();
+            return new TypeName(token.lexeme(), null, null, 0, List.of());
+        }
+
         if (token.type() != TokenType.KEYWORD) {
             throw error(token, "expected type specifier");
         }
@@ -149,7 +211,7 @@ public final class Parser {
 
         advance();
         if (isTypeKeyword(token.lexeme())) {
-            return new TypeName(token.lexeme());
+             return new TypeName(token.lexeme(), null, null, 0, List.of());
         }
         throw error(token, "expected type specifier");
     }
@@ -539,6 +601,9 @@ public final class Parser {
     }
 
     private boolean isTypeSpecifier(Token token) {
+        if (token.type() == TokenType.IDENTIFIER) {
+            return typedefNames.contains(token.lexeme());
+        }
         return token.type() == TokenType.KEYWORD
             && (isTypeKeyword(token.lexeme())
             || token.lexeme().equals("handle")
@@ -629,5 +694,8 @@ public final class Parser {
     @FunctionalInterface
     private interface ExpressionParser {
         Expression parse();
+    }
+
+    private record TypedefType(TypeName type, AggregateDefinition aggregateDefinition) {
     }
 }

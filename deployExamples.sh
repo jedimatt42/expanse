@@ -1,4 +1,22 @@
 #!/bin/bash
 
-cd build/examples/
-cp ARGS COUNTER CROSSBNKF EXECDEMO GLOBALS HEAP HELLO OPERATORS STRUCTS SWITCH ~/tipi_disk/
+set -euo pipefail
+
+example_dir="build/examples"
+target_dir="$HOME/tipi_disk"
+files=()
+
+for file in "$example_dir"/*; do
+    [ -f "$file" ] || continue
+    case "$file" in
+        *.bin|*.dump) continue ;;
+    esac
+    files+=("$file")
+done
+
+if [ ${#files[@]} -eq 0 ]; then
+    echo "No TIFILES files found in $example_dir" >&2
+    exit 1
+fi
+
+cp "${files[@]}" "$target_dir"/

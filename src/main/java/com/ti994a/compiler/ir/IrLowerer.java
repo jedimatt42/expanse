@@ -2,6 +2,7 @@ package com.ti994a.compiler.ir;
 
 import com.ti994a.compiler.ast.AggregateDefinition;
 import com.ti994a.compiler.ast.AggregateMember;
+import com.ti994a.compiler.ast.TypedefDeclaration;
 import com.ti994a.compiler.ast.AssignmentExpression;
 import com.ti994a.compiler.ast.BinaryExpression;
 import com.ti994a.compiler.ast.BooleanLiteralExpression;
@@ -47,11 +48,14 @@ import com.ti994a.compiler.ast.WhileStatement;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class IrLowerer {
+    private final Map<String, ModuleIr.IrType> typeAliases = new LinkedHashMap<>();
     private final Map<String, ModuleIr.IrType> globals = new LinkedHashMap<>();
     private final Map<String, ModuleIr.FunctionIr> functions = new LinkedHashMap<>();
     private final Deque<Map<String, ReferenceBinding>> scopes = new ArrayDeque<>();
@@ -59,10 +63,12 @@ public final class IrLowerer {
     private List<ModuleIr.LocalIr> currentLocals = new ArrayList<>();
 
     public ModuleIr lower(TranslationUnit translationUnit) {
+        typeAliases.clear();
         globals.clear();
         functions.clear();
         scopes.clear();
 
+        collectTypeAliases(translationUnit);
         collectTopLevelNames(translationUnit);
 
         List<ModuleIr.AggregateTypeIr> loweredAggregates = new ArrayList<>();
@@ -72,6 +78,15 @@ public final class IrLowerer {
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
             if (declaration instanceof AggregateDefinition aggregateDefinition) {
                 loweredAggregates.add(lowerAggregateDefinition(aggregateDefinition));
+            } else if (declaration instanceof TypedefDeclaration typedefDeclaration && typedefDeclaration.aggregateDefinition() != null) {
+                AggregateDefinition aggregateDef = typedefDeclaration.aggregateDefinition();
+                if (aggregateDef.name().isEmpty()) {
+                    // For anonymous struct/union in typedef, use the typedef name as the aggregate name
+                    AggregateDefinition namedAggregateDef = new AggregateDefinition(aggregateDef.kind(), typedefDeclaration.name(), aggregateDef.members());
+                    loweredAggregates.add(lowerAggregateDefinition(namedAggregateDef));
+                } else {
+                    loweredAggregates.add(lowerAggregateDefinition(aggregateDef));
+                }
             } else if (declaration instanceof GlobalVariableDeclaration globalVariableDeclaration) {
                 loweredGlobals.addAll(lowerGlobalDeclaration(globalVariableDeclaration.declaration()));
             } else if (declaration instanceof FunctionDeclaration functionDeclaration) {
@@ -103,6 +118,30 @@ public final class IrLowerer {
                 functions.put(functionDefinition.name(), lowerFunctionHeader(functionDefinition));
             }
         }
+    }
+
+    private void collectTypeAliases(TranslationUnit translationUnit) {
+        for (ExternalDeclaration declaration : translationUnit.declarations()) {
+            if (declaration instanceof TypedefDeclaration typedefDeclaration) {
+                TypeName type = typedefDeclaration.type();
+                if (typedefDeclaration.aggregateDefinition() != null) {
+                    AggregateDefinition aggregateDefinition = typedefDeclaration.aggregateDefinition();
+                    type = new TypeName(
+                        effectiveAggregateName(typedefDeclaration),
+                        aggregateDefinition.kind(),
+                        null,
+                        typedefDeclaration.type().pointerDepth(),
+                        typedefDeclaration.type().arrayLengths()
+                    );
+                }
+                typeAliases.put(typedefDeclaration.name(), resolveTypeName(type, new HashSet<>()));
+            }
+        }
+    }
+
+    private String effectiveAggregateName(TypedefDeclaration typedefDeclaration) {
+        AggregateDefinition aggregateDefinition = typedefDeclaration.aggregateDefinition();
+        return aggregateDefinition.name().isEmpty() ? typedefDeclaration.name() : aggregateDefinition.name();
     }
 
     private ModuleIr.AggregateTypeIr lowerAggregateDefinition(AggregateDefinition definition) {
@@ -420,11 +459,49 @@ public final class IrLowerer {
     }
 
     private ModuleIr.IrType toIrType(TypeName typeName, int pointerDepth) {
-        return new ModuleIr.IrType(typeName.name(), typeName.aggregateKind(), pointerDepth, List.of(), typeName.handleTarget() == null ? null : toIrType(typeName.handleTarget(), 0));
+        return applyDeclarator(resolveTypeName(typeName, new HashSet<>()), pointerDepth, List.of());
     }
 
     private ModuleIr.IrType toIrType(TypeName typeName, Declarator declarator) {
-        return new ModuleIr.IrType(typeName.name(), typeName.aggregateKind(), declarator.pointerDepth(), List.copyOf(declarator.arrayLengths()), typeName.handleTarget() == null ? null : toIrType(typeName.handleTarget(), 0));
+        return applyDeclarator(resolveTypeName(typeName, new HashSet<>()), declarator.pointerDepth(), declarator.arrayLengths());
+    }
+
+    private ModuleIr.IrType resolveTypeName(TypeName typeName, Set<String> resolving) {
+        ModuleIr.IrType base;
+        if (typeName.aggregateKind() != null) {
+            base = new ModuleIr.IrType(typeName.name(), typeName.aggregateKind(), 0, List.of(), null);
+        } else if (typeName.handleTarget() != null) {
+            base = new ModuleIr.IrType(typeName.name(), null, 0, List.of(), resolveTypeName(typeName.handleTarget(), resolving));
+        } else if (isBuiltinTypeName(typeName.name())) {
+            base = new ModuleIr.IrType(typeName.name(), null, 0, List.of(), null);
+        } else {
+            ModuleIr.IrType alias = typeAliases.get(typeName.name());
+            if (alias == null) {
+                throw new IllegalStateException("unknown type during IR lowering: " + typeName.name());
+            }
+            if (!resolving.add(typeName.name())) {
+                throw new IllegalStateException("recursive typedef during IR lowering: " + typeName.name());
+            }
+            base = alias;
+            resolving.remove(typeName.name());
+        }
+        return applyDeclarator(base, typeName.pointerDepth(), typeName.arrayLengths());
+    }
+
+    private ModuleIr.IrType applyDeclarator(ModuleIr.IrType base, int pointerDepth, List<Integer> arrayLengths) {
+        List<Integer> combinedArrays = new ArrayList<>(base.arrayLengths());
+        combinedArrays.addAll(arrayLengths);
+        return new ModuleIr.IrType(
+            base.name(),
+            base.aggregateKind(),
+            base.pointerDepth() + pointerDepth,
+            List.copyOf(combinedArrays),
+            base.handleTarget()
+        );
+    }
+
+    private boolean isBuiltinTypeName(String name) {
+        return name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("void") || name.equals("handle");
     }
 
     private void declareLocal(String name, ModuleIr.IrType type) {

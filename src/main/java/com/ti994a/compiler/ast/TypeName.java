@@ -1,20 +1,22 @@
 package com.ti994a.compiler.ast;
 
-public record TypeName(String name, AggregateKind aggregateKind, TypeName handleTarget) {
+import java.util.List;
+
+public record TypeName(String name, AggregateKind aggregateKind, TypeName handleTarget, int pointerDepth, List<Integer> arrayLengths) {
     public TypeName(String name) {
-        this(name, null, null);
+        this(name, null, null, 0, List.of());
     }
 
     public static TypeName aggregate(AggregateKind kind, String name) {
-        return new TypeName(name, kind, null);
+        return new TypeName(name, kind, null, 0, List.of());
     }
 
     public static TypeName handle() {
-        return new TypeName("handle", null, null);
+        return new TypeName("handle", null, null, 0, List.of());
     }
 
     public static TypeName handle(TypeName target) {
-        return new TypeName("handle", null, target);
+        return new TypeName("handle", null, target, 0, List.of());
     }
 
     public boolean isAggregate() {
@@ -26,12 +28,32 @@ public record TypeName(String name, AggregateKind aggregateKind, TypeName handle
     }
 
     public String describe() {
+        StringBuilder sb = new StringBuilder();
+
+        // Add pointer depth
+        for (int i = 0; i < pointerDepth; i++) {
+            sb.append("*");
+        }
+
         if (handleTarget != null) {
-            return "handle<" + handleTarget.describe() + ">";
+            sb.append("handle<");
+            sb.append(handleTarget.describe());
+            sb.append(">");
+        } else if (aggregateKind != null) {
+            sb.append(aggregateKind.keyword());
+            sb.append(" ");
+            sb.append(name);
+        } else {
+            sb.append(name);
         }
-        if (aggregateKind != null) {
-            return aggregateKind.keyword() + " " + name;
+
+        // Add array lengths
+        for (int length : arrayLengths) {
+            sb.append("[");
+            sb.append(length);
+            sb.append("]");
         }
-        return name;
+
+        return sb.toString();
     }
 }

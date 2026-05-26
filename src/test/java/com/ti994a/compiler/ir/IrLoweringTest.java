@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.ti994a.compiler.ast.AggregateKind;
 import com.ti994a.compiler.ast.TranslationUnit;
 import com.ti994a.compiler.lexer.Lexer;
 import com.ti994a.compiler.lexer.SourceFile;
@@ -157,6 +158,27 @@ class IrLoweringTest {
         assertEquals(1, caseIr.value());
         ModuleIr.DefaultIr defaultIr = assertInstanceOf(ModuleIr.DefaultIr.class, body.statements().get(2));
         assertInstanceOf(ModuleIr.ExpressionStatementIr.class, defaultIr.statement());
+    }
+
+    @Test
+    void resolvesTypedefsInIrTypes() {
+        ModuleIr module = analyze(
+            "typedef struct { int x; int y; } point_t; "
+                + "typedef point_t* point_ptr_t; "
+                + "point_ptr_t global_point; "
+                + "int main() { point_t local_point; point_ptr_t p = &local_point; return p->x; }"
+        );
+
+        assertEquals(List.of("struct point_t"), module.aggregateNames());
+        assertEquals("point_t", module.globals().get(0).type().name());
+        assertEquals(AggregateKind.STRUCT, module.globals().get(0).type().aggregateKind());
+        assertEquals(1, module.globals().get(0).type().pointerDepth());
+
+        ModuleIr.FunctionIr main = module.functions().get(0);
+        assertEquals("point_t", main.locals().get(0).type().name());
+        assertEquals(AggregateKind.STRUCT, main.locals().get(0).type().aggregateKind());
+        assertEquals(0, main.locals().get(0).type().pointerDepth());
+        assertEquals(1, main.locals().get(1).type().pointerDepth());
     }
 
     private ModuleIr analyze(String source) {

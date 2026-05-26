@@ -28,6 +28,7 @@ import com.ti994a.compiler.ast.IntegerLiteralExpression;
 import com.ti994a.compiler.ast.ReturnStatement;
 import com.ti994a.compiler.ast.SwitchStatement;
 import com.ti994a.compiler.ast.TranslationUnit;
+import com.ti994a.compiler.ast.TypedefDeclaration;
 import com.ti994a.compiler.ast.VariableDeclarationForInitializer;
 import com.ti994a.compiler.ast.VariableDeclarationStatement;
 import com.ti994a.compiler.ast.WhileStatement;
@@ -214,6 +215,70 @@ class ParserTest {
         UnaryExpression deref = assertInstanceOf(UnaryExpression.class, right.target());
         assertEquals("*", deref.operator());
         assertEquals("h", assertInstanceOf(IdentifierExpression.class, deref.operand()).name());
+    }
+
+    @Test
+    void parsesTypedefDeclarations() {
+        TranslationUnit unit = parse(
+            "typedef int my_int_t; "
+                + "typedef char* my_char_ptr_t; "
+                + "typedef struct { int x; int y; } point_t; "
+                + "typedef point_t* point_ptr_t; "
+                + "my_int_t global_var; "
+                + "my_char_ptr_t ptr; "
+                + "point_t point; "
+                + "point_ptr_t ppoint;"
+        );
+
+        // Check typedef int my_int_t;
+        TypedefDeclaration typedef1 = assertInstanceOf(TypedefDeclaration.class, unit.declarations().get(0));
+        assertEquals("int", typedef1.type().name());
+        assertEquals("my_int_t", typedef1.name());
+
+        // Check typedef char* my_char_ptr_t;
+        TypedefDeclaration typedef2 = assertInstanceOf(TypedefDeclaration.class, unit.declarations().get(1));
+        assertEquals("char", typedef2.type().name());
+        assertEquals(1, typedef2.type().pointerDepth());
+        assertEquals("my_char_ptr_t", typedef2.name());
+
+        // Check typedef struct { int x; int y; } point_t;
+        TypedefDeclaration typedef3 = assertInstanceOf(TypedefDeclaration.class, unit.declarations().get(2));
+        assertEquals("", typedef3.type().name()); // anonymous struct
+        assertEquals(AggregateKind.STRUCT, typedef3.type().aggregateKind());
+        assertEquals("point_t", typedef3.name());
+
+        // Check typedef point_t* point_ptr_t;
+        TypedefDeclaration typedef4 = assertInstanceOf(TypedefDeclaration.class, unit.declarations().get(3));
+        assertEquals("point_t", typedef4.type().name());
+        assertEquals(1, typedef4.type().pointerDepth());
+        assertEquals("point_ptr_t", typedef4.name());
+
+        // Check variable declarations using typedefs
+        GlobalVariableDeclaration global1 = assertInstanceOf(GlobalVariableDeclaration.class, unit.declarations().get(4));
+        assertEquals("my_int_t", global1.declaration().type().name());
+        assertEquals("global_var", global1.declaration().declarators().get(0).declarator().name());
+
+        GlobalVariableDeclaration global2 = assertInstanceOf(GlobalVariableDeclaration.class, unit.declarations().get(5));
+        assertEquals("my_char_ptr_t", global2.declaration().type().name());
+        assertEquals("ptr", global2.declaration().declarators().get(0).declarator().name());
+
+        GlobalVariableDeclaration global3 = assertInstanceOf(GlobalVariableDeclaration.class, unit.declarations().get(6));
+        assertEquals("point_t", global3.declaration().type().name());
+        assertEquals("point", global3.declaration().declarators().get(0).declarator().name());
+
+        GlobalVariableDeclaration global4 = assertInstanceOf(GlobalVariableDeclaration.class, unit.declarations().get(7));
+        assertEquals("point_ptr_t", global4.declaration().type().name());
+        assertEquals("ppoint", global4.declaration().declarators().get(0).declarator().name());
+    }
+
+    @Test
+    void parsesTypedefNamesInLocalDeclarations() {
+        TranslationUnit unit = parse("typedef int my_int_t; int main() { my_int_t local_var = 1; return local_var; }");
+
+        FunctionDefinition function = assertInstanceOf(FunctionDefinition.class, unit.declarations().get(1));
+        VariableDeclarationStatement declaration = assertInstanceOf(VariableDeclarationStatement.class, function.body().statements().get(0));
+        assertEquals("my_int_t", declaration.declaration().type().name());
+        assertEquals("local_var", declaration.declaration().declarators().get(0).declarator().name());
     }
 
     @Test
