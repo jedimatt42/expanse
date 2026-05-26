@@ -67,13 +67,47 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] `switch` / `case` / `default` with fall-through and `break`.
 - [x] `typedef` type aliases.
 - [ ] `enum` constants.
-- [ ] 32-bit (`long` / `int32_t`) integer arithmetic and comparisons.
 - [ ] `goto` and labelled statements.
 - [ ] `sizeof` operator.
 - [ ] Explicit casts (`(type)expr`).
 - [ ] Function pointer types and indirect calls.
 - [ ] Variadic function parameters (`...`).
+- [ ] Friendlier FC API access: make supported Force Command APIs available without requiring users to write `extern` declarations in every source file.
+- [ ] Add better source-level names for FC API functions, using compiler-provided aliases or wrappers while preserving correct binding to the underlying Force Command symbols.
+- [ ] Expand FC API coverage by importing/supporting the remaining usable API surface from `../fcmd/fcsdk`, including metadata for signatures, aliases, unsupported cases, and tests.
+- [ ] CRU built-ins for the TMS9900's separate 4096-bit CRU address space: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB`, `cru_write(bit, count, value)` → `LDCR`, and `cru_read(bit, count)` → `STCR`. Multi-bit `count` arguments should be compile-time constants from 1 to 16.
 - [ ] Floating-point support via TMS9900 ROM routines.
+
+### Phase 8: Optimization Layer
+
+- [ ] Survey generated TMS9900 output for inefficient recurring patterns and rank the highest-impact optimization candidates.
+- [ ] Add an optimization layer at the backend boundary that can rewrite native instruction sequences before final assembly/packing.
+- [ ] Optimize function prologues by precomputing register-save stack space, adjusting `R10` once up front, and saving registers into the reserved stack frame with efficient `MOV` addressing modes instead of repeated push-style updates.
+- [ ] Optimize function epilogues with the matching precomputed restore layout, restoring registers from fixed stack offsets before releasing the saved stack space.
+- [ ] Add golden/backend tests that lock down optimized prologue/epilogue output and preserve ABI behavior for normal returns, early returns, page-save functions, and split/banked functions.
+- [ ] Eliminate the redundant `fc_main` wrapper distinction from the compiled source `main`: emit the user `main` as the FCMD entry path, relying on normal generated callee-save handling for any manipulated `R2-R9`/`R11` registers instead of saving/restoring them unconditionally in a wrapper.
+- [ ] Rewrite indexed addressing with zero displacement, such as `>0000(R10)`, to register-indirect addressing, such as `*R10`, so emitted code avoids unnecessary displacement words.
+- [ ] Identify and implement follow-up peephole optimizations such as redundant move elimination, adjacent stack adjustment folding, constant-load simplification, and avoidable branch cleanup.
+- [ ] Re-run examples and emulator validation after optimizations to confirm generated PROGRAM files still behave correctly.
+
+### Phase 9: Broader Compiler Optimizations
+
+- [ ] Leaf function optimization: if a function makes no calls, avoid saving `R11`; if it has no locals, spills, or page-save needs, consider omitting the frame entirely.
+- [ ] Frame elision: skip setting up `R8` as a frame pointer for simple functions that only use registers and do not need stack-addressed locals.
+- [ ] Precise callee-save analysis: compute per-function register usage and save/restore only the actually clobbered `R2-R9`/`R11` registers.
+- [ ] Constant folding: fold compile-time expressions such as `2 + 3`, `4 * 8`, `x + 0`, `x * 1`, and `x && 0` before code generation.
+- [ ] Constant propagation: propagate simple known local values, such as `int x = 5; return x + 1;`, into later expressions.
+- [ ] Dead code elimination: remove unreachable statements after `return`, `break`, and `continue`, and remove unused pure expression results.
+- [ ] Branch cleanup: remove branches to the immediately following label, collapse jump-to-jump chains, and invert conditions where that removes unnecessary unconditional branches.
+- [ ] Instruction-selection peepholes: prefer shorter TMS9900 instructions such as `CLR Rn` instead of `LI Rn, >0000`, and `INC`/`DEC`/`INCT`/`DECT` instead of `AI Rn, 1`, `AI Rn, -1`, `AI Rn, 2`, or `AI Rn, -2`.
+- [ ] Redundant move removal: remove `MOV Rn, Rn` and eliminate back-to-back moves that cancel each other or are overwritten before use.
+- [ ] Stack adjustment folding: combine adjacent `AI R10, -n` / `AI R10, +m` adjustments where safe, especially around temporary expression saves.
+- [ ] Expression temporary reduction: avoid stack save/restore when simple expression operands can remain in registers.
+- [ ] Strength reduction: replace multiply/divide by powers of two with shifts where signedness semantics allow it.
+- [ ] Compare simplification: avoid materializing boolean values when a branch can consume the comparison directly.
+- [ ] Local copy propagation: after copies such as `MOV R1, R2`, reuse the available register directly when safe instead of emitting extra shuffles.
+- [ ] Common literal/global address reuse: keep frequently reused literal or global addresses in a scratch register within a function when profitable.
+- [ ] Cross-bank call cleanup: avoid trampoline setup when final bank assignment shows the caller and callee are in the same bank, and verify whether the current backend already does this.
 
 ## Confirmed Decisions
 
@@ -160,6 +194,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 ## Change Log
 
 ### 2026-05-25
+
+- **Planning: Phase 8 added** — optimization layer work is now tracked after language feature completion. Initial targets include surveying generated TMS9900 output, adding a backend optimization pass, and replacing inefficient per-register prologue/epilogue stack updates with precomputed stack reservation plus fixed-offset `MOV` saves/restores.
 
 - **Phase 7 item 3 complete** — `switch`/`case`/`default` implemented across lexer, parser, AST, semantic analysis, IR, and TMS9900 code generation. Added `:` tokenization plus the new keywords, `SwitchStatement`/`CaseStatement`/`DefaultStatement` AST nodes, semantic validation for numeric switch expressions, integer constant case labels, duplicate-case/default rejection, and `break` inside switches. `ModuleIr` now carries `SwitchIr`/`CaseIr`/`DefaultIr`, and the backend emits `CI`/`JEQ` dispatch branches into labeled case blocks so fall-through works naturally. Added focused lexer/parser/sema/IR/codegen tests.
 
