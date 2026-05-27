@@ -124,6 +124,17 @@ class LexerTest {
     }
 
     @Test
+    void tokenizesEnumKeyword() {
+        List<Token> tokens = lexer.tokenize(new SourceFile("sample.fc", "enum Color { RED, GREEN, BLUE };"));
+
+        assertToken(tokens.get(0), TokenType.KEYWORD, "enum", 0);
+        assertToken(tokens.get(1), TokenType.IDENTIFIER, "Color", 5);
+        assertToken(tokens.get(2), TokenType.SYMBOL, "{", 11);
+        assertToken(tokens.get(3), TokenType.IDENTIFIER, "RED", 13);
+        assertToken(tokens.get(8), TokenType.SYMBOL, "}", 30);
+    }
+
+    @Test
     void rejectsUnsupportedEscape() {
         LexerException exception = assertThrows(
             LexerException.class,

@@ -66,7 +66,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] `struct` / `union` type definitions and member access (`.` and `->`).
 - [x] `switch` / `case` / `default` with fall-through and `break`.
 - [x] `typedef` type aliases.
-- [ ] `enum` constants.
+- [x] `enum` constants.
 - [ ] `goto` and labelled statements.
 - [ ] `sizeof` operator.
 - [ ] Explicit casts (`(type)expr`).
@@ -192,6 +192,10 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-05-26
+
+- **Phase 7 item 4 complete** — `enum` constants implemented across lexer, parser, AST, semantic analysis, IR, and TMS9900 code generation. Added `enum` keyword to lexer. New `EnumDefinition` and `EnumConstant` AST nodes. Parser accepts `enum Name { A, B = expr, C };` syntax with auto-increment values (first = 0, subsequent = previous + 1) and explicit constant expressions. Semantic analysis validates constant expressions, detects duplicate enum constant names, and enforces namespace conflicts with globals/functions. IR lowerer resolves enum constant identifiers to `IntegerLiteralIr` at compile time — no storage allocated, constants emit as immediate values (`LI` instructions). Enum constants are usable in expressions, initializers, and `case` labels. Added focused tests at all pipeline layers. `docs/language-grammar.md` updated with enum grammar and semantics.
 
 ### 2026-05-25
 
@@ -470,6 +474,7 @@ Version 1 should avoid a full register allocator. Start with:
 - comparisons
 - function calls
 - `extern` declarations for Force Command APIs
+- `enum` constants
 
 ### Explicitly Deferred From v1
 

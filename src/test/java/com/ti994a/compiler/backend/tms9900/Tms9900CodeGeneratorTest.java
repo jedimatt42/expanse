@@ -547,4 +547,29 @@ class Tms9900CodeGeneratorTest {
                 && i.operands().get(0).contains("$$cont"));
         assertTrue(hasSplitJump, "Head should end with BL to continuation address");
     }
+
+    @Test
+    void emitsImmediateLoadForEnumConstants() {
+        Tms9900Module module = generate(
+            "enum Color { RED, GREEN = 10, BLUE }; "
+                + "int main() { int x = RED; int y = GREEN; int z = BLUE; return x + y + z; }"
+        );
+
+        Tms9900Module.NativeFunction main = function(module, "main");
+        // RED = 0, so should use LI R1, >0000 or CLR R1
+        boolean hasRedLoad = main.instructions().stream()
+            .anyMatch(i -> (i.mnemonic().equals("LI") && i.operands().get(1).equals(">0000"))
+                || i.mnemonic().equals("CLR"));
+        assertTrue(hasRedLoad, "Should load RED (0) as immediate");
+
+        // GREEN = 10 = >000A
+        boolean hasGreenLoad = main.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("LI") && i.operands().get(1).equals(">000A"));
+        assertTrue(hasGreenLoad, "Should load GREEN (10) as immediate >000A");
+
+        // BLUE = 11 = >000B
+        boolean hasBlueLoad = main.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("LI") && i.operands().get(1).equals(">000B"));
+        assertTrue(hasBlueLoad, "Should load BLUE (11) as immediate >000B");
+    }
 }

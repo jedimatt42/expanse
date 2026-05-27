@@ -15,6 +15,8 @@ import com.ti994a.compiler.ast.CompoundStatement;
 import com.ti994a.compiler.ast.ContinueStatement;
 import com.ti994a.compiler.ast.DefaultStatement;
 import com.ti994a.compiler.ast.Declarator;
+import com.ti994a.compiler.ast.EnumConstant;
+import com.ti994a.compiler.ast.EnumDefinition;
 import com.ti994a.compiler.ast.Expression;
 import com.ti994a.compiler.ast.ExpressionForInitializer;
 import com.ti994a.compiler.ast.ExpressionInitializer;
@@ -56,6 +58,7 @@ import java.util.Set;
 
 public final class IrLowerer {
     private final Map<String, ModuleIr.IrType> typeAliases = new LinkedHashMap<>();
+    private final Map<String, Integer> enumConstants = new LinkedHashMap<>();
     private final Map<String, ModuleIr.IrType> globals = new LinkedHashMap<>();
     private final Map<String, ModuleIr.FunctionIr> functions = new LinkedHashMap<>();
     private final Deque<Map<String, ReferenceBinding>> scopes = new ArrayDeque<>();
@@ -64,11 +67,13 @@ public final class IrLowerer {
 
     public ModuleIr lower(TranslationUnit translationUnit) {
         typeAliases.clear();
+        enumConstants.clear();
         globals.clear();
         functions.clear();
         scopes.clear();
 
         collectTypeAliases(translationUnit);
+        collectEnumConstants(translationUnit);
         collectTopLevelNames(translationUnit);
 
         List<ModuleIr.AggregateTypeIr> loweredAggregates = new ArrayList<>();
@@ -78,6 +83,8 @@ public final class IrLowerer {
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
             if (declaration instanceof AggregateDefinition aggregateDefinition) {
                 loweredAggregates.add(lowerAggregateDefinition(aggregateDefinition));
+            } else if (declaration instanceof EnumDefinition) {
+                // Enum constants are resolved at compile time, no IR needed
             } else if (declaration instanceof TypedefDeclaration typedefDeclaration && typedefDeclaration.aggregateDefinition() != null) {
                 AggregateDefinition aggregateDef = typedefDeclaration.aggregateDefinition();
                 if (aggregateDef.name().isEmpty()) {
@@ -137,6 +144,70 @@ public final class IrLowerer {
                 typeAliases.put(typedefDeclaration.name(), resolveTypeName(type, new HashSet<>()));
             }
         }
+    }
+
+    private void collectEnumConstants(TranslationUnit translationUnit) {
+        for (ExternalDeclaration declaration : translationUnit.declarations()) {
+            if (declaration instanceof EnumDefinition enumDefinition) {
+                int nextValue = 0;
+                for (EnumConstant constant : enumDefinition.constants()) {
+                    if (constant.value() != null) {
+                        nextValue = evaluateConstantExpression(constant.value());
+                    }
+                    enumConstants.put(constant.name(), nextValue);
+                    nextValue++;
+                }
+            }
+        }
+    }
+
+    private int evaluateConstantExpression(Expression expression) {
+        if (expression instanceof IntegerLiteralExpression integerLiteral) {
+            return parseIntegerLiteral(integerLiteral.lexeme());
+        }
+        if (expression instanceof CharacterLiteralExpression characterLiteral) {
+            return parseCharacterLiteral(characterLiteral.lexeme());
+        }
+        if (expression instanceof BooleanLiteralExpression booleanLiteral) {
+            return booleanLiteral.value() ? 1 : 0;
+        }
+        if (expression instanceof IdentifierExpression identifier) {
+            Integer value = enumConstants.get(identifier.name());
+            if (value != null) {
+                return value;
+            }
+            throw new IllegalStateException("undefined identifier in enum constant: " + identifier.name());
+        }
+        if (expression instanceof UnaryExpression unary) {
+            int operand = evaluateConstantExpression(unary.operand());
+            return switch (unary.operator()) {
+                case "+" -> operand;
+                case "-" -> -operand;
+                case "!" -> operand == 0 ? 1 : 0;
+                default -> throw new IllegalStateException("unsupported unary operator in enum constant");
+            };
+        }
+        if (expression instanceof BinaryExpression binary) {
+            int left = evaluateConstantExpression(binary.left());
+            int right = evaluateConstantExpression(binary.right());
+            return switch (binary.operator()) {
+                case "+" -> left + right;
+                case "-" -> left - right;
+                case "*" -> left * right;
+                case "/" -> right == 0 ? 0 : left / right;
+                case "%" -> right == 0 ? 0 : left % right;
+                case "<" -> left < right ? 1 : 0;
+                case "<=" -> left <= right ? 1 : 0;
+                case ">" -> left > right ? 1 : 0;
+                case ">=" -> left >= right ? 1 : 0;
+                case "==" -> left == right ? 1 : 0;
+                case "!=" -> left != right ? 1 : 0;
+                case "&&" -> left != 0 && right != 0 ? 1 : 0;
+                case "||" -> left != 0 || right != 0 ? 1 : 0;
+                default -> throw new IllegalStateException("unsupported binary operator in enum constant");
+            };
+        }
+        throw new IllegalStateException("unsupported expression in enum constant: " + expression.getClass().getSimpleName());
     }
 
     private String effectiveAggregateName(TypedefDeclaration typedefDeclaration) {
@@ -345,6 +416,9 @@ public final class IrLowerer {
                 ModuleIr.FunctionIr function = functions.get(identifierExpression.name());
                 return new ModuleIr.ReferenceIr(identifierExpression.name(), ModuleIr.ReferenceKind.FUNCTION, function.returnType());
             }
+            if (enumConstants.containsKey(identifierExpression.name())) {
+                return new ModuleIr.IntegerLiteralIr(String.valueOf(enumConstants.get(identifierExpression.name())));
+            }
             throw new IllegalStateException("Unresolved identifier during IR lowering: " + identifierExpression.name());
         }
         if (expression instanceof IntegerLiteralExpression integerLiteralExpression) {
@@ -403,6 +477,13 @@ public final class IrLowerer {
         }
         if (expression instanceof BooleanLiteralExpression booleanLiteralExpression) {
             return booleanLiteralExpression.value() ? 1 : 0;
+        }
+        if (expression instanceof IdentifierExpression identifierExpression) {
+            Integer value = enumConstants.get(identifierExpression.name());
+            if (value != null) {
+                return value;
+            }
+            throw new IllegalStateException("unsupported case constant expression: " + identifierExpression.name());
         }
         if (expression instanceof UnaryExpression unaryExpression) {
             int value = lowerCaseValue(unaryExpression.operand());

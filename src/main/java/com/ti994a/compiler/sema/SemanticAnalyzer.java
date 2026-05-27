@@ -17,6 +17,8 @@ import com.ti994a.compiler.ast.CompoundStatement;
 import com.ti994a.compiler.ast.ContinueStatement;
 import com.ti994a.compiler.ast.DefaultStatement;
 import com.ti994a.compiler.ast.Declarator;
+import com.ti994a.compiler.ast.EnumConstant;
+import com.ti994a.compiler.ast.EnumDefinition;
 import com.ti994a.compiler.ast.Expression;
 import com.ti994a.compiler.ast.ExpressionForInitializer;
 import com.ti994a.compiler.ast.ExpressionInitializer;
@@ -63,6 +65,7 @@ public final class SemanticAnalyzer {
     private final ApiRegistry apiRegistry = new ApiRegistry();
     private final Map<AggregateKey, AggregateSymbol> aggregates = new LinkedHashMap<>();
     private final Map<String, SemanticType> typeAliases = new LinkedHashMap<>();
+    private final Map<String, Integer> enumConstants = new LinkedHashMap<>();
     private final Map<String, FunctionSymbol> functions = new LinkedHashMap<>();
     private final Map<String, VariableSymbol> globals = new LinkedHashMap<>();
     private final Deque<Map<String, VariableSymbol>> scopes = new ArrayDeque<>();
@@ -74,6 +77,7 @@ public final class SemanticAnalyzer {
     public ModuleIr analyze(TranslationUnit translationUnit) {
         aggregates.clear();
         typeAliases.clear();
+        enumConstants.clear();
         functions.clear();
         globals.clear();
         scopes.clear();
@@ -83,6 +87,7 @@ public final class SemanticAnalyzer {
 
         collectAggregateHeaders(translationUnit);
         collectTypedefSymbols(translationUnit);
+        collectEnumConstants(translationUnit);
         populateAggregateSymbols(translationUnit);
         collectTopLevelSymbols(translationUnit);
 
@@ -121,6 +126,98 @@ public final class SemanticAnalyzer {
                 populateAggregateSymbol(aggregateDefinition.kind(), effectiveAggregateName(typedefDeclaration), aggregateDefinition.members());
             }
         }
+    }
+
+    private void collectEnumConstants(TranslationUnit translationUnit) {
+        for (ExternalDeclaration declaration : translationUnit.declarations()) {
+            if (declaration instanceof EnumDefinition enumDefinition) {
+                declareEnumConstants(enumDefinition);
+            }
+        }
+    }
+
+    private void declareEnumConstants(EnumDefinition enumDefinition) {
+        int nextValue = 0;
+        for (EnumConstant constant : enumDefinition.constants()) {
+            String name = constant.name();
+            if (enumConstants.containsKey(name)) {
+                throw error("enum constant '" + name + "' is defined more than once");
+            }
+            if (globals.containsKey(name)) {
+                throw error("enum constant '" + name + "' conflicts with global variable '" + name + "'");
+            }
+            if (functions.containsKey(name)) {
+                throw error("enum constant '" + name + "' conflicts with function '" + name + "'");
+            }
+            if (constant.value() != null) {
+                if (!isConstantExpression(constant.value())) {
+                    throw error("enum constant '" + name + "' must have a constant expression value");
+                }
+                nextValue = evaluateConstantInt(constant.value());
+            }
+            enumConstants.put(name, nextValue);
+            nextValue++;
+        }
+    }
+
+    private boolean isConstantExpression(Expression expression) {
+        if (expression instanceof IntegerLiteralExpression
+            || expression instanceof CharacterLiteralExpression
+            || expression instanceof BooleanLiteralExpression) {
+            return true;
+        }
+        if (expression instanceof UnaryExpression unary) {
+            if (unary.operator().equals("+") || unary.operator().equals("-") || unary.operator().equals("!")) {
+                return isConstantExpression(unary.operand());
+            }
+            return false;
+        }
+        if (expression instanceof BinaryExpression binary) {
+            return isConstantExpression(binary.left()) && isConstantExpression(binary.right());
+        }
+        return false;
+    }
+
+    private int evaluateConstantInt(Expression expression) {
+        if (expression instanceof IntegerLiteralExpression integerLiteral) {
+            return parseIntegerLiteral(integerLiteral.lexeme());
+        }
+        if (expression instanceof CharacterLiteralExpression characterLiteral) {
+            return parseCharacterLiteral(characterLiteral.lexeme());
+        }
+        if (expression instanceof BooleanLiteralExpression booleanLiteral) {
+            return booleanLiteral.value() ? 1 : 0;
+        }
+        if (expression instanceof UnaryExpression unary) {
+            int operand = evaluateConstantInt(unary.operand());
+            return switch (unary.operator()) {
+                case "+" -> operand;
+                case "-" -> -operand;
+                case "!" -> operand == 0 ? 1 : 0;
+                default -> throw error("unsupported unary operator in enum constant");
+            };
+        }
+        if (expression instanceof BinaryExpression binary) {
+            int left = evaluateConstantInt(binary.left());
+            int right = evaluateConstantInt(binary.right());
+            return switch (binary.operator()) {
+                case "+" -> left + right;
+                case "-" -> left - right;
+                case "*" -> left * right;
+                case "/" -> right == 0 ? 0 : left / right;
+                case "%" -> right == 0 ? 0 : left % right;
+                case "<" -> left < right ? 1 : 0;
+                case "<=" -> left <= right ? 1 : 0;
+                case ">" -> left > right ? 1 : 0;
+                case ">=" -> left >= right ? 1 : 0;
+                case "==" -> left == right ? 1 : 0;
+                case "!=" -> left != right ? 1 : 0;
+                case "&&" -> left != 0 && right != 0 ? 1 : 0;
+                case "||" -> left != 0 || right != 0 ? 1 : 0;
+                default -> throw error("unsupported binary operator in enum constant");
+            };
+        }
+        throw error("unsupported expression in enum constant");
     }
 
     private void declareAggregateHeader(AggregateKind kind, String name) {
@@ -429,6 +526,13 @@ public final class SemanticAnalyzer {
         if (expression instanceof BooleanLiteralExpression booleanLiteralExpression) {
             return booleanLiteralExpression.value() ? 1 : 0;
         }
+        if (expression instanceof IdentifierExpression identifierExpression) {
+            Integer value = enumConstants.get(identifierExpression.name());
+            if (value != null) {
+                return value;
+            }
+            throw error("case value must be an integer constant expression");
+        }
         if (expression instanceof UnaryExpression unaryExpression) {
             int operand = evaluateCaseValue(unaryExpression.operand());
             return switch (unaryExpression.operator()) {
@@ -527,6 +631,10 @@ public final class SemanticAnalyzer {
             FunctionSymbol function = functions.get(identifierExpression.name());
             if (function != null) {
                 return ExpressionInfo.forFunction(function.type());
+            }
+
+            if (enumConstants.containsKey(identifierExpression.name())) {
+                return ExpressionInfo.value(SemanticType.scalar("int"));
             }
 
             throw error("undefined identifier '" + identifierExpression.name() + "'");
@@ -779,7 +887,9 @@ public final class SemanticAnalyzer {
         if (globals.containsKey(name)) {
             throw error("top-level name '" + name + "' is already used by a variable");
         }
-
+        if (enumConstants.containsKey(name)) {
+            throw error("function '" + name + "' conflicts with enum constant '" + name + "'");
+        }
         FunctionSymbol existing = functions.get(name);
         if (existing == null) {
             functions.put(name, new FunctionSymbol(name, type, definition));
@@ -800,6 +910,9 @@ public final class SemanticAnalyzer {
     private void declareGlobal(String name, SemanticType type) {
         if (functions.containsKey(name)) {
             throw error("top-level name '" + name + "' is already used by a function");
+        }
+        if (enumConstants.containsKey(name)) {
+            throw error("global variable '" + name + "' conflicts with enum constant '" + name + "'");
         }
         if (globals.putIfAbsent(name, new VariableSymbol(name, type)) != null) {
             throw error("global variable '" + name + "' is declared more than once");

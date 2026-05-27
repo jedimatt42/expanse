@@ -12,6 +12,8 @@ import com.ti994a.compiler.ast.CaseStatement;
 import com.ti994a.compiler.ast.CallExpression;
 import com.ti994a.compiler.ast.CompoundStatement;
 import com.ti994a.compiler.ast.DefaultStatement;
+import com.ti994a.compiler.ast.EnumConstant;
+import com.ti994a.compiler.ast.EnumDefinition;
 import com.ti994a.compiler.ast.ExpressionStatement;
 import com.ti994a.compiler.ast.ExpressionInitializer;
 import com.ti994a.compiler.ast.ForStatement;
@@ -312,6 +314,73 @@ class ParserTest {
         );
 
         assertEquals("token@18: extern function definition is not supported near '{'", exception.getMessage());
+    }
+
+    @Test
+    void parsesEnumDefinitionWithAutoValues() {
+        TranslationUnit unit = parse("enum Color { RED, GREEN, BLUE }; int main() { return RED; }");
+
+        EnumDefinition enumDef = assertInstanceOf(EnumDefinition.class, unit.declarations().get(0));
+        assertEquals("Color", enumDef.name());
+        assertEquals(3, enumDef.constants().size());
+
+        EnumConstant red = enumDef.constants().get(0);
+        assertEquals("RED", red.name());
+        assertEquals(null, red.value());
+
+        EnumConstant green = enumDef.constants().get(1);
+        assertEquals("GREEN", green.name());
+        assertEquals(null, green.value());
+
+        EnumConstant blue = enumDef.constants().get(2);
+        assertEquals("BLUE", blue.name());
+        assertEquals(null, blue.value());
+    }
+
+    @Test
+    void parsesEnumDefinitionWithExplicitValues() {
+        TranslationUnit unit = parse("enum Flags { A = 1, B = 4, C = 8 }; int main() { return A; }");
+
+        EnumDefinition enumDef = assertInstanceOf(EnumDefinition.class, unit.declarations().get(0));
+        assertEquals("Flags", enumDef.name());
+        assertEquals(3, enumDef.constants().size());
+
+        EnumConstant a = enumDef.constants().get(0);
+        assertEquals("A", a.name());
+        IntegerLiteralExpression aValue = assertInstanceOf(IntegerLiteralExpression.class, a.value());
+        assertEquals("1", aValue.lexeme());
+
+        EnumConstant b = enumDef.constants().get(1);
+        assertEquals("B", b.name());
+        IntegerLiteralExpression bValue = assertInstanceOf(IntegerLiteralExpression.class, b.value());
+        assertEquals("4", bValue.lexeme());
+    }
+
+    @Test
+    void parsesEnumConstantUsageInExpressions() {
+        TranslationUnit unit = parse("enum Color { RED, GREEN, BLUE }; int main() { int x = RED + GREEN; return x; }");
+
+        FunctionDefinition function = assertInstanceOf(FunctionDefinition.class, unit.declarations().get(1));
+        VariableDeclarationStatement decl = assertInstanceOf(VariableDeclarationStatement.class, function.body().statements().get(0));
+        ExpressionInitializer initializer = assertInstanceOf(ExpressionInitializer.class, decl.declaration().declarators().get(0).initializer());
+        BinaryExpression binary = assertInstanceOf(BinaryExpression.class, initializer.expression());
+        assertEquals("+", binary.operator());
+        IdentifierExpression left = assertInstanceOf(IdentifierExpression.class, binary.left());
+        assertEquals("RED", left.name());
+        IdentifierExpression right = assertInstanceOf(IdentifierExpression.class, binary.right());
+        assertEquals("GREEN", right.name());
+    }
+
+    @Test
+    void parsesEnumConstantInCaseLabel() {
+        TranslationUnit unit = parse("enum Color { RED, GREEN }; int main() { switch (x) { case RED: return 1; case GREEN: return 2; } return 0; }");
+
+        FunctionDefinition function = assertInstanceOf(FunctionDefinition.class, unit.declarations().get(1));
+        SwitchStatement switchStmt = assertInstanceOf(SwitchStatement.class, function.body().statements().get(0));
+        CompoundStatement body = assertInstanceOf(CompoundStatement.class, switchStmt.body());
+        CaseStatement caseStmt = assertInstanceOf(CaseStatement.class, body.statements().get(0));
+        IdentifierExpression caseValue = assertInstanceOf(IdentifierExpression.class, caseStmt.value());
+        assertEquals("RED", caseValue.name());
     }
 
     private TranslationUnit parse(String source) {

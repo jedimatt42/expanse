@@ -304,6 +304,66 @@ class SemanticAnalyzerTest {
         assertEquals("unknown type 'missing_t'", exception.getMessage());
     }
 
+    @Test
+    void acceptsEnumConstantsInExpressions() {
+        ModuleIr module = analyze(
+            "enum Color { RED, GREEN, BLUE }; "
+                + "int main() { int x = RED; int y = GREEN + BLUE; return x + y; }"
+        );
+
+        assertEquals(1, module.functions().size());
+    }
+
+    @Test
+    void acceptsEnumConstantsInCaseLabels() {
+        ModuleIr module = analyze(
+            "enum Color { RED, GREEN, BLUE }; "
+                + "int main() { int x = 0; switch (x) { case RED: return 1; case GREEN: return 2; case BLUE: return 3; default: return 0; } }"
+        );
+
+        assertEquals(1, module.functions().size());
+    }
+
+    @Test
+    void acceptsEnumConstantsWithExplicitValues() {
+        ModuleIr module = analyze(
+            "enum Flags { A = 1, B = 2, C = 4 }; "
+                + "int main() { int x = A + B; return x; }"
+        );
+
+        assertEquals(1, module.functions().size());
+    }
+
+    @Test
+    void rejectsDuplicateEnumConstantNames() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("enum Color { RED, RED, BLUE }; int main() { return 0; }")
+        );
+
+        assertEquals("enum constant 'RED' is defined more than once", exception.getMessage());
+    }
+
+    @Test
+    void rejectsEnumConstantNameClashingWithGlobal() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int RED; enum Color { RED, GREEN }; int main() { return 0; }")
+        );
+
+        assertEquals("global variable 'RED' conflicts with enum constant 'RED'", exception.getMessage());
+    }
+
+    @Test
+    void rejectsGlobalNameClashingWithEnumConstant() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("enum Color { RED, GREEN }; int RED; int main() { return 0; }")
+        );
+
+        assertEquals("global variable 'RED' conflicts with enum constant 'RED'", exception.getMessage());
+    }
+
     private ModuleIr analyze(String source) {
         TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.fc", source)));
         return analyzer.analyze(unit);

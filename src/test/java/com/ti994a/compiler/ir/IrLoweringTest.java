@@ -181,6 +181,46 @@ class IrLoweringTest {
         assertEquals(1, main.locals().get(1).type().pointerDepth());
     }
 
+    @Test
+    void lowersEnumConstantsToIntegerLiterals() {
+        ModuleIr module = analyze(
+            "enum Color { RED, GREEN = 5, BLUE }; "
+                + "int main() { int x = RED; int y = GREEN; int z = BLUE; return x + y + z; }"
+        );
+
+        ModuleIr.FunctionIr main = module.functions().get(0);
+        ModuleIr.VariableDeclarationStatementIr declX = assertInstanceOf(ModuleIr.VariableDeclarationStatementIr.class, main.body().statements().get(0));
+        ModuleIr.ExpressionInitializerIr initX = assertInstanceOf(ModuleIr.ExpressionInitializerIr.class, declX.declarations().get(0).initializer());
+        ModuleIr.IntegerLiteralIr redLit = assertInstanceOf(ModuleIr.IntegerLiteralIr.class, initX.expression());
+        assertEquals("0", redLit.lexeme());
+
+        ModuleIr.VariableDeclarationStatementIr declY = assertInstanceOf(ModuleIr.VariableDeclarationStatementIr.class, main.body().statements().get(1));
+        ModuleIr.ExpressionInitializerIr initY = assertInstanceOf(ModuleIr.ExpressionInitializerIr.class, declY.declarations().get(0).initializer());
+        ModuleIr.IntegerLiteralIr greenLit = assertInstanceOf(ModuleIr.IntegerLiteralIr.class, initY.expression());
+        assertEquals("5", greenLit.lexeme());
+
+        ModuleIr.VariableDeclarationStatementIr declZ = assertInstanceOf(ModuleIr.VariableDeclarationStatementIr.class, main.body().statements().get(2));
+        ModuleIr.ExpressionInitializerIr initZ = assertInstanceOf(ModuleIr.ExpressionInitializerIr.class, declZ.declarations().get(0).initializer());
+        ModuleIr.IntegerLiteralIr blueLit = assertInstanceOf(ModuleIr.IntegerLiteralIr.class, initZ.expression());
+        assertEquals("6", blueLit.lexeme());
+    }
+
+    @Test
+    void lowersEnumConstantsInCaseLabels() {
+        ModuleIr module = analyze(
+            "enum Color { RED, GREEN, BLUE }; "
+                + "int main() { int x = 0; switch (x) { case RED: return 1; case GREEN: return 2; default: return 0; } }"
+        );
+
+        ModuleIr.FunctionIr main = module.functions().get(0);
+        ModuleIr.SwitchIr switchIr = assertInstanceOf(ModuleIr.SwitchIr.class, main.body().statements().get(1));
+        ModuleIr.BlockIr body = assertInstanceOf(ModuleIr.BlockIr.class, switchIr.body());
+        ModuleIr.CaseIr caseRed = assertInstanceOf(ModuleIr.CaseIr.class, body.statements().get(0));
+        assertEquals(0, caseRed.value());
+        ModuleIr.CaseIr caseGreen = assertInstanceOf(ModuleIr.CaseIr.class, body.statements().get(1));
+        assertEquals(1, caseGreen.value());
+    }
+
     private ModuleIr analyze(String source) {
         TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.fc", source)));
         return analyzer.analyze(unit);

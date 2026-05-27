@@ -20,6 +20,7 @@ public final class Lexer {
         "void",
         "struct",
         "union",
+        "enum",
         "if",
         "else",
         "switch",

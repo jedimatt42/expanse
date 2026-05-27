@@ -15,6 +15,8 @@ import com.ti994a.compiler.ast.CompoundStatement;
 import com.ti994a.compiler.ast.ContinueStatement;
 import com.ti994a.compiler.ast.DefaultStatement;
 import com.ti994a.compiler.ast.Declarator;
+import com.ti994a.compiler.ast.EnumConstant;
+import com.ti994a.compiler.ast.EnumDefinition;
 import com.ti994a.compiler.ast.Expression;
 import com.ti994a.compiler.ast.ExpressionForInitializer;
 import com.ti994a.compiler.ast.ExpressionInitializer;
@@ -27,11 +29,11 @@ import com.ti994a.compiler.ast.FunctionDefinition;
 import com.ti994a.compiler.ast.GlobalVariableDeclaration;
 import com.ti994a.compiler.ast.IdentifierExpression;
 import com.ti994a.compiler.ast.IfStatement;
+import com.ti994a.compiler.ast.IndexExpression;
 import com.ti994a.compiler.ast.InitDeclarator;
 import com.ti994a.compiler.ast.Initializer;
 import com.ti994a.compiler.ast.InitializerList;
 import com.ti994a.compiler.ast.IntegerLiteralExpression;
-import com.ti994a.compiler.ast.IndexExpression;
 import com.ti994a.compiler.ast.MemberAccessExpression;
 import com.ti994a.compiler.ast.Parameter;
 import com.ti994a.compiler.ast.PostfixExpression;
@@ -74,6 +76,10 @@ public final class Parser {
     private ExternalDeclaration parseExternalDeclaration() {
         if (matchKeyword("typedef")) {
             return parseTypedefDeclaration();
+        }
+
+        if (isEnumDefinitionStart()) {
+            return parseEnumDefinition();
         }
 
         boolean isExtern = matchKeyword("extern");
@@ -170,6 +176,40 @@ public final class Parser {
         expectSymbol("}", "expected '}' after aggregate definition");
         expectSymbol(";", "expected ';' after aggregate definition");
         return new AggregateDefinition(kind, name, List.copyOf(members));
+    }
+
+    private EnumDefinition parseEnumDefinition() {
+        matchKeyword("enum");
+        String name = expectIdentifier("expected enum name").lexeme();
+        expectSymbol("{", "expected '{' after enum name");
+
+        List<EnumConstant> constants = new ArrayList<>();
+        int nextValue = 0;
+        while (!checkSymbol("}")) {
+            String constantName = expectIdentifier("expected enum constant name").lexeme();
+            Expression value = null;
+            if (matchSymbol("=")) {
+                value = parseAssignmentExpression();
+            }
+            constants.add(new EnumConstant(constantName, value));
+            if (!checkSymbol("}")) {
+                expectSymbol(",", "expected ',' or '}' in enum definition");
+            }
+        }
+
+        expectSymbol("}", "expected '}' after enum constant list");
+        expectSymbol(";", "expected ';' after enum definition");
+        return new EnumDefinition(name, List.copyOf(constants));
+    }
+
+    private boolean isEnumDefinitionStart() {
+        return isEnumKeyword(peek())
+            && peek(1).type() == TokenType.IDENTIFIER
+            && isSymbol(peek(2), "{");
+    }
+
+    private boolean isEnumKeyword(Token token) {
+        return token.type() == TokenType.KEYWORD && token.lexeme().equals("enum");
     }
 
     private List<AggregateMember> parseAggregateMembers(TypeName type) {

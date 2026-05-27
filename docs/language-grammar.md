@@ -85,6 +85,7 @@ block-comment = "/*" , { any-char } , "*/" ;
 - `false`
 - `extern`
 - `typedef`
+- `enum`
 
 ## Types
 
@@ -123,11 +124,29 @@ translation-unit = { declaration } ;
 ```ebnf
 declaration =
     aggregate-definition
+  | enum-definition
   | typedef-declaration
   | function-declaration
   | function-definition
   | global-variable-declaration
   | extern-declaration ;
+
+enum-definition =
+    "enum" , identifier , "{" , enum-constant-list , "}" , ";" ;
+
+enum-constant-list =
+    enum-constant , { "," , enum-constant } ;
+
+enum-constant =
+    identifier , [ "=" , constant-expression ] ;
+
+constant-expression =
+    integer-literal
+  | char-literal
+  | "true"
+  | "false"
+  | unary-operator , constant-expression
+  | constant-expression , binary-operator , constant-expression ;
 
 aggregate-definition =
     aggregate-kind , identifier , "{" , { aggregate-member-declaration } , "}" , ";" ;
@@ -396,6 +415,15 @@ primary-expression =
 - `typedef struct { ... } Name;` and `typedef union { ... } Name;` define an anonymous aggregate whose compiler-visible aggregate name is `Name`
 - typedef declarations may reference earlier typedef aliases, such as `typedef Name* NamePtr;`
 
+### Enum Constants
+
+- `enum Name { A, B, C };` defines named integer constants in the global namespace
+- The first constant defaults to 0; subsequent constants increment by 1 unless explicitly assigned
+- Explicit values may be any constant expression (integer literals, character literals, boolean literals, or arithmetic/comparison operations on constant expressions)
+- Enum constant names share the global namespace with variables and functions; duplicate names are errors
+- Enum constants are usable in expressions, initializers, and `case` labels
+- Enum constants are typed as `int` and produce immediate values in generated code (no storage allocated)
+
 ### Function Calls
 
 - arguments are evaluated left to right
@@ -412,7 +440,6 @@ primary-expression =
 
 ## Not In Version 1
 
-- `enum`
 - `goto`
 - function pointers
 - variadic functions
