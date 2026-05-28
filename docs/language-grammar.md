@@ -356,7 +356,8 @@ multiplicative-expression =
 unary-expression =
     postfix-expression
   | unary-operator , unary-expression
-  | "sizeof" , "(" , type-specifier , ")" ;
+  | "sizeof" , "(" , type-specifier , ")"
+  | "(" , type-specifier , ")" , unary-expression ;
 
 unary-operator =
     "++" | "--" | "-" | "!" | "&" | "*" ;
@@ -434,6 +435,18 @@ primary-expression =
 - Sizes: `int` = 2, `char` = 1, `bool` = 2, pointers = 2, `handle` = 4, arrays = element_size × count
 - `sizeof(struct/union)` returns the aggregate size including padding for alignment
 
+### Cast Expressions
+
+- `(type)expr` performs an explicit type conversion
+- Supported conversions:
+  - `int` ↔ `char`: truncates to lower byte (int→char) or zero-extends (char→int)
+  - `int`/`char` → `bool`: produces `1` if nonzero, `0` if zero
+  - `bool` → `int`/`char`: no-op (bool is already 0 or 1)
+  - `int` ↔ pointer: no-op (both are 16-bit native addresses)
+  - `char` ↔ pointer: truncates or zero-extends then treats as address
+- Casts to `void` or array types are errors
+- Casts are usable in constant expressions when the operand is constant
+
 ### Function Calls
 
 - arguments are evaluated left to right
@@ -455,4 +468,3 @@ primary-expression =
 - variadic functions
 - floating point
 - preprocessor macros
-- casts

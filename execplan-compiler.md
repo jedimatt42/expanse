@@ -68,7 +68,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] `typedef` type aliases.
 - [x] `enum` constants.
 - [x] `sizeof` operator.
-- [ ] Explicit casts (`(type)expr`).
+- [x] Explicit casts (`(type)expr`).
 - [ ] Function pointer types and indirect calls.
 - [ ] Variadic function parameters (`...`).
 - [ ] Friendlier FC API access: make supported Force Command APIs available without requiring users to write `extern` declarations in every source file.
@@ -194,7 +194,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 ### 2026-05-27
 
-- **Phase 7 item 5 complete** — `sizeof` operator implemented across lexer, parser, AST, semantic analysis, IR, and TMS9900 code generation. Added `sizeof` keyword to lexer. New `SizeofExpression` AST node and `SizeofIr` IR node. Parser accepts `sizeof(type)` syntax where `type` is any valid type specifier including scalars, pointers, arrays, and aggregates. Semantic analysis validates the type and computes storage size at compile time. `sizeof` always returns `int` and is usable in constant expressions (enum constants, `case` labels, global initializers). IR lowerer resolves the type to `IrType` and computes size via helper methods. TMS9900 backend emits `LI R1, <size>` immediate instruction. Sizes: `int`=2, `char`=1, `bool`=2, pointers=2, `handle`=4, aggregates include padding. Added sizeof tests to `examples/operators.fc`. `docs/language-grammar.md` updated with sizeof grammar and semantics.
+- **Phase 7 item 6 complete** — explicit cast expressions `(type)expr` implemented across lexer, parser, AST, semantic analysis, IR, and TMS9900 code generation. New `CastExpression` AST node and `CastIr` IR node. Parser detects cast vs grouped expression via lookahead in `parseUnaryExpression()` — checks if `( type )` pattern matches a type specifier followed by `)`. Semantic analysis validates target type (rejects void and array casts), analyzes inner expression, and returns target type. IR lowerer converts `TypeName` to `IrType` and recursively lowers operand. TMS9900 backend emits type-conversion instructions: `char→int` zero-extends via `SRL R1,8`, `int→char` truncates via `SWPB+SRL`, `int/char→bool` compares with zero via `CI+JEQ/LI`, `bool→int/char` is no-op, `int↔pointer` is no-op. Casts are usable in constant expressions (enum constants, case labels, global initializers). Added cast tests to `examples/operators.fc`. `docs/language-grammar.md` updated with cast grammar and semantics, removed casts from "Not In Version 1".
 
 ### 2026-05-26
 

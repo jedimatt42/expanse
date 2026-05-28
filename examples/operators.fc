@@ -460,6 +460,31 @@ int main(char* args) {
     assert_eq("sizeof_in_expr", 4, sizeof(int) + sizeof(char) + 1);
     assert_eq("sizeof_in_const_expr", 3, sizeof(int) + 1);
 
+    fc_tputs("--- casts ---\n");
+    assert_eq("(int)5", 5, (int)5);
+    assert_eq("(char)300", 44, (char)300);
+    assert_eq("(int)(char)256", 0, (int)(char)256);
+    assert_eq("(bool)0", 0, (bool)0);
+    assert_eq("(bool)1", 1, (bool)1);
+    assert_eq("(bool)5", 1, (bool)5);
+    assert_eq("(bool)-1", 1, (bool)-1);
+    assert_eq("(int)(bool)1", 1, (int)(bool)1);
+    assert_eq("(int)(bool)0", 0, (int)(bool)0);
+    assert_eq("(char)(bool)1", 1, (char)(bool)1);
+    {
+        int x;
+        x = 1000;
+        assert_eq("cast_int_to_char", 232, (char)x);
+        assert_eq("cast_chain", 1, (int)(bool)(char)x);
+    }
+    {
+        int v;
+        int* p;
+        v = 42;
+        p = (int*)&v;
+        assert_eq("cast_to_ptr_deref", 42, *p);
+    }
+
     fc_tputs("done\n");
     return failures;
 }

@@ -9,6 +9,7 @@ import com.ti994a.compiler.ast.BinaryExpression;
 import com.ti994a.compiler.ast.BooleanLiteralExpression;
 import com.ti994a.compiler.ast.BreakStatement;
 import com.ti994a.compiler.ast.CallExpression;
+import com.ti994a.compiler.ast.CastExpression;
 import com.ti994a.compiler.ast.CaseStatement;
 import com.ti994a.compiler.ast.CharacterLiteralExpression;
 import com.ti994a.compiler.ast.CommaExpression;
@@ -187,6 +188,12 @@ public final class IrLowerer {
                 return value;
             }
             throw new IllegalStateException("undefined identifier in enum constant: " + identifier.name());
+        }
+        if (expression instanceof SizeofExpression sizeofExpression) {
+            return irTypeStorageSize(toIrType(sizeofExpression.typeName(), 0));
+        }
+        if (expression instanceof CastExpression cast) {
+            return evaluateConstantExpression(cast.expression());
         }
         if (expression instanceof UnaryExpression unary) {
             int operand = evaluateConstantExpression(unary.operand());
@@ -474,6 +481,10 @@ public final class IrLowerer {
             return new ModuleIr.SizeofIr(toIrType(sizeofExpression.typeName(), 0));
         }
 
+        if (expression instanceof CastExpression castExpression) {
+            return new ModuleIr.CastIr(toIrType(castExpression.targetType(), 0), lowerExpression(castExpression.expression()));
+        }
+
         CommaExpression commaExpression = (CommaExpression) expression;
         List<ModuleIr.ExpressionIr> expressions = new ArrayList<>();
         for (Expression nested : commaExpression.expressions()) {
@@ -501,6 +512,9 @@ public final class IrLowerer {
         }
         if (expression instanceof SizeofExpression sizeofExpression) {
             return irTypeStorageSize(toIrType(sizeofExpression.typeName(), 0));
+        }
+        if (expression instanceof CastExpression cast) {
+            return lowerCaseValue(cast.expression());
         }
         if (expression instanceof UnaryExpression unaryExpression) {
             int value = lowerCaseValue(unaryExpression.operand());

@@ -10,6 +10,7 @@ import com.ti994a.compiler.ast.BinaryExpression;
 import com.ti994a.compiler.ast.BooleanLiteralExpression;
 import com.ti994a.compiler.ast.BreakStatement;
 import com.ti994a.compiler.ast.CallExpression;
+import com.ti994a.compiler.ast.CastExpression;
 import com.ti994a.compiler.ast.CaseStatement;
 import com.ti994a.compiler.ast.CharacterLiteralExpression;
 import com.ti994a.compiler.ast.CommaExpression;
@@ -170,6 +171,9 @@ public final class SemanticAnalyzer {
         if (expression instanceof SizeofExpression) {
             return true;
         }
+        if (expression instanceof CastExpression cast) {
+            return isConstantExpression(cast.expression());
+        }
         if (expression instanceof UnaryExpression unary) {
             if (unary.operator().equals("+") || unary.operator().equals("-") || unary.operator().equals("!")) {
                 return isConstantExpression(unary.operand());
@@ -195,6 +199,9 @@ public final class SemanticAnalyzer {
         if (expression instanceof SizeofExpression sizeofExpression) {
             SemanticType type = resolveTypeName(sizeofExpression.typeName(), new HashSet<>());
             return typeStorageSize(type);
+        }
+        if (expression instanceof CastExpression cast) {
+            return evaluateConstantInt(cast.expression());
         }
         if (expression instanceof UnaryExpression unary) {
             int operand = evaluateConstantInt(unary.operand());
@@ -545,6 +552,9 @@ public final class SemanticAnalyzer {
             SemanticType type = resolveTypeName(sizeofExpression.typeName(), new HashSet<>());
             return typeStorageSize(type);
         }
+        if (expression instanceof CastExpression cast) {
+            return evaluateCaseValue(cast.expression());
+        }
         if (expression instanceof UnaryExpression unaryExpression) {
             int operand = evaluateCaseValue(unaryExpression.operand());
             return switch (unaryExpression.operator()) {
@@ -745,6 +755,18 @@ public final class SemanticAnalyzer {
         if (expression instanceof SizeofExpression sizeofExpression) {
             resolveTypeName(sizeofExpression.typeName(), new HashSet<>());
             return ExpressionInfo.value(SemanticType.scalar("int"));
+        }
+
+        if (expression instanceof CastExpression castExpression) {
+            SemanticType targetType = resolveTypeName(castExpression.targetType(), new HashSet<>());
+            if (targetType.name().equals("void")) {
+                throw error("cannot cast to void");
+            }
+            if (!targetType.arrayLengths().isEmpty()) {
+                throw error("cannot cast to array type");
+            }
+            analyzeExpression(castExpression.expression(), true);
+            return ExpressionInfo.value(targetType);
         }
 
         throw error("unsupported expression node " + expression.getClass().getSimpleName());

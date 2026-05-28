@@ -8,6 +8,7 @@ import com.ti994a.compiler.ast.BinaryExpression;
 import com.ti994a.compiler.ast.BooleanLiteralExpression;
 import com.ti994a.compiler.ast.BreakStatement;
 import com.ti994a.compiler.ast.CallExpression;
+import com.ti994a.compiler.ast.CastExpression;
 import com.ti994a.compiler.ast.CaseStatement;
 import com.ti994a.compiler.ast.CharacterLiteralExpression;
 import com.ti994a.compiler.ast.CommaExpression;
@@ -524,10 +525,74 @@ public final class Parser {
             TypeName typeName = new TypeName(baseType.name(), baseType.aggregateKind(), baseType.handleTarget(), baseType.pointerDepth() + pointerDepth, arrayLengths);
             return new SizeofExpression(typeName);
         }
+        if (isSymbol(peek(), "(") && looksLikeCast()) {
+            advance(); // consume '('
+            TypeName baseType = parseTypeName();
+            int pointerDepth = parsePointerDepth();
+            List<Integer> arrayLengths = parseArraySuffixes();
+            expectSymbol(")", "expected ')' after cast type");
+            TypeName typeName = new TypeName(baseType.name(), baseType.aggregateKind(), baseType.handleTarget(), baseType.pointerDepth() + pointerDepth, arrayLengths);
+            Expression expression = parseUnaryExpression();
+            return new CastExpression(typeName, expression);
+        }
         if (matchSymbol("++", "--", "-", "!", "&", "*")) {
             return new UnaryExpression(previous().lexeme(), parseUnaryExpression());
         }
         return parsePostfixExpression();
+    }
+
+    private boolean looksLikeCast() {
+        if (!isSymbol(peek(), "(")) {
+            return false;
+        }
+        int offset = 1;
+        Token token = peek(offset);
+        if (!isTypeSpecifier(token)) {
+            return false;
+        }
+        offset++;
+        if (token.type() == TokenType.IDENTIFIER) {
+            return isSymbol(peek(offset), ")");
+        }
+        if (token.lexeme().equals("struct") || token.lexeme().equals("union")) {
+            offset++;
+            if (peek(offset).type() != TokenType.IDENTIFIER) {
+                return false;
+            }
+            offset++;
+        }
+        if (token.lexeme().equals("handle")) {
+            if (!isSymbol(peek(offset), "<")) {
+                return isSymbol(peek(offset), ")");
+            }
+            offset++;
+            if (!isTypeSpecifier(peek(offset))) {
+                return false;
+            }
+            offset++;
+            if (peek(offset - 2).type() == TokenType.IDENTIFIER || peek(offset - 2).lexeme().equals("struct") || peek(offset - 2).lexeme().equals("union")) {
+                offset++;
+            }
+            if (!isSymbol(peek(offset), ">")) {
+                return false;
+            }
+            offset++;
+        }
+        while (isSymbol(peek(offset), "*")) {
+            offset++;
+        }
+        while (isSymbol(peek(offset), "[")) {
+            offset++;
+            if (peek(offset).type() != TokenType.INTEGER) {
+                return false;
+            }
+            offset++;
+            if (!isSymbol(peek(offset), "]")) {
+                return false;
+            }
+            offset++;
+        }
+        return isSymbol(peek(offset), ")");
     }
 
     private Expression parsePostfixExpression() {

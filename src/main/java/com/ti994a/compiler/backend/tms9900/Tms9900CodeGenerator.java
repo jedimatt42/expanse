@@ -10,6 +10,7 @@ import com.ti994a.compiler.ir.ModuleIr.BlockIr;
 import com.ti994a.compiler.ir.ModuleIr.BooleanLiteralIr;
 import com.ti994a.compiler.ir.ModuleIr.BreakIr;
 import com.ti994a.compiler.ir.ModuleIr.CallIr;
+import com.ti994a.compiler.ir.ModuleIr.CastIr;
 import com.ti994a.compiler.ir.ModuleIr.CaseIr;
 import com.ti994a.compiler.ir.ModuleIr.CharacterLiteralIr;
 import com.ti994a.compiler.ir.ModuleIr.CommaIr;
@@ -1709,6 +1710,11 @@ public final class Tms9900CodeGenerator {
                 builder.emit(Asm.li(REG_RESULT, storageSize(sizeofIr.sizeofType())), null);
                 return;
             }
+            if (expression instanceof CastIr castIr) {
+                emitExpression(castIr.expression());
+                emitCast(valueType(castIr.expression()), castIr.targetType());
+                return;
+            }
             throw new UnsupportedOperationException("Unsupported expression " + expression.getClass().getSimpleName());
         }
 
@@ -2240,6 +2246,44 @@ public final class Tms9900CodeGenerator {
             builder.emit(Asm.mov(Asm.r(sourceRegister), Asm.idx(frameOffset, REG_FRAME)), null);
         }
 
+        private void emitCast(IrType fromType, IrType toType) {
+            if (fromType.name().equals(toType.name()) && fromType.pointerDepth() == toType.pointerDepth() && fromType.arrayLengths().equals(toType.arrayLengths())) {
+                return;
+            }
+            if (isByteSized(fromType) && !isByteSized(toType) && toType.pointerDepth() == 0) {
+                builder.emit(Asm.srl(REG_RESULT, 8), null);
+                if (toType.name().equals("bool")) {
+                    Label nonzero = builder.label();
+                    Label end = builder.label();
+                    builder.emit(Asm.ci(REG_RESULT, 0), null);
+                    builder.emit(Asm.jne(nonzero.id()), null);
+                    builder.emit(Asm.li(REG_RESULT, 0), null);
+                    builder.emit(Asm.jmp(end.id()), null);
+                    builder.mark(nonzero);
+                    builder.emit(Asm.li(REG_RESULT, 1), null);
+                    builder.mark(end);
+                }
+                return;
+            }
+            if (!isByteSized(fromType) && isByteSized(toType) && fromType.pointerDepth() == 0) {
+                builder.emit(Asm.swpb(Asm.r(REG_RESULT)), null);
+                builder.emit(Asm.srl(REG_RESULT, 8), null);
+                return;
+            }
+            if (!isByteSized(fromType) && !isByteSized(toType) && toType.name().equals("bool") && toType.pointerDepth() == 0) {
+                Label nonzero = builder.label();
+                Label end = builder.label();
+                builder.emit(Asm.ci(REG_RESULT, 0), null);
+                builder.emit(Asm.jne(nonzero.id()), null);
+                builder.emit(Asm.li(REG_RESULT, 0), null);
+                builder.emit(Asm.jmp(end.id()), null);
+                builder.mark(nonzero);
+                builder.emit(Asm.li(REG_RESULT, 1), null);
+                builder.mark(end);
+                return;
+            }
+        }
+
         private IrType valueType(ExpressionIr expression) {
             if (expression instanceof ReferenceIr reference) {
                 return reference.kind() == ReferenceKind.PARAMETER ? parameterStorageType(reference.type()) : decayIfNeeded(reference.type());
@@ -2300,6 +2344,9 @@ public final class Tms9900CodeGenerator {
             }
             if (expression instanceof SizeofIr) {
                 return INT_TYPE;
+            }
+            if (expression instanceof CastIr castIr) {
+                return castIr.targetType();
             }
             throw new UnsupportedOperationException("Cannot infer expression type");
         }
