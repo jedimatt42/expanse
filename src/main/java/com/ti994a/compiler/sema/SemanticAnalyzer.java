@@ -341,7 +341,17 @@ public final class SemanticAnalyzer {
         if (base.equals("unsigned")) {
             base = "int";
         }
-        return new SemanticType(base, null, pointerDepth, List.of(), null);
+
+        AggregateKind kind = null;
+        if (base.startsWith("struct ")) {
+            kind = AggregateKind.STRUCT;
+            base = base.substring(7);
+        } else if (base.startsWith("union ")) {
+            kind = AggregateKind.UNION;
+            base = base.substring(6);
+        }
+
+        return new SemanticType(base, kind, pointerDepth, List.of(), null);
     }
 
     private boolean typesCompatible(SemanticType declared, SemanticType expected) {

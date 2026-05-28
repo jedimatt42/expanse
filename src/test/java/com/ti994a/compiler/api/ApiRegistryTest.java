@@ -61,9 +61,9 @@ class ApiRegistryTest {
 
     @Test
     void marksUnsupportedApis() {
-        ApiSymbol sysInfo = registry.lookup("fc_sys_info");
-        assertEquals("sys_info", sysInfo.name());
-        assertTrue(sysInfo.unsupported());
+        ApiSymbol dsrCatalog = registry.lookup("fc_dsr_catalog");
+        assertEquals("dsr_catalog", dsrCatalog.name());
+        assertTrue(dsrCatalog.unsupported());
     }
 
     @Test

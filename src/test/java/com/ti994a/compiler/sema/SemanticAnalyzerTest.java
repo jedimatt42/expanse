@@ -136,10 +136,10 @@ class SemanticAnalyzerTest {
     void rejectsUnsupportedFcApi() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("extern void fc_sys_info(int* info); int main(char* args) { fc_sys_info(0); return 0; }")
+            () -> analyze("extern int fc_dsr_catalog(int* dsr, char* path, int vol_cb, int dir_cb); int main(char* args) { return fc_dsr_catalog(0, 0, 0, 0); }")
         );
 
-        assertEquals("FC API 'fc_sys_info' uses types not yet supported (structs or function pointers)", exception.getMessage());
+        assertEquals("FC API 'fc_dsr_catalog' uses types not yet supported (structs or function pointers)", exception.getMessage());
     }
 
     @Test

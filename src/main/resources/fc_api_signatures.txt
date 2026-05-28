@@ -2,8 +2,9 @@
 # Format: ordinal return_type name(type, type, ...)
 # Types use the compiler's type names: int, char, bool, void.
 # Pointers use * suffix (e.g. char*, int*).
+# Struct pointers use struct prefix (e.g. struct SystemInformation*).
 # Lines starting with # are comments. Blank lines are ignored.
-# APIs marked with UNSUPPORTED use struct or function-pointer types
+# APIs marked with UNSUPPORTED use function-pointer or floating-point types
 # not yet available in the language; the compiler will reject them
 # with a clear message.
 
@@ -14,50 +15,50 @@
 4 void sams_map_page(int, int)
 5 int sams_alloc_pages(int)
 6 int sams_free_pages(int)
-7 UNSUPPORTED sys_info
-8 UNSUPPORTED display_info
-9 UNSUPPORTED sams_info
+7 void sys_info(struct SystemInformation*)
+8 void display_info(struct DisplayInformation*)
+9 void sams_info(struct SamsInformation*)
 10 char* vars_get(char*)
 11 void vars_set(char*, char*)
 12 int exec(char*)
-13 UNSUPPORTED dsr_ea5load
-14 UNSUPPORTED dsr_open
-15 UNSUPPORTED dsr_close
-16 UNSUPPORTED dsr_read
-17 UNSUPPORTED dsr_read_cpu
-18 UNSUPPORTED dsr_write
-19 UNSUPPORTED dsr_status
-20 UNSUPPORTED dsr_reset
-21 UNSUPPORTED dsr_delete
-22 UNSUPPORTED dsr_prg_load
-23 UNSUPPORTED dsr_prg_save
-24 UNSUPPORTED dsr_scratch
+13 void dsr_ea5load(struct DeviceServiceRoutine*, char*)
+14 int dsr_open(struct DeviceServiceRoutine*, struct PAB*, char*, int, int)
+15 int dsr_close(struct DeviceServiceRoutine*, struct PAB*)
+16 int dsr_read(struct DeviceServiceRoutine*, struct PAB*, int)
+17 int dsr_read_cpu(struct DeviceServiceRoutine*, struct PAB*, int, char*)
+18 int dsr_write(struct DeviceServiceRoutine*, struct PAB*, char*, int)
+19 int dsr_status(struct DeviceServiceRoutine*, struct PAB*)
+20 int dsr_reset(struct DeviceServiceRoutine*, struct PAB*, int)
+21 int dsr_delete(struct DeviceServiceRoutine*, struct PAB*)
+22 int dsr_prg_load(struct DeviceServiceRoutine*, struct PAB*, char*, int, int)
+23 int dsr_prg_save(struct DeviceServiceRoutine*, struct PAB*, char*, int, int)
+24 int dsr_scratch(struct DeviceServiceRoutine*, struct PAB*, int)
 25 UNSUPPORTED dsr_catalog
 26 int path2iocode(char*)
-27 UNSUPPORTED lvl2_input
-28 UNSUPPORTED lvl2_input_cpu
-29 UNSUPPORTED lvl2_output
-30 UNSUPPORTED lvl2_output_cpu
-31 UNSUPPORTED lvl2_protect
-32 UNSUPPORTED lvl2_rename
-33 UNSUPPORTED lvl2_setdir
-34 UNSUPPORTED lvl2_mkdir
-35 UNSUPPORTED lvl2_rmdir
-36 UNSUPPORTED lvl2_rendir
-37 UNSUPPORTED lvl2_sector_read
-38 UNSUPPORTED lvl2_sector_write
-39 UNSUPPORTED lvl2_format
-40 UNSUPPORTED tcp_connect
-41 UNSUPPORTED tcp_close
-42 UNSUPPORTED tcp_read_socket
-43 UNSUPPORTED tcp_send_chars
+27 int lvl2_input(int, int, char*, int, struct AddInfo*)
+28 int lvl2_input_cpu(int, int, char*, int, struct AddInfo*)
+29 int lvl2_output(int, int, char*, int, struct AddInfo*)
+30 int lvl2_output_cpu(int, int, char*, int, struct AddInfo*)
+31 int lvl2_protect(int, int, char*, int)
+32 int lvl2_rename(int, int, char*, char*)
+33 int lvl2_setdir(int, int, char*)
+34 int lvl2_mkdir(int, int, char*)
+35 int lvl2_rmdir(int, int, char*)
+36 int lvl2_rendir(int, int, char*, char*)
+37 int lvl2_sector_read(int, int, int, char*)
+38 int lvl2_sector_write(int, int, int, char*)
+39 int lvl2_format(int, int, int, int, int, int)
+40 int tcp_connect(int, char*, char*)
+41 int tcp_close(int)
+42 int tcp_read_socket(int, char*, int)
+43 int tcp_send_chars(int, char*, int)
 44 int tipi_on()
 45 void tipi_off()
 46 void tipi_sendmsg(int, char*)
-47 UNSUPPORTED tipi_recvmsg
-48 UNSUPPORTED datetime
-49 UNSUPPORTED find_dsr
-50 UNSUPPORTED parse_path_param
+47 void tipi_recvmsg(int*, char*)
+48 void datetime(struct DateTime*)
+49 struct DeviceServiceRoutine* find_dsr(char*, int)
+50 void parse_path_param(char*, struct DeviceServiceRoutine**, char*, int)
 51 char* uint2str(int)
 52 char* uint2hex(int)
 53 int atoi(char*)
@@ -89,24 +90,24 @@
 79 int detect_speech()
 80 void say_vocab(int)
 81 void say_data(char*, int)
-82 UNSUPPORTED speech_start
-83 UNSUPPORTED speech_continue
+82 void speech_start(struct LpcPlaybackCtx*)
+83 void speech_continue(struct LpcPlaybackCtx*)
 84 void speech_wait()
-85 UNSUPPORTED tipi_mouse
-86 UNSUPPORTED tipi_mouse_move
-87 UNSUPPORTED tipi_mouse_enable
+85 void tipi_mouse(struct MouseData*)
+86 void tipi_mouse_move(struct MouseData*)
+87 void tipi_mouse_enable(struct MouseData*)
 88 void tipi_mouse_disable()
-89 UNSUPPORTED tls_connect
-90 UNSUPPORTED tls_close
-91 UNSUPPORTED tls_read_socket
-92 UNSUPPORTED tls_send_chars
-93 UNSUPPORTED init_socket_buffer
-94 UNSUPPORTED readline
-95 UNSUPPORTED readstream
-96 UNSUPPORTED list_init
-97 UNSUPPORTED list_push
-98 UNSUPPORTED list_pop
-99 UNSUPPORTED list_get
+89 int tls_connect(int, char*, char*)
+90 int tls_close(int)
+91 int tls_read_socket(int, char*, int)
+92 int tls_send_chars(int, char*, int)
+93 void init_socket_buffer(struct SocketBuffer*, int, int)
+94 char* readline(struct SocketBuffer*)
+95 int readstream(struct SocketBuffer*, char*, int)
+96 void list_init(struct List*, void*, void*)
+97 void list_push(struct List*, char*, int)
+98 void list_pop(struct List*, char*, int)
+99 struct ListEntry* list_get(struct List*, int)
 100 int textcolor(int)
 101 int bgcolor(int)
 102 int bordercolor(int)
