@@ -86,6 +86,7 @@ block-comment = "/*" , { any-char } , "*/" ;
 - `extern`
 - `typedef`
 - `enum`
+- `sizeof`
 
 ## Types
 
@@ -354,7 +355,8 @@ multiplicative-expression =
 
 unary-expression =
     postfix-expression
-  | unary-operator , unary-expression ;
+  | unary-operator , unary-expression
+  | "sizeof" , "(" , type-specifier , ")" ;
 
 unary-operator =
     "++" | "--" | "-" | "!" | "&" | "*" ;
@@ -423,6 +425,14 @@ primary-expression =
 - Enum constant names share the global namespace with variables and functions; duplicate names are errors
 - Enum constants are usable in expressions, initializers, and `case` labels
 - Enum constants are typed as `int` and produce immediate values in generated code (no storage allocated)
+
+### Sizeof Operator
+
+- `sizeof(type)` returns the storage size in bytes of the specified type as a compile-time constant
+- The result is always of type `int`
+- `sizeof` is usable in constant expressions, including enum constant values and `case` labels
+- Sizes: `int` = 2, `char` = 1, `bool` = 2, pointers = 2, `handle` = 4, arrays = element_size × count
+- `sizeof(struct/union)` returns the aggregate size including padding for alignment
 
 ### Function Calls
 

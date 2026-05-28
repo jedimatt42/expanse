@@ -41,6 +41,7 @@ import com.ti994a.compiler.ast.PostfixExpression;
 import com.ti994a.compiler.ast.ReturnStatement;
 import com.ti994a.compiler.ast.Statement;
 import com.ti994a.compiler.ast.StringLiteralExpression;
+import com.ti994a.compiler.ast.SizeofExpression;
 import com.ti994a.compiler.ast.SwitchStatement;
 import com.ti994a.compiler.ast.TranslationUnit;
 import com.ti994a.compiler.ast.TypeName;
@@ -166,6 +167,9 @@ public final class SemanticAnalyzer {
             || expression instanceof BooleanLiteralExpression) {
             return true;
         }
+        if (expression instanceof SizeofExpression) {
+            return true;
+        }
         if (expression instanceof UnaryExpression unary) {
             if (unary.operator().equals("+") || unary.operator().equals("-") || unary.operator().equals("!")) {
                 return isConstantExpression(unary.operand());
@@ -187,6 +191,10 @@ public final class SemanticAnalyzer {
         }
         if (expression instanceof BooleanLiteralExpression booleanLiteral) {
             return booleanLiteral.value() ? 1 : 0;
+        }
+        if (expression instanceof SizeofExpression sizeofExpression) {
+            SemanticType type = resolveTypeName(sizeofExpression.typeName(), new HashSet<>());
+            return typeStorageSize(type);
         }
         if (expression instanceof UnaryExpression unary) {
             int operand = evaluateConstantInt(unary.operand());
@@ -533,6 +541,10 @@ public final class SemanticAnalyzer {
             }
             throw error("case value must be an integer constant expression");
         }
+        if (expression instanceof SizeofExpression sizeofExpression) {
+            SemanticType type = resolveTypeName(sizeofExpression.typeName(), new HashSet<>());
+            return typeStorageSize(type);
+        }
         if (expression instanceof UnaryExpression unaryExpression) {
             int operand = evaluateCaseValue(unaryExpression.operand());
             return switch (unaryExpression.operator()) {
@@ -728,6 +740,11 @@ public final class SemanticAnalyzer {
                 last = analyzeExpression(nested, true);
             }
             return ExpressionInfo.value(last.type());
+        }
+
+        if (expression instanceof SizeofExpression sizeofExpression) {
+            resolveTypeName(sizeofExpression.typeName(), new HashSet<>());
+            return ExpressionInfo.value(SemanticType.scalar("int"));
         }
 
         throw error("unsupported expression node " + expression.getClass().getSimpleName());
@@ -1047,6 +1064,87 @@ public final class SemanticAnalyzer {
 
     private boolean isBuiltinTypeName(String name) {
         return name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("void") || name.equals("handle");
+    }
+
+    private int typeStorageSize(SemanticType type) {
+        if (!type.arrayLengths().isEmpty()) {
+            int count = 1;
+            for (Integer extent : type.arrayLengths()) {
+                count *= extent;
+            }
+            return count * typeElementSize(new SemanticType(type.name(), type.aggregateKind(), type.pointerDepth(), List.of(), type.handleTarget()));
+        }
+        return typeElementSize(type);
+    }
+
+    private int typeElementSize(SemanticType type) {
+        if (type.isAggregateValue()) {
+            return aggregateStorageSize(type);
+        }
+        if (type.pointerDepth() == 0 && !type.isArray() && type.aggregateKind() == null && type.name().equals("handle")) {
+            return 4;
+        }
+        if (type.pointerDepth() > 0) {
+            return 2;
+        }
+        return switch (type.name()) {
+            case "char" -> 1;
+            case "void" -> 0;
+            default -> 2;
+        };
+    }
+
+    private int aggregateStorageSize(SemanticType type) {
+        AggregateSymbol aggregate = requireAggregate(type);
+        if (type.aggregateKind() == AggregateKind.UNION) {
+            int maxSize = 0;
+            int maxAlignment = 1;
+            for (SemanticType memberType : aggregate.members().values()) {
+                int memberSize = typeStorageSize(memberType);
+                int memberAlign = typeStorageAlignment(memberType);
+                if (memberSize > maxSize) maxSize = memberSize;
+                if (memberAlign > maxAlignment) maxAlignment = memberAlign;
+            }
+            return (maxSize + maxAlignment - 1) / maxAlignment * maxAlignment;
+        }
+        int offset = 0;
+        for (SemanticType memberType : aggregate.members().values()) {
+            int align = typeStorageAlignment(memberType);
+            offset = (offset + align - 1) / align * align;
+            offset += typeStorageSize(memberType);
+        }
+        int structAlign = 1;
+        for (SemanticType memberType : aggregate.members().values()) {
+            int align = typeStorageAlignment(memberType);
+            if (align > structAlign) structAlign = align;
+        }
+        return (offset + structAlign - 1) / structAlign * structAlign;
+    }
+
+    private int typeStorageAlignment(SemanticType type) {
+        if (type.isAggregateValue()) {
+            return aggregateStorageAlignment(type);
+        }
+        if (type.pointerDepth() == 0 && !type.isArray() && type.aggregateKind() == null && type.name().equals("handle")) {
+            return 2;
+        }
+        if (type.pointerDepth() > 0) {
+            return 2;
+        }
+        return switch (type.name()) {
+            case "char" -> 1;
+            default -> 2;
+        };
+    }
+
+    private int aggregateStorageAlignment(SemanticType type) {
+        AggregateSymbol aggregate = requireAggregate(type);
+        int maxAlign = 1;
+        for (SemanticType memberType : aggregate.members().values()) {
+            int align = typeStorageAlignment(memberType);
+            if (align > maxAlign) maxAlign = align;
+        }
+        return maxAlign;
     }
 
     private boolean isDirectlyAssignable(SemanticType type) {

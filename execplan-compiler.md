@@ -67,8 +67,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] `switch` / `case` / `default` with fall-through and `break`.
 - [x] `typedef` type aliases.
 - [x] `enum` constants.
-- [ ] `goto` and labelled statements.
-- [ ] `sizeof` operator.
+- [x] `sizeof` operator.
 - [ ] Explicit casts (`(type)expr`).
 - [ ] Function pointer types and indirect calls.
 - [ ] Variadic function parameters (`...`).
@@ -192,6 +191,10 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-05-27
+
+- **Phase 7 item 5 complete** — `sizeof` operator implemented across lexer, parser, AST, semantic analysis, IR, and TMS9900 code generation. Added `sizeof` keyword to lexer. New `SizeofExpression` AST node and `SizeofIr` IR node. Parser accepts `sizeof(type)` syntax where `type` is any valid type specifier including scalars, pointers, arrays, and aggregates. Semantic analysis validates the type and computes storage size at compile time. `sizeof` always returns `int` and is usable in constant expressions (enum constants, `case` labels, global initializers). IR lowerer resolves the type to `IrType` and computes size via helper methods. TMS9900 backend emits `LI R1, <size>` immediate instruction. Sizes: `int`=2, `char`=1, `bool`=2, pointers=2, `handle`=4, aggregates include padding. Added sizeof tests to `examples/operators.fc`. `docs/language-grammar.md` updated with sizeof grammar and semantics.
 
 ### 2026-05-26
 

@@ -136,7 +136,7 @@ public record ModuleIr(List<AggregateTypeIr> aggregates, List<FunctionIr> functi
     public record InitializerListIr(List<InitializerIr> initializers) implements InitializerIr {
     }
 
-    public sealed interface ExpressionIr permits ReferenceIr, IntegerLiteralIr, StringLiteralIr, CharacterLiteralIr, BooleanLiteralIr, UnaryIr, BinaryIr, AssignmentIr, CallIr, IndexIr, MemberAccessIr, CommaIr, PostfixIr {
+    public sealed interface ExpressionIr permits ReferenceIr, IntegerLiteralIr, StringLiteralIr, CharacterLiteralIr, BooleanLiteralIr, UnaryIr, BinaryIr, AssignmentIr, CallIr, IndexIr, MemberAccessIr, CommaIr, PostfixIr, SizeofIr {
     }
 
     public record ReferenceIr(String name, ReferenceKind kind, IrType type) implements ExpressionIr {
@@ -176,5 +176,8 @@ public record ModuleIr(List<AggregateTypeIr> aggregates, List<FunctionIr> functi
     }
 
     public record CommaIr(List<ExpressionIr> expressions) implements ExpressionIr {
+    }
+
+    public record SizeofIr(IrType sizeofType) implements ExpressionIr {
     }
 }

@@ -40,6 +40,7 @@ import com.ti994a.compiler.ast.PostfixExpression;
 import com.ti994a.compiler.ast.ReturnStatement;
 import com.ti994a.compiler.ast.Statement;
 import com.ti994a.compiler.ast.StringLiteralExpression;
+import com.ti994a.compiler.ast.SizeofExpression;
 import com.ti994a.compiler.ast.SwitchStatement;
 import com.ti994a.compiler.ast.TranslationUnit;
 import com.ti994a.compiler.ast.TypeName;
@@ -514,6 +515,15 @@ public final class Parser {
     }
 
     private Expression parseUnaryExpression() {
+        if (matchKeyword("sizeof")) {
+            expectSymbol("(", "expected '(' after 'sizeof'");
+            TypeName baseType = parseTypeName();
+            int pointerDepth = parsePointerDepth();
+            List<Integer> arrayLengths = parseArraySuffixes();
+            expectSymbol(")", "expected ')' after sizeof type");
+            TypeName typeName = new TypeName(baseType.name(), baseType.aggregateKind(), baseType.handleTarget(), baseType.pointerDepth() + pointerDepth, arrayLengths);
+            return new SizeofExpression(typeName);
+        }
         if (matchSymbol("++", "--", "-", "!", "&", "*")) {
             return new UnaryExpression(previous().lexeme(), parseUnaryExpression());
         }

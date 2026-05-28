@@ -39,6 +39,7 @@ import com.ti994a.compiler.ir.ModuleIr.ReturnIr;
 import com.ti994a.compiler.ir.ModuleIr.SwitchIr;
 import com.ti994a.compiler.ir.ModuleIr.StatementIr;
 import com.ti994a.compiler.ir.ModuleIr.StringLiteralIr;
+import com.ti994a.compiler.ir.ModuleIr.SizeofIr;
 import com.ti994a.compiler.ir.ModuleIr.UnaryIr;
 import com.ti994a.compiler.ir.ModuleIr.VariableDeclarationForInitializerIr;
 import com.ti994a.compiler.ir.ModuleIr.VariableDeclarationStatementIr;
@@ -1066,6 +1067,9 @@ public final class Tms9900CodeGenerator {
         if (expression instanceof PostfixIr) {
             throw new UnsupportedOperationException("Increment/decrement operators are not valid in global initializers");
         }
+        if (expression instanceof SizeofIr sizeofIr) {
+            return storageSize(sizeofIr.sizeofType());
+        }
         throw new UnsupportedOperationException("Unsupported global initializer expression");
     }
 
@@ -1701,6 +1705,10 @@ public final class Tms9900CodeGenerator {
                 popInto(REG_RESULT);
                 return;
             }
+            if (expression instanceof SizeofIr sizeofIr) {
+                builder.emit(Asm.li(REG_RESULT, storageSize(sizeofIr.sizeofType())), null);
+                return;
+            }
             throw new UnsupportedOperationException("Unsupported expression " + expression.getClass().getSimpleName());
         }
 
@@ -2289,6 +2297,9 @@ public final class Tms9900CodeGenerator {
             }
             if (expression instanceof CommaIr comma) {
                 return valueType(comma.expressions().get(comma.expressions().size() - 1));
+            }
+            if (expression instanceof SizeofIr) {
+                return INT_TYPE;
             }
             throw new UnsupportedOperationException("Cannot infer expression type");
         }

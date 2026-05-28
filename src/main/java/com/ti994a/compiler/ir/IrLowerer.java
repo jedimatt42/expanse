@@ -1,6 +1,7 @@
 package com.ti994a.compiler.ir;
 
 import com.ti994a.compiler.ast.AggregateDefinition;
+import com.ti994a.compiler.ast.AggregateKind;
 import com.ti994a.compiler.ast.AggregateMember;
 import com.ti994a.compiler.ast.TypedefDeclaration;
 import com.ti994a.compiler.ast.AssignmentExpression;
@@ -39,6 +40,7 @@ import com.ti994a.compiler.ast.PostfixExpression;
 import com.ti994a.compiler.ast.ReturnStatement;
 import com.ti994a.compiler.ast.Statement;
 import com.ti994a.compiler.ast.StringLiteralExpression;
+import com.ti994a.compiler.ast.SizeofExpression;
 import com.ti994a.compiler.ast.SwitchStatement;
 import com.ti994a.compiler.ast.TranslationUnit;
 import com.ti994a.compiler.ast.TypeName;
@@ -58,6 +60,7 @@ import java.util.Set;
 
 public final class IrLowerer {
     private final Map<String, ModuleIr.IrType> typeAliases = new LinkedHashMap<>();
+    private final Map<AggregateKey, ModuleIr.AggregateTypeIr> aggregates = new LinkedHashMap<>();
     private final Map<String, Integer> enumConstants = new LinkedHashMap<>();
     private final Map<String, ModuleIr.IrType> globals = new LinkedHashMap<>();
     private final Map<String, ModuleIr.FunctionIr> functions = new LinkedHashMap<>();
@@ -67,6 +70,7 @@ public final class IrLowerer {
 
     public ModuleIr lower(TranslationUnit translationUnit) {
         typeAliases.clear();
+        aggregates.clear();
         enumConstants.clear();
         globals.clear();
         functions.clear();
@@ -82,7 +86,9 @@ public final class IrLowerer {
 
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
             if (declaration instanceof AggregateDefinition aggregateDefinition) {
-                loweredAggregates.add(lowerAggregateDefinition(aggregateDefinition));
+                ModuleIr.AggregateTypeIr lowered = lowerAggregateDefinition(aggregateDefinition);
+                loweredAggregates.add(lowered);
+                aggregates.put(new AggregateKey(lowered.kind(), lowered.name()), lowered);
             } else if (declaration instanceof EnumDefinition) {
                 // Enum constants are resolved at compile time, no IR needed
             } else if (declaration instanceof TypedefDeclaration typedefDeclaration && typedefDeclaration.aggregateDefinition() != null) {
@@ -90,9 +96,13 @@ public final class IrLowerer {
                 if (aggregateDef.name().isEmpty()) {
                     // For anonymous struct/union in typedef, use the typedef name as the aggregate name
                     AggregateDefinition namedAggregateDef = new AggregateDefinition(aggregateDef.kind(), typedefDeclaration.name(), aggregateDef.members());
-                    loweredAggregates.add(lowerAggregateDefinition(namedAggregateDef));
+                    ModuleIr.AggregateTypeIr lowered = lowerAggregateDefinition(namedAggregateDef);
+                    loweredAggregates.add(lowered);
+                    aggregates.put(new AggregateKey(lowered.kind(), lowered.name()), lowered);
                 } else {
-                    loweredAggregates.add(lowerAggregateDefinition(aggregateDef));
+                    ModuleIr.AggregateTypeIr lowered = lowerAggregateDefinition(aggregateDef);
+                    loweredAggregates.add(lowered);
+                    aggregates.put(new AggregateKey(lowered.kind(), lowered.name()), lowered);
                 }
             } else if (declaration instanceof GlobalVariableDeclaration globalVariableDeclaration) {
                 loweredGlobals.addAll(lowerGlobalDeclaration(globalVariableDeclaration.declaration()));
@@ -460,6 +470,10 @@ public final class IrLowerer {
             return new ModuleIr.PostfixIr(lowerExpression(postfixExpression.operand()), postfixExpression.operator());
         }
 
+        if (expression instanceof SizeofExpression sizeofExpression) {
+            return new ModuleIr.SizeofIr(toIrType(sizeofExpression.typeName(), 0));
+        }
+
         CommaExpression commaExpression = (CommaExpression) expression;
         List<ModuleIr.ExpressionIr> expressions = new ArrayList<>();
         for (Expression nested : commaExpression.expressions()) {
@@ -484,6 +498,9 @@ public final class IrLowerer {
                 return value;
             }
             throw new IllegalStateException("unsupported case constant expression: " + identifierExpression.name());
+        }
+        if (expression instanceof SizeofExpression sizeofExpression) {
+            return irTypeStorageSize(toIrType(sizeofExpression.typeName(), 0));
         }
         if (expression instanceof UnaryExpression unaryExpression) {
             int value = lowerCaseValue(unaryExpression.operand());
@@ -585,6 +602,93 @@ public final class IrLowerer {
         return name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("void") || name.equals("handle");
     }
 
+    private int irTypeStorageSize(ModuleIr.IrType type) {
+        if (!type.arrayLengths().isEmpty()) {
+            int count = 1;
+            for (Integer extent : type.arrayLengths()) {
+                count *= extent;
+            }
+            return count * irTypeElementSize(new ModuleIr.IrType(type.name(), type.aggregateKind(), type.pointerDepth(), List.of(), type.handleTarget()));
+        }
+        return irTypeElementSize(type);
+    }
+
+    private int irTypeElementSize(ModuleIr.IrType type) {
+        if (type.aggregateKind() != null) {
+            return irAggregateSize(type);
+        }
+        if (type.pointerDepth() == 0 && type.arrayLengths().isEmpty() && type.aggregateKind() == null && type.name().equals("handle")) {
+            return 4;
+        }
+        if (type.pointerDepth() > 0) {
+            return 2;
+        }
+        return switch (type.name()) {
+            case "char" -> 1;
+            case "void" -> 0;
+            default -> 2;
+        };
+    }
+
+    private int irAggregateSize(ModuleIr.IrType type) {
+        ModuleIr.AggregateTypeIr agg = aggregates.get(new AggregateKey(type.aggregateKind(), type.name()));
+        if (agg == null) {
+            throw new IllegalStateException("Missing aggregate metadata for " + type.name());
+        }
+        if (type.aggregateKind() == AggregateKind.UNION) {
+            int maxSize = 0;
+            int maxAlignment = 1;
+            for (ModuleIr.AggregateMemberIr member : agg.members()) {
+                int memberSize = irTypeStorageSize(member.type());
+                int memberAlign = irTypeAlignment(member.type());
+                if (memberSize > maxSize) maxSize = memberSize;
+                if (memberAlign > maxAlignment) maxAlignment = memberAlign;
+            }
+            return (maxSize + maxAlignment - 1) / maxAlignment * maxAlignment;
+        }
+        int offset = 0;
+        for (ModuleIr.AggregateMemberIr member : agg.members()) {
+            int align = irTypeAlignment(member.type());
+            offset = (offset + align - 1) / align * align;
+            offset += irTypeStorageSize(member.type());
+        }
+        int structAlign = 1;
+        for (ModuleIr.AggregateMemberIr member : agg.members()) {
+            int align = irTypeAlignment(member.type());
+            if (align > structAlign) structAlign = align;
+        }
+        return (offset + structAlign - 1) / structAlign * structAlign;
+    }
+
+    private int irTypeAlignment(ModuleIr.IrType type) {
+        if (type.aggregateKind() != null) {
+            return irAggregateAlignment(type);
+        }
+        if (type.pointerDepth() == 0 && type.arrayLengths().isEmpty() && type.aggregateKind() == null && type.name().equals("handle")) {
+            return 2;
+        }
+        if (type.pointerDepth() > 0) {
+            return 2;
+        }
+        return switch (type.name()) {
+            case "char" -> 1;
+            default -> 2;
+        };
+    }
+
+    private int irAggregateAlignment(ModuleIr.IrType type) {
+        ModuleIr.AggregateTypeIr agg = aggregates.get(new AggregateKey(type.aggregateKind(), type.name()));
+        if (agg == null) {
+            throw new IllegalStateException("Missing aggregate metadata for " + type.name());
+        }
+        int maxAlign = 1;
+        for (ModuleIr.AggregateMemberIr member : agg.members()) {
+            int align = irTypeAlignment(member.type());
+            if (align > maxAlign) maxAlign = align;
+        }
+        return maxAlign;
+    }
+
     private void declareLocal(String name, ModuleIr.IrType type) {
         scopes.peek().put(name, new ReferenceBinding(ModuleIr.ReferenceKind.LOCAL, type));
         currentLocals.add(new ModuleIr.LocalIr(name, type));
@@ -609,5 +713,8 @@ public final class IrLowerer {
     }
 
     private record ReferenceBinding(ModuleIr.ReferenceKind kind, ModuleIr.IrType type) {
+    }
+
+    private record AggregateKey(AggregateKind kind, String name) {
     }
 }
