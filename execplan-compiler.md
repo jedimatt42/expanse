@@ -74,7 +74,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Friendlier FC API access: make supported Force Command APIs available without requiring users to write `extern` declarations in every source file.
 - [ ] Add better source-level names for FC API functions, using compiler-provided aliases or wrappers while preserving correct binding to the underlying Force Command symbols.
 - [ ] Expand FC API coverage by importing/supporting the remaining usable API surface from `../fcmd/fcsdk`, including metadata for signatures, aliases, unsupported cases, and tests.
-- [ ] CRU built-ins for the TMS9900's separate 4096-bit CRU address space: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB`, `cru_write(bit, count, value)` → `LDCR`, and `cru_read(bit, count)` → `STCR`. Multi-bit `count` arguments should be compile-time constants from 1 to 16.
+- [x] CRU built-ins for the TMS9900's separate 4096-bit CRU address space: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB`, `cru_write(bit, count, value)` → `LDCR`, and `cru_read(bit, count)` → `STCR`. Multi-bit `count` arguments should be compile-time constants from 1 to 16.
 - [ ] Floating-point support via TMS9900 ROM routines.
 
 ### Phase 8: Optimization Layer
@@ -194,6 +194,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 ### 2026-05-29
 
 - **Phase 7 item 7 complete** — `extern` keyword removed from the language. All FC APIs from `fc_api_signatures.txt` are now automatically available without requiring users to write `extern` declarations. Lexer: removed `extern` from keywords. AST: removed `isExtern` field from `FunctionDeclaration` and `VariableDeclaration`. Parser: removed extern parsing. SemanticAnalyzer: auto-declares all supported FC APIs at analysis start; rejects user declarations that match FC API names. IrLowerer: auto-creates external `FunctionIr` entries for all FC APIs. All example `.fc` files updated to remove extern declarations. All tests updated. `docs/language-grammar.md` updated to remove extern from keywords and grammar.
+
+- **Phase 7 item 13 complete** — CRU built-in functions added for TMS9900 CRU address space access. Five built-ins: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB` (returns bool), `cru_write(bit, count, value)` → `LDCR`, `cru_read(bit, count)` → `STCR` (returns int). Bit offset must be compile-time constant 0-255. Count must be compile-time constant 1-16. SemanticAnalyzer validates constant arguments and ranges. Code generator emits native CRU instructions directly. Heap runtime functions (`fc_cc_malloc`, `fc_cc_calloc`, `fc_cc_free`) also declared as built-ins. Added sema validation tests and codegen tests for all five CRU functions.
 
 ### 2026-05-27
 

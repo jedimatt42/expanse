@@ -324,6 +324,52 @@ public final class IrLowerer {
             );
             loweredFunctions.put(name, functionIr);
         }
+
+        String[] cruBuiltins = {"cru_set", "cru_clear", "cru_test", "cru_write", "cru_read"};
+        for (String name : cruBuiltins) {
+            if (loweredFunctions.containsKey(name)) {
+                continue;
+            }
+            if (!calledFunctions.contains(name)) {
+                continue;
+            }
+            ModuleIr.IrType intType = new ModuleIr.IrType("int", null, 0, List.of(), null);
+            ModuleIr.IrType boolType = new ModuleIr.IrType("bool", null, 0, List.of(), null);
+            ModuleIr.IrType voidType = new ModuleIr.IrType("void", null, 0, List.of(), null);
+
+            List<ModuleIr.ParameterIr> parameters;
+            ModuleIr.IrType returnType;
+            if (name.equals("cru_set") || name.equals("cru_clear")) {
+                parameters = List.of(new ModuleIr.ParameterIr("", intType));
+                returnType = voidType;
+            } else if (name.equals("cru_test")) {
+                parameters = List.of(new ModuleIr.ParameterIr("", intType));
+                returnType = boolType;
+            } else if (name.equals("cru_write")) {
+                parameters = List.of(
+                    new ModuleIr.ParameterIr("", intType),
+                    new ModuleIr.ParameterIr("", intType),
+                    new ModuleIr.ParameterIr("", intType)
+                );
+                returnType = voidType;
+            } else {
+                parameters = List.of(
+                    new ModuleIr.ParameterIr("", intType),
+                    new ModuleIr.ParameterIr("", intType)
+                );
+                returnType = intType;
+            }
+
+            ModuleIr.FunctionIr functionIr = new ModuleIr.FunctionIr(
+                name,
+                returnType,
+                parameters,
+                List.of(),
+                true,
+                null
+            );
+            loweredFunctions.put(name, functionIr);
+        }
     }
 
     private ModuleIr.IrType parseApiIrType(String typeString) {

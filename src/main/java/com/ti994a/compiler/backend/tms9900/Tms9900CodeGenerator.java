@@ -2062,6 +2062,11 @@ public final class Tms9900CodeGenerator {
                 return;
             }
 
+            if (isCruFunction(call.functionName())) {
+                emitCruCall(call);
+                return;
+            }
+
             for (int i = call.arguments().size() - 1; i >= 0; i--) {
                 emitExpression(call.arguments().get(i));
                 pushResult();
@@ -2401,6 +2406,75 @@ public final class Tms9900CodeGenerator {
 
         private boolean isVoid(IrType type) {
             return type.pointerDepth() == 0 && type.arrayLengths().isEmpty() && type.aggregateKind() == null && type.handleTarget() == null && type.name().equals("void");
+        }
+
+        private static boolean isCruFunction(String name) {
+            return name.equals("cru_set") || name.equals("cru_clear") || name.equals("cru_test")
+                || name.equals("cru_write") || name.equals("cru_read");
+        }
+
+        private void emitCruCall(CallIr call) {
+            switch (call.functionName()) {
+                case "cru_set" -> {
+                    int bit = extractConstantInt(call.arguments().get(0));
+                    emitCruWithR12Setup(bit, () -> builder.emit(Asm.sbo(bit & 0x1FF), "cru_set " + bit));
+                }
+                case "cru_clear" -> {
+                    int bit = extractConstantInt(call.arguments().get(0));
+                    emitCruWithR12Setup(bit, () -> builder.emit(Asm.sbz(bit & 0x1FF), "cru_clear " + bit));
+                }
+                case "cru_test" -> {
+                    int bit = extractConstantInt(call.arguments().get(0));
+                    Label zeroLabel = builder.label();
+                    Label doneLabel = builder.label();
+                    emitCruWithR12Setup(bit, () -> {
+                        builder.emit(Asm.tb(bit & 0x1FF), "cru_test " + bit);
+                        builder.emit(Asm.jeq(zeroLabel.id()), null);
+                        builder.emit(Asm.li(REG_RESULT, 1), null);
+                        builder.emit(Asm.jmp(doneLabel.id()), null);
+                        builder.mark(zeroLabel);
+                        builder.emit(Asm.li(REG_RESULT, 0), null);
+                        builder.mark(doneLabel);
+                    });
+                }
+                case "cru_write" -> {
+                    int bit = extractConstantInt(call.arguments().get(0));
+                    int count = extractConstantInt(call.arguments().get(1));
+                    emitExpression(call.arguments().get(2));
+                    emitCruWithR12Setup(bit, () -> builder.emit(Asm.ldcr(Asm.r(REG_RESULT), count), "cru_write bit=" + bit + " count=" + count));
+                }
+                case "cru_read" -> {
+                    int bit = extractConstantInt(call.arguments().get(0));
+                    int count = extractConstantInt(call.arguments().get(1));
+                    emitCruWithR12Setup(bit, () -> builder.emit(Asm.stcr(Asm.r(REG_RESULT), count), "cru_read bit=" + bit + " count=" + count));
+                }
+            }
+        }
+
+        private void emitCruWithR12Setup(int bit, Runnable cruInstruction) {
+            int cruBase = bit & ~0x1FF;
+            if (cruBase == 0) {
+                cruInstruction.run();
+            } else {
+                builder.emit(Asm.mov(Asm.r(12), Asm.r(13)), "save R12");
+                builder.emit(Asm.li(12, cruBase), "set CRU base for bit " + bit);
+                cruInstruction.run();
+                builder.emit(Asm.mov(Asm.r(13), Asm.r(12)), "restore R12");
+            }
+        }
+
+        private int extractConstantInt(ExpressionIr expr) {
+            if (expr instanceof IntegerLiteralIr literal) {
+                String lexeme = literal.lexeme();
+                if (lexeme.startsWith("0x") || lexeme.startsWith("0X")) {
+                    return Integer.parseInt(lexeme.substring(2), 16);
+                }
+                return Integer.parseInt(lexeme);
+            }
+            if (expr instanceof BooleanLiteralIr bool) {
+                return bool.value() ? 1 : 0;
+            }
+            throw new IllegalArgumentException("CRU function requires compile-time constant argument");
         }
     }
 

@@ -343,6 +343,49 @@ class SemanticAnalyzerTest {
         assertEquals("global variable 'RED' conflicts with enum constant 'RED'", exception.getMessage());
     }
 
+    @Test
+    void acceptsCruBuiltInCalls() {
+        ModuleIr module = analyze(
+            "int main() { cru_set(7); cru_clear(3); cru_test(15); return 0; }"
+        );
+        assertEquals(true, module.functionNames().contains("main"));
+    }
+
+    @Test
+    void acceptsCruWriteAndRead() {
+        ModuleIr module = analyze(
+            "int main() { int v; cru_write(0, 8, 0xFF); v = cru_read(0, 8); return v; }"
+        );
+        assertEquals(true, module.functionNames().contains("main"));
+    }
+
+    @Test
+    void rejectsCruBitOffsetOutOfRange() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int main() { cru_set(5000); return 0; }")
+        );
+        assertEquals("'cru_set' bit offset must be 0-4095, got 5000", exception.getMessage());
+    }
+
+    @Test
+    void rejectsCruCountOutOfRange() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int main() { cru_read(0, 20); return 0; }")
+        );
+        assertEquals("'cru_read' count must be 1-16, got 20", exception.getMessage());
+    }
+
+    @Test
+    void rejectsCruNonConstantBit() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int main() { int x = 7; cru_set(x); return 0; }")
+        );
+        assertEquals("CRU bit offset must be a compile-time constant", exception.getMessage());
+    }
+
     private ModuleIr analyze(String source) {
         TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.fc", source)));
         return analyzer.analyze(unit);

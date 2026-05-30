@@ -144,8 +144,8 @@ public final class Tms9900Assembler {
 
     public EncodedInstruction encodeCruBit(Mnemonic mnemonic, int bitOffset) {
         requireFormat(mnemonic, Format.CRU_BIT);
-        validateByteField(bitOffset, "CRU bit offset");
-        return new EncodedInstruction(List.of((mnemonic.opcode() | (bitOffset & 0xFF)) & 0xFFFF), List.of());
+        validateNineBitField(bitOffset, "CRU bit offset");
+        return new EncodedInstruction(List.of((mnemonic.opcode() | (bitOffset & 0x1FF)) & 0xFFFF), List.of());
     }
 
     public EncodedInstruction encodeSourceRegister(Mnemonic mnemonic, Operand source, int register) {
@@ -278,6 +278,12 @@ public final class Tms9900Assembler {
 
     private static void validateByteField(int value, String name) {
         if (value < -128 || value > 255) {
+            throw new IllegalArgumentException(name + " out of range: " + value);
+        }
+    }
+
+    private static void validateNineBitField(int value, String name) {
+        if (value < 0 || value > 511) {
             throw new IllegalArgumentException(name + " out of range: " + value);
         }
     }

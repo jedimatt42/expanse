@@ -124,6 +124,7 @@ public final class SemanticAnalyzer {
         SemanticType intType = SemanticType.scalar("int");
         SemanticType handleType = new SemanticType("handle", null, 0, List.of(), null);
         SemanticType handlePtrType = new SemanticType("handle", null, 1, List.of(), null);
+        SemanticType voidType = SemanticType.scalar("void");
 
         functions.put("fc_cc_malloc", new FunctionSymbol("fc_cc_malloc",
             new FunctionType(intType, List.of(intType, handlePtrType)), false));
@@ -131,6 +132,17 @@ public final class SemanticAnalyzer {
             new FunctionType(intType, List.of(intType, intType, handlePtrType)), false));
         functions.put("fc_cc_free", new FunctionSymbol("fc_cc_free",
             new FunctionType(intType, List.of(handlePtrType)), false));
+
+        functions.put("cru_set", new FunctionSymbol("cru_set",
+            new FunctionType(voidType, List.of(intType)), false));
+        functions.put("cru_clear", new FunctionSymbol("cru_clear",
+            new FunctionType(voidType, List.of(intType)), false));
+        functions.put("cru_test", new FunctionSymbol("cru_test",
+            new FunctionType(SemanticType.scalar("bool"), List.of(intType)), false));
+        functions.put("cru_write", new FunctionSymbol("cru_write",
+            new FunctionType(voidType, List.of(intType, intType, intType)), false));
+        functions.put("cru_read", new FunctionSymbol("cru_read",
+            new FunctionType(intType, List.of(intType, intType)), false));
     }
 
     private void collectAggregateHeaders(TranslationUnit translationUnit) {
@@ -881,7 +893,52 @@ public final class SemanticAnalyzer {
             requireAssignable(function.type().parameters().get(i), argument.type(), "argument " + i + " to '" + function.name() + "'");
         }
 
+        validateCruCall(callExpression);
+
         return ExpressionInfo.value(function.type().returnType().decayIfNeeded(true));
+    }
+
+    private void validateCruCall(CallExpression callExpression) {
+        String name;
+        if (!(callExpression.callee() instanceof IdentifierExpression ident)) {
+            return;
+        }
+        name = ident.name();
+
+        if (name.equals("cru_set") || name.equals("cru_clear") || name.equals("cru_test")) {
+            int bit = requireConstantInt(callExpression.arguments().get(0), "CRU bit offset");
+            if (bit < 0 || bit > 4095) {
+                throw error("'" + name + "' bit offset must be 0-4095, got " + bit);
+            }
+        } else if (name.equals("cru_write") || name.equals("cru_read")) {
+            int bit = requireConstantInt(callExpression.arguments().get(0), "CRU bit offset");
+            if (bit < 0 || bit > 4095) {
+                throw error("'" + name + "' bit offset must be 0-4095, got " + bit);
+            }
+            int count = requireConstantInt(callExpression.arguments().get(1), "CRU bit count");
+            if (count < 1 || count > 16) {
+                throw error("'" + name + "' count must be 1-16, got " + count);
+            }
+        }
+    }
+
+    private int requireConstantInt(Expression expr, String description) {
+        if (expr instanceof IntegerLiteralExpression integerLiteral) {
+            return parseIntegerLiteral(integerLiteral.lexeme());
+        }
+        if (expr instanceof CharacterLiteralExpression characterLiteral) {
+            return parseCharacterLiteral(characterLiteral.lexeme());
+        }
+        if (expr instanceof BooleanLiteralExpression booleanLiteral) {
+            return booleanLiteral.value() ? 1 : 0;
+        }
+        if (expr instanceof IdentifierExpression identifier) {
+            Integer value = enumConstants.get(identifier.name());
+            if (value != null) {
+                return value;
+            }
+        }
+        throw error(description + " must be a compile-time constant");
     }
 
     private void requireConditionType(ExpressionInfo info, String description) {

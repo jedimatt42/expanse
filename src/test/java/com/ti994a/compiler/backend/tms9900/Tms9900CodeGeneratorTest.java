@@ -570,4 +570,44 @@ class Tms9900CodeGeneratorTest {
             .anyMatch(i -> i.mnemonic().equals("LI") && i.operands().get(1).equals(">000B"));
         assertTrue(hasBlueLoad, "Should load BLUE (11) as immediate >000B");
     }
+
+    @Test
+    void emitsCruSetInstruction() {
+        Tms9900Module module = generate("int main() { cru_set(7); return 0; }");
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SBO")),
+            "Should emit SBO for cru_set");
+    }
+
+    @Test
+    void emitsCruClearInstruction() {
+        Tms9900Module module = generate("int main() { cru_clear(15); return 0; }");
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SBZ")),
+            "Should emit SBZ for cru_clear");
+    }
+
+    @Test
+    void emitsCruTestInstruction() {
+        Tms9900Module module = generate("int main() { int x; x = cru_test(3); return x; }");
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("TB")),
+            "Should emit TB for cru_test");
+    }
+
+    @Test
+    void emitsCruWriteInstruction() {
+        Tms9900Module module = generate("int main() { cru_write(0, 8, 0xFF); return 0; }");
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("LDCR")),
+            "Should emit LDCR for cru_write");
+    }
+
+    @Test
+    void emitsCruReadInstruction() {
+        Tms9900Module module = generate("int main() { int x; x = cru_read(0, 8); return x; }");
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("STCR")),
+            "Should emit STCR for cru_read");
+    }
 }

@@ -1,0 +1,17 @@
+int main(char* args) {
+    int result;
+
+    fc_tputs("Setting CRU bit 1800\n");
+    cru_set(1800);
+
+    fc_tputs("Testing CRU bit 1100\n");
+    result = cru_test(1100);
+
+    if (result) {
+        fc_tputs("Bit 1100 is set\n");
+    } else {
+        fc_tputs("Bit 1100 is clear\n");
+    }
+
+    return 0;
+}
