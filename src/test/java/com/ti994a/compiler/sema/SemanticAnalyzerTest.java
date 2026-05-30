@@ -20,14 +20,13 @@ class SemanticAnalyzerTest {
     @Test
     void analyzesValidProgramAndProducesModuleSummary() {
         ModuleIr module = analyze(
-            "extern void fc_tputs(char* msg); "
-                + "int counter; "
+            "int counter; "
                 + "int main(char* args) { int i = 0; while (i < 2) { fc_tputs(args); i = i + 1; } return i; }"
         );
 
         assertEquals(2, module.functionNames().size());
-        assertEquals("fc_tputs", module.functionNames().get(0));
-        assertEquals("main", module.functionNames().get(1));
+        assertEquals("main", module.functionNames().get(0));
+        assertEquals("fc_tputs", module.functionNames().get(1));
         assertEquals(1, module.globalNames().size());
         assertEquals("counter", module.globalNames().get(0));
     }
@@ -66,7 +65,7 @@ class SemanticAnalyzerTest {
     void rejectsWrongArgumentCount() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("extern void fc_tputs(char* msg); int main() { fc_tputs(); }")
+            () -> analyze("int main() { fc_tputs(); }")
         );
 
         assertEquals("function 'fc_tputs' expects 1 arguments but received 0", exception.getMessage());
@@ -103,56 +102,35 @@ class SemanticAnalyzerTest {
     }
 
     @Test
-    void rejectsFcApiWithWrongReturnType() {
+    void rejectsFcApiRedeclaration() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("extern int fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\"); return 0; }")
+            () -> analyze("void fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\"); return 0; }")
         );
 
-        assertEquals("FC API 'fc_tputs' return type mismatch: declared 'int' but expected 'void'", exception.getMessage());
+        assertEquals("FC API 'fc_tputs' is already available; no declaration needed", exception.getMessage());
     }
 
     @Test
-    void rejectsFcApiWithWrongParameterType() {
+    void rejectsUnsupportedFcApiUsage() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("extern void fc_tputs(int msg); int main(char* args) { fc_tputs(0); return 0; }")
+            () -> analyze("int main(char* args) { return fc_dsr_catalog(0, 0, 0, 0); }")
         );
 
-        assertEquals("FC API 'fc_tputs' parameter 0 type mismatch: declared 'int' but expected 'char*'", exception.getMessage());
+        assertEquals("undefined function 'fc_dsr_catalog'", exception.getMessage());
     }
 
     @Test
-    void rejectsFcApiWithWrongParameterCount() {
-        SemanticException exception = assertThrows(
-            SemanticException.class,
-            () -> analyze("extern void fc_tputs(char* msg, int extra); int main(char* args) { fc_tputs(\"hi\", 0); return 0; }")
-        );
-
-        assertEquals("FC API 'fc_tputs' expects 1 parameters but declared 2", exception.getMessage());
-    }
-
-    @Test
-    void rejectsUnsupportedFcApi() {
-        SemanticException exception = assertThrows(
-            SemanticException.class,
-            () -> analyze("extern int fc_dsr_catalog(int* dsr, char* path, int vol_cb, int dir_cb); int main(char* args) { return fc_dsr_catalog(0, 0, 0, 0); }")
-        );
-
-        assertEquals("FC API 'fc_dsr_catalog' uses types not yet supported (structs or function pointers)", exception.getMessage());
-    }
-
-    @Test
-    void acceptsCorrectFcApiDeclaration() {
+    void acceptsFcApiCallsWithoutDeclaration() {
         ModuleIr module = analyze(
-            "extern void fc_tputs(char* msg); extern int fc_strlen(char* s); "
-                + "int main(char* args) { fc_tputs(\"hi\"); return fc_strlen(args); }"
+            "int main(char* args) { fc_tputs(\"hi\"); return fc_strlen(args); }"
         );
 
         assertEquals(3, module.functionNames().size());
-        assertEquals("fc_tputs", module.functionNames().get(0));
-        assertEquals("fc_strlen", module.functionNames().get(1));
-        assertEquals("main", module.functionNames().get(2));
+        assertEquals("main", module.functionNames().get(0));
+        assertEquals(true, module.functionNames().contains("fc_strlen"));
+        assertEquals(true, module.functionNames().contains("fc_tputs"));
     }
 
     @Test
@@ -195,9 +173,10 @@ class SemanticAnalyzerTest {
     }
 
     @Test
-    void acceptsUnknownExternDeclarationWithoutValidation() {
+    void acceptsForwardDeclarationOfUserFunction() {
         ModuleIr module = analyze(
-            "extern int my_custom_api(int x, char* buf); "
+            "int my_custom_api(int x, char* buf); "
+                + "int my_custom_api(int x, char* buf) { return x; } "
                 + "int main(char* args) { return my_custom_api(0, args); }"
         );
 

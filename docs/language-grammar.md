@@ -83,7 +83,6 @@ block-comment = "/*" , { any-char } , "*/" ;
 - `continue`
 - `true`
 - `false`
-- `extern`
 - `typedef`
 - `enum`
 - `sizeof`
@@ -129,8 +128,7 @@ declaration =
   | typedef-declaration
   | function-declaration
   | function-definition
-  | global-variable-declaration
-  | extern-declaration ;
+  | global-variable-declaration ;
 
 enum-definition =
     "enum" , identifier , "{" , enum-constant-list , "}" , ";" ;
@@ -165,9 +163,6 @@ typedef-declaration =
 typedef-type-specifier =
     type-specifier
   | aggregate-kind , [ identifier ] , "{" , { aggregate-member-declaration } , "}" ;
-
-extern-declaration =
-    "extern" , type-specifier , declarator , ";" ;
 
 global-variable-declaration =
     type-specifier , init-declarator-list , ";" ;

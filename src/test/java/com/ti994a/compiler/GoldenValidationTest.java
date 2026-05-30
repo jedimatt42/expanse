@@ -185,7 +185,7 @@ class GoldenValidationTest {
     void compilesArgsSampleEndToEnd() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
             "args.fc",
-            "extern void fc_tputs(char* msg); int main(char* args) { fc_tputs(\"Args: \"); fc_tputs(args); fc_tputs(\"\\n\"); return 0; }",
+            "int main(char* args) { fc_tputs(\"Args: \"); fc_tputs(args); fc_tputs(\"\\n\"); return 0; }",
             "ARGS"
         );
 
@@ -200,7 +200,7 @@ class GoldenValidationTest {
     void compilesCounterSampleEndToEnd() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
             "counter.fc",
-            "extern void fc_tputs(char* msg); int main(char* args) { int i; i = 0; while (i < 5) { i = i + 1; } fc_tputs(\"done\\n\"); return i; }",
+            "int main(char* args) { int i; i = 0; while (i < 5) { i = i + 1; } fc_tputs(\"done\\n\"); return i; }",
             "COUNTER"
         );
 
@@ -217,7 +217,7 @@ class GoldenValidationTest {
     void compilesGlobalsSampleEndToEnd() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
             "globals.fc",
-            "extern void fc_tputs(char* msg); extern char* fc_uint2str(int value); int counter; char label[8] = \"count=\"; char buf[6]; int main(char* args) { counter = 42; fc_tputs(label); fc_tputs(fc_uint2str(counter)); fc_tputs(\"\\n\"); return counter; }",
+            "int counter; char label[8] = \"count=\"; char buf[6]; int main(char* args) { counter = 42; fc_tputs(label); fc_tputs(fc_uint2str(counter)); fc_tputs(\"\\n\"); return counter; }",
             "GLOBALS"
         );
 
@@ -239,7 +239,7 @@ class GoldenValidationTest {
     void compilesExecdemoSampleEndToEnd() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
             "execdemo.fc",
-            "extern void fc_tputs(char* msg); extern int fc_exec(char* path); int main(char* args) { fc_tputs(\"Launching\\n\"); fc_exec(\"DSK1.EDITOR\"); fc_tputs(\"Back\\n\"); return 0; }",
+            "int main(char* args) { fc_tputs(\"Launching\\n\"); fc_exec(\"DSK1.EDITOR\"); fc_tputs(\"Back\\n\"); return 0; }",
             "EXECDEMO"
         );
 
@@ -321,7 +321,7 @@ class GoldenValidationTest {
     void externalCallSavesAndRestoresRegisters() {
         Tms9900Module module = pipeline.buildNativeModule(
             "extern.fc",
-            "extern void fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\"); return 0; }"
+            "int main(char* args) { fc_tputs(\"hi\"); return 0; }"
         );
 
         Tms9900Module.NativeFunction main = module.functions().stream()
@@ -343,7 +343,7 @@ class GoldenValidationTest {
     void stringLiteralsAreEncodedInDataSection() {
         Tms9900Module module = pipeline.buildNativeModule(
             "literal.fc",
-            "extern void fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hello\"); return 0; }"
+            "int main(char* args) { fc_tputs(\"hello\"); return 0; }"
         );
 
         assertEquals(1, module.stringLiterals().size());

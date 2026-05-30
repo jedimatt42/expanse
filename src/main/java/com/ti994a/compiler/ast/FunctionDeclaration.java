@@ -6,7 +6,6 @@ public record FunctionDeclaration(
     TypeName returnType,
     String name,
     int pointerDepth,
-    List<Parameter> parameters,
-    boolean isExtern
+    List<Parameter> parameters
 ) implements ExternalDeclaration {
 }

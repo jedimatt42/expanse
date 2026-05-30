@@ -84,8 +84,7 @@ public final class Parser {
             return parseEnumDefinition();
         }
 
-        boolean isExtern = matchKeyword("extern");
-        if (!isExtern && isAggregateDefinitionStart()) {
+        if (isAggregateDefinitionStart()) {
             return parseAggregateDefinition();
         }
 
@@ -98,15 +97,12 @@ public final class Parser {
             expectSymbol(")", "expected ')' after parameter list");
 
             if (matchSymbol("{")) {
-                if (isExtern) {
-                    throw error(previous(), "extern function definition is not supported");
-                }
                 CompoundStatement body = parseCompoundStatementAfterOpenBrace();
                 return new FunctionDefinition(type, name, pointerDepth, parameters, body);
             }
 
             expectSymbol(";", "expected ';' after function declaration");
-            return new FunctionDeclaration(type, name, pointerDepth, parameters, isExtern);
+            return new FunctionDeclaration(type, name, pointerDepth, parameters);
         }
 
         List<InitDeclarator> declarators = new ArrayList<>();
@@ -115,7 +111,7 @@ public final class Parser {
             declarators.add(parseInitDeclarator());
         }
         expectSymbol(";", "expected ';' after global declaration");
-        return new GlobalVariableDeclaration(new VariableDeclaration(type, List.copyOf(declarators), isExtern));
+        return new GlobalVariableDeclaration(new VariableDeclaration(type, List.copyOf(declarators)));
     }
 
     private TypedefDeclaration parseTypedefDeclaration() {
@@ -362,7 +358,7 @@ public final class Parser {
             return new ContinueStatement();
         }
         if (isTypeSpecifier(peek())) {
-            return new VariableDeclarationStatement(parseVariableDeclaration(false, "expected ';' after variable declaration"));
+            return new VariableDeclarationStatement(parseVariableDeclaration("expected ';' after variable declaration"));
         }
         return parseExpressionStatement();
     }
@@ -416,7 +412,7 @@ public final class Parser {
         ForInitializer initializer = null;
         if (!checkSymbol(";")) {
             if (isTypeSpecifier(peek())) {
-                initializer = new VariableDeclarationForInitializer(parseVariableDeclaration(false, "expected ';' after for initializer"));
+                initializer = new VariableDeclarationForInitializer(parseVariableDeclaration("expected ';' after for initializer"));
             } else {
                 Expression expression = parseExpression();
                 expectSymbol(";", "expected ';' after for initializer expression");
@@ -459,7 +455,7 @@ public final class Parser {
         return new ExpressionStatement(expression);
     }
 
-    private VariableDeclaration parseVariableDeclaration(boolean isExtern, String semicolonMessage) {
+    private VariableDeclaration parseVariableDeclaration(String semicolonMessage) {
         TypeName type = parseTypeName();
         List<InitDeclarator> declarators = new ArrayList<>();
         declarators.add(parseInitDeclarator());
@@ -467,7 +463,7 @@ public final class Parser {
             declarators.add(parseInitDeclarator());
         }
         expectSymbol(";", semicolonMessage);
-        return new VariableDeclaration(type, List.copyOf(declarators), isExtern);
+        return new VariableDeclaration(type, List.copyOf(declarators));
     }
 
     private Expression parseExpression() {

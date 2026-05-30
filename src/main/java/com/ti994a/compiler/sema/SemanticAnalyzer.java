@@ -91,13 +91,46 @@ public final class SemanticAnalyzer {
         collectTypedefSymbols(translationUnit);
         collectEnumConstants(translationUnit);
         populateAggregateSymbols(translationUnit);
+        declareFcApiFunctions();
+        declareBuiltinFunctions();
         collectTopLevelSymbols(translationUnit);
 
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
             analyzeExternalDeclaration(declaration);
         }
 
-        return new IrLowerer().lower(translationUnit);
+        return new IrLowerer(apiRegistry).lower(translationUnit);
+    }
+
+    private void declareFcApiFunctions() {
+        for (ApiSymbol api : apiRegistry.symbols()) {
+            if (api.unsupported()) {
+                continue;
+            }
+            List<SemanticType> paramTypes = new ArrayList<>();
+            for (String paramTypeString : api.parameterTypes()) {
+                paramTypes.add(parseApiType(paramTypeString));
+            }
+            SemanticType returnType = parseApiType(api.returnType());
+            FunctionType functionType = new FunctionType(returnType, List.copyOf(paramTypes));
+            functions.put(api.name(), new FunctionSymbol(api.name(), functionType, false));
+            if (!api.name().startsWith("fc_")) {
+                functions.put("fc_" + api.name(), new FunctionSymbol("fc_" + api.name(), functionType, false));
+            }
+        }
+    }
+
+    private void declareBuiltinFunctions() {
+        SemanticType intType = SemanticType.scalar("int");
+        SemanticType handleType = new SemanticType("handle", null, 0, List.of(), null);
+        SemanticType handlePtrType = new SemanticType("handle", null, 1, List.of(), null);
+
+        functions.put("fc_cc_malloc", new FunctionSymbol("fc_cc_malloc",
+            new FunctionType(intType, List.of(intType, handlePtrType)), false));
+        functions.put("fc_cc_calloc", new FunctionSymbol("fc_cc_calloc",
+            new FunctionType(intType, List.of(intType, intType, handlePtrType)), false));
+        functions.put("fc_cc_free", new FunctionSymbol("fc_cc_free",
+            new FunctionType(intType, List.of(handlePtrType)), false));
     }
 
     private void collectAggregateHeaders(TranslationUnit translationUnit) {
@@ -289,43 +322,18 @@ public final class SemanticAnalyzer {
     private void collectTopLevelSymbols(TranslationUnit translationUnit) {
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
             if (declaration instanceof FunctionDeclaration functionDeclaration) {
+                if (apiRegistry.isKnown(functionDeclaration.name())) {
+                    throw error("FC API '" + functionDeclaration.name() + "' is already available; no declaration needed");
+                }
                 FunctionType functionType = buildFunctionType(functionDeclaration.returnType(), functionDeclaration.pointerDepth(), functionDeclaration.parameters());
-                validateExternDeclaration(functionDeclaration, functionType);
                 declareFunction(functionDeclaration.name(), functionType, false);
             } else if (declaration instanceof FunctionDefinition functionDefinition) {
+                if (apiRegistry.isKnown(functionDefinition.name())) {
+                    throw error("FC API '" + functionDefinition.name() + "' may not be redefined");
+                }
                 declareFunction(functionDefinition.name(), buildFunctionType(functionDefinition.returnType(), functionDefinition.pointerDepth(), functionDefinition.parameters()), true);
             } else if (declaration instanceof GlobalVariableDeclaration globalVariableDeclaration) {
                 declareGlobalVariableDeclaration(globalVariableDeclaration.declaration());
-            }
-        }
-    }
-
-    private void validateExternDeclaration(FunctionDeclaration declaration, FunctionType declaredType) {
-        if (!apiRegistry.isKnown(declaration.name())) {
-            return;
-        }
-
-        ApiSymbol api = apiRegistry.lookup(declaration.name());
-
-        if (api.unsupported()) {
-            throw error("FC API '" + declaration.name() + "' uses types not yet supported (structs or function pointers)");
-        }
-
-        SemanticType declaredReturn = declaredType.returnType().decayIfNeeded(true);
-        SemanticType expectedReturn = parseApiType(api.returnType());
-        if (!typesCompatible(declaredReturn, expectedReturn)) {
-            throw error("FC API '" + declaration.name() + "' return type mismatch: declared '" + declaredReturn.describe() + "' but expected '" + expectedReturn.describe() + "'");
-        }
-
-        if (declaredType.parameters().size() != api.parameterTypes().size()) {
-            throw error("FC API '" + declaration.name() + "' expects " + api.parameterTypes().size() + " parameters but declared " + declaredType.parameters().size());
-        }
-
-        for (int i = 0; i < api.parameterTypes().size(); i++) {
-            SemanticType expected = parseApiType(api.parameterTypes().get(i));
-            SemanticType declared = declaredType.parameters().get(i).decayIfNeeded(true);
-            if (!typesCompatible(declared, expected)) {
-                throw error("FC API '" + declaration.name() + "' parameter " + i + " type mismatch: declared '" + declared.describe() + "' but expected '" + expected.describe() + "'");
             }
         }
     }
@@ -352,21 +360,6 @@ public final class SemanticAnalyzer {
         }
 
         return new SemanticType(base, kind, pointerDepth, List.of(), null);
-    }
-
-    private boolean typesCompatible(SemanticType declared, SemanticType expected) {
-        SemanticType d = declared.decayIfNeeded(true);
-        SemanticType e = expected.decayIfNeeded(true);
-        if (d.isArray() || e.isArray()) {
-            return false;
-        }
-        if (d.isNumeric() && e.isNumeric()) {
-            return true;
-        }
-        if (d.isAggregateValue() || e.isAggregateValue()) {
-            return d.sameExactType(e);
-        }
-        return d.samePointerShape(e);
     }
 
     private void analyzeExternalDeclaration(ExternalDeclaration declaration) {

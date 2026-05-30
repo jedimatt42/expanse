@@ -33,7 +33,6 @@ public final class Lexer {
         "continue",
         "true",
         "false",
-        "extern",
         "handle",
         "typedef",
         "sizeof"

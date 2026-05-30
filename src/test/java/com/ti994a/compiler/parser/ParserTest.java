@@ -43,8 +43,8 @@ class ParserTest {
     private final Parser parser = new Parser();
 
     @Test
-    void parsesExternFunctionDeclarationAndGlobalVariableDeclaration() {
-        TranslationUnit unit = parse("extern int fc_tputs(char* msg); int counter = 1, total[4];");
+    void parsesFunctionDeclarationAndGlobalVariableDeclaration() {
+        TranslationUnit unit = parse("int fc_tputs(char* msg); int counter = 1, total[4];");
 
         FunctionDeclaration function = assertInstanceOf(FunctionDeclaration.class, unit.declarations().get(0));
         assertEquals("int", function.returnType().name());
@@ -53,7 +53,6 @@ class ParserTest {
         assertEquals("char", function.parameters().get(0).type().name());
         assertEquals(1, function.parameters().get(0).declarator().pointerDepth());
         assertEquals("msg", function.parameters().get(0).declarator().name());
-        assertEquals(true, function.isExtern());
 
         GlobalVariableDeclaration global = assertInstanceOf(GlobalVariableDeclaration.class, unit.declarations().get(1));
         assertEquals("int", global.declaration().type().name());
@@ -304,16 +303,6 @@ class ParserTest {
         DefaultStatement defaultStatement = assertInstanceOf(DefaultStatement.class, body.statements().get(2));
         ExpressionStatement defaultExpr = assertInstanceOf(ExpressionStatement.class, defaultStatement.statement());
         assertInstanceOf(AssignmentExpression.class, defaultExpr.expression());
-    }
-
-    @Test
-    void rejectsExternFunctionDefinition() {
-        ParserException exception = org.junit.jupiter.api.Assertions.assertThrows(
-            ParserException.class,
-            () -> parse("extern int main() { return 0; }")
-        );
-
-        assertEquals("token@18: extern function definition is not supported near '{'", exception.getMessage());
     }
 
     @Test

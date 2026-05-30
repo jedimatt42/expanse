@@ -11,22 +11,21 @@ class LexerTest {
 
     @Test
     void tokenizesKeywordsIdentifiersAndSymbols() {
-        List<Token> tokens = lexer.tokenize(new SourceFile("sample.fc", "extern int main(char* args) { return 0; }"));
+        List<Token> tokens = lexer.tokenize(new SourceFile("sample.fc", "int main(char* args) { return 0; }"));
 
-        assertToken(tokens.get(0), TokenType.KEYWORD, "extern", 0);
-        assertToken(tokens.get(1), TokenType.KEYWORD, "int", 7);
-        assertToken(tokens.get(2), TokenType.IDENTIFIER, "main", 11);
-        assertToken(tokens.get(3), TokenType.SYMBOL, "(", 15);
-        assertToken(tokens.get(4), TokenType.KEYWORD, "char", 16);
-        assertToken(tokens.get(5), TokenType.SYMBOL, "*", 20);
-        assertToken(tokens.get(6), TokenType.IDENTIFIER, "args", 22);
-        assertToken(tokens.get(7), TokenType.SYMBOL, ")", 26);
-        assertToken(tokens.get(8), TokenType.SYMBOL, "{", 28);
-        assertToken(tokens.get(9), TokenType.KEYWORD, "return", 30);
-        assertToken(tokens.get(10), TokenType.INTEGER, "0", 37);
-        assertToken(tokens.get(11), TokenType.SYMBOL, ";", 38);
-        assertToken(tokens.get(12), TokenType.SYMBOL, "}", 40);
-        assertToken(tokens.get(13), TokenType.EOF, "", 41);
+        assertToken(tokens.get(0), TokenType.KEYWORD, "int", 0);
+        assertToken(tokens.get(1), TokenType.IDENTIFIER, "main", 4);
+        assertToken(tokens.get(2), TokenType.SYMBOL, "(", 8);
+        assertToken(tokens.get(3), TokenType.KEYWORD, "char", 9);
+        assertToken(tokens.get(4), TokenType.SYMBOL, "*", 13);
+        assertToken(tokens.get(5), TokenType.IDENTIFIER, "args", 15);
+        assertToken(tokens.get(6), TokenType.SYMBOL, ")", 19);
+        assertToken(tokens.get(7), TokenType.SYMBOL, "{", 21);
+        assertToken(tokens.get(8), TokenType.KEYWORD, "return", 23);
+        assertToken(tokens.get(9), TokenType.INTEGER, "0", 30);
+        assertToken(tokens.get(10), TokenType.SYMBOL, ";", 31);
+        assertToken(tokens.get(11), TokenType.SYMBOL, "}", 33);
+        assertToken(tokens.get(12), TokenType.EOF, "", 34);
     }
 
     @Test

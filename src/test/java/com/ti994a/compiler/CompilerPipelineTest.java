@@ -15,7 +15,7 @@ class CompilerPipelineTest {
     void compilesHelloWorldThroughToTifilesAndRawImage() {
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
             "hello.fc",
-            "extern void fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\\n\"); return 0; }",
+            "int main(char* args) { fc_tputs(\"hi\\n\"); return 0; }",
             "HELLO"
         );
 
@@ -45,7 +45,6 @@ class CompilerPipelineTest {
     @Test
     void forcedBankAssignmentCreatesCrossBankTrampolineStubs() {
         String source = ""
-            + "extern void fc_tputs(char* msg);\n"
             + "void helper(char* args) { fc_tputs(\"from helper\"); }\n"
             + "int main(char* args) { fc_tputs(\"from main\"); helper(\"\"); return 0; }\n";
 
@@ -104,7 +103,6 @@ class CompilerPipelineTest {
     @Test
     void forcedBankToZeroWithEntryWrapperInZero() {
         String source = ""
-            + "extern void fc_tputs(char* msg);\n"
             + "int main(char* args) { fc_tputs(\"hi\"); return 0; }\n";
 
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(

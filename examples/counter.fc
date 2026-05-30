@@ -1,5 +1,3 @@
-extern void fc_tputs(char* msg);
-
 int main(char* args) {
     int i;
     i = 0;

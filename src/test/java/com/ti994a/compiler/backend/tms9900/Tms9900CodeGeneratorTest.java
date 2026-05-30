@@ -23,7 +23,7 @@ class Tms9900CodeGeneratorTest {
     @Test
     void generatesNativeEntryCallAndLiteralData() {
         Tms9900Module module = generate(
-            "extern void fc_tputs(char* msg); int main(char* args) { int status = 0; fc_tputs(\"hi\\n\"); return status; }"
+            "int main(char* args) { int status = 0; fc_tputs(\"hi\\n\"); return status; }"
         );
 
         assertEquals(0, module.entryOffset());
@@ -180,8 +180,7 @@ class Tms9900CodeGeneratorTest {
     @Test
     void passesEighthExternalArgumentInR8() {
         Tms9900Module module = generate(
-            "extern int eight_args(int a, int b, int c, int d, int e, int f, int g, int h); "
-                + "int main(char* args) { return eight_args(1, 2, 3, 4, 5, 6, 7, 8); }"
+            "int main(char* args) { return eight_args(1, 2, 3, 4, 5, 6, 7, 8); }"
         );
 
         Tms9900Module.NativeFunction main = function(module, "main");
@@ -525,7 +524,6 @@ class Tms9900CodeGeneratorTest {
     @Test
     void splitsOversizedMainIntoContinuationFunctions() {
         StringBuilder sb = new StringBuilder();
-        sb.append("extern void fc_tputs(char* msg);\n");
         sb.append("int main(char* args) {\n");
         for (int i = 0; i < 700; i++) {
             sb.append("  fc_tputs(\"x\");\n");

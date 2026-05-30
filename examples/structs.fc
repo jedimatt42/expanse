@@ -1,5 +1,3 @@
-extern void fc_tputs(char* msg);
-
 struct s_ctx {
     int i;
     int x2;

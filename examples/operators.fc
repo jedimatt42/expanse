@@ -1,6 +1,3 @@
-extern void fc_tputs(char* msg);
-extern char* fc_uint2str(int value);
-
 int failures;
 
 void p(char* msg, int v) {

@@ -1,5 +1,3 @@
-extern void fc_tputs(char* msg);
-
 void helper(char* args) {
     fc_tputs("from helper");
 }

@@ -1,8 +1,3 @@
-extern int fc_cc_malloc(int size, handle* out);
-extern int fc_cc_free(handle* ptr);
-extern void fc_tputs(char* msg);
-extern char* fc_uint2str(int value);
-
 int main(char* args) {
     handle h;
     handle h2;

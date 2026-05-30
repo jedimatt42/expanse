@@ -1,6 +1,3 @@
-extern void fc_tputs(char* msg);
-extern int fc_exec(char* path);
-
 int main(char* args) {
     fc_tputs("Launching editor...\n");
     // command lists drives

@@ -71,7 +71,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Explicit casts (`(type)expr`).
 - [ ] Function pointer types and indirect calls.
 - [ ] Variadic function parameters (`...`).
-- [ ] Friendlier FC API access: make supported Force Command APIs available without requiring users to write `extern` declarations in every source file.
+- [x] Friendlier FC API access: make supported Force Command APIs available without requiring users to write `extern` declarations in every source file.
 - [ ] Add better source-level names for FC API functions, using compiler-provided aliases or wrappers while preserving correct binding to the underlying Force Command symbols.
 - [ ] Expand FC API coverage by importing/supporting the remaining usable API surface from `../fcmd/fcsdk`, including metadata for signatures, aliases, unsupported cases, and tests.
 - [ ] CRU built-ins for the TMS9900's separate 4096-bit CRU address space: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB`, `cru_write(bit, count, value)` → `LDCR`, and `cru_read(bit, count)` → `STCR`. Multi-bit `count` arguments should be compile-time constants from 1 to 16.
@@ -184,13 +184,16 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the version 1 lexer intentionally simple: skip whitespace and comments, preserve raw lexeme text, and classify punctuation/operators under a generic `SYMBOL` token type.
 - Have lexer failures throw a lexer-specific exception for now instead of introducing a broader diagnostics pipeline before the parser exists.
 - Use a recursive-descent parser over the current lexer token stream, with dedicated AST nodes for declarations, statements, expressions, and initializers.
-- Allow `extern` on function declarations as well as variable declarations, since Force Command API bindings need source-level extern function prototypes.
 - Preserve declarator-list commas by parsing scalar initializers with assignment-expression precedence instead of full comma-expression parsing in `=` initializers.
 - Make semantic analysis a distinct phase before IR generation, responsible for symbol collection, scope checking, control-flow validation, lvalue checks, and a minimal compatibility model for numeric and pointer types.
 - Keep the first semantic type system intentionally small: base type name, pointer depth, and array extents are enough for current parser output and IR planning.
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-05-29
+
+- **Phase 7 item 7 complete** — `extern` keyword removed from the language. All FC APIs from `fc_api_signatures.txt` are now automatically available without requiring users to write `extern` declarations. Lexer: removed `extern` from keywords. AST: removed `isExtern` field from `FunctionDeclaration` and `VariableDeclaration`. Parser: removed extern parsing. SemanticAnalyzer: auto-declares all supported FC APIs at analysis start; rejects user declarations that match FC API names. IrLowerer: auto-creates external `FunctionIr` entries for all FC APIs. All example `.fc` files updated to remove extern declarations. All tests updated. `docs/language-grammar.md` updated to remove extern from keywords and grammar.
 
 ### 2026-05-27
 
@@ -476,7 +479,6 @@ Version 1 should avoid a full register allocator. Start with:
 - `++`/`--` (pre/post increment and decrement)
 - comparisons
 - function calls
-- `extern` declarations for Force Command APIs
 - `enum` constants
 
 ### Explicitly Deferred From v1

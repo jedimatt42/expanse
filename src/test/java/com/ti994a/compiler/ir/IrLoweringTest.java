@@ -23,8 +23,7 @@ class IrLoweringTest {
     @Test
     void lowersGlobalsFunctionsAndLocalReferences() {
         ModuleIr module = analyze(
-            "extern void fc_tputs(char* msg); "
-                + "int counter = 1; "
+            "int counter = 1; "
                 + "int main(char* args) { int total = counter; return total; }"
         );
 
@@ -37,13 +36,7 @@ class IrLoweringTest {
         ModuleIr.IntegerLiteralIr literal = assertInstanceOf(ModuleIr.IntegerLiteralIr.class, globalInitializer.expression());
         assertEquals("1", literal.lexeme());
 
-        assertEquals(2, module.functions().size());
-        ModuleIr.FunctionIr imported = module.functions().get(0);
-        assertEquals("fc_tputs", imported.name());
-        assertTrue(imported.external());
-        assertEquals(1, imported.parameters().size());
-
-        ModuleIr.FunctionIr main = module.functions().get(1);
+        ModuleIr.FunctionIr main = module.functions().get(0);
         assertEquals("main", main.name());
         assertFalse(main.external());
         assertNotNull(main.body());
@@ -66,7 +59,8 @@ class IrLoweringTest {
     @Test
     void lowersForLoopsCallsAndIndexExpressions() {
         ModuleIr module = analyze(
-            "extern int foo(int value); "
+            "int foo(int value); "
+                + "int foo(int value) { return value; } "
                 + "int main() { int a[4]; for (int i = 0; i < 4; i = i + 1) foo(a[i]); return 0; }"
         );
 

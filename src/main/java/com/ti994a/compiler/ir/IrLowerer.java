@@ -1,5 +1,7 @@
 package com.ti994a.compiler.ir;
 
+import com.ti994a.compiler.api.ApiRegistry;
+import com.ti994a.compiler.api.ApiSymbol;
 import com.ti994a.compiler.ast.AggregateDefinition;
 import com.ti994a.compiler.ast.AggregateKind;
 import com.ti994a.compiler.ast.AggregateMember;
@@ -60,6 +62,7 @@ import java.util.Map;
 import java.util.Set;
 
 public final class IrLowerer {
+    private final ApiRegistry apiRegistry;
     private final Map<String, ModuleIr.IrType> typeAliases = new LinkedHashMap<>();
     private final Map<AggregateKey, ModuleIr.AggregateTypeIr> aggregates = new LinkedHashMap<>();
     private final Map<String, Integer> enumConstants = new LinkedHashMap<>();
@@ -68,6 +71,10 @@ public final class IrLowerer {
     private final Deque<Map<String, ReferenceBinding>> scopes = new ArrayDeque<>();
 
     private List<ModuleIr.LocalIr> currentLocals = new ArrayList<>();
+
+    public IrLowerer(ApiRegistry apiRegistry) {
+        this.apiRegistry = apiRegistry;
+    }
 
     public ModuleIr lower(TranslationUnit translationUnit) {
         typeAliases.clear();
@@ -80,6 +87,7 @@ public final class IrLowerer {
         collectTypeAliases(translationUnit);
         collectEnumConstants(translationUnit);
         collectTopLevelNames(translationUnit);
+        Set<String> calledFunctions = collectCalledFunctions(translationUnit);
 
         List<ModuleIr.AggregateTypeIr> loweredAggregates = new ArrayList<>();
         List<ModuleIr.GlobalIr> loweredGlobals = new ArrayList<>();
@@ -114,7 +122,232 @@ public final class IrLowerer {
             }
         }
 
+        declareFcApiFunctions(loweredFunctions, calledFunctions);
+        declareBuiltinFunctions(loweredFunctions, calledFunctions);
+
         return new ModuleIr(List.copyOf(loweredAggregates), List.copyOf(loweredFunctions.values()), List.copyOf(loweredGlobals));
+    }
+
+    private Set<String> collectCalledFunctions(TranslationUnit translationUnit) {
+        Set<String> called = new HashSet<>();
+        for (ExternalDeclaration declaration : translationUnit.declarations()) {
+            if (declaration instanceof FunctionDefinition functionDefinition) {
+                collectCalledFunctions(functionDefinition.body(), called);
+            }
+        }
+        return called;
+    }
+
+    private void collectCalledFunctions(CompoundStatement body, Set<String> called) {
+        for (Statement stmt : body.statements()) {
+            collectCalledFunctions(stmt, called);
+        }
+    }
+
+    private void collectCalledFunctions(Statement stmt, Set<String> called) {
+        if (stmt instanceof CompoundStatement compound) {
+            collectCalledFunctions(compound, called);
+        } else if (stmt instanceof IfStatement ifStmt) {
+            collectCalledFromExpression(ifStmt.condition(), called);
+            collectCalledFunctions(ifStmt.thenBranch(), called);
+            if (ifStmt.elseBranch() != null) {
+                collectCalledFunctions(ifStmt.elseBranch(), called);
+            }
+        } else if (stmt instanceof WhileStatement whileStmt) {
+            collectCalledFromExpression(whileStmt.condition(), called);
+            collectCalledFunctions(whileStmt.body(), called);
+        } else if (stmt instanceof ForStatement forStmt) {
+            if (forStmt.initializer() instanceof ExpressionForInitializer exprInit) {
+                collectCalledFromExpression(exprInit.expression(), called);
+            }
+            if (forStmt.condition() != null) {
+                collectCalledFromExpression(forStmt.condition(), called);
+            }
+            if (forStmt.update() != null) {
+                collectCalledFromExpression(forStmt.update(), called);
+            }
+            collectCalledFunctions(forStmt.body(), called);
+        } else if (stmt instanceof SwitchStatement switchStmt) {
+            collectCalledFromExpression(switchStmt.expression(), called);
+            collectCalledFunctions(switchStmt.body(), called);
+        } else if (stmt instanceof CaseStatement caseStmt) {
+            collectCalledFromExpression(caseStmt.value(), called);
+            collectCalledFunctions(caseStmt.statement(), called);
+        } else if (stmt instanceof DefaultStatement defaultStmt) {
+            collectCalledFunctions(defaultStmt.statement(), called);
+        } else if (stmt instanceof ReturnStatement returnStmt) {
+            if (returnStmt.expression() != null) {
+                collectCalledFromExpression(returnStmt.expression(), called);
+            }
+        } else if (stmt instanceof ExpressionStatement exprStmt) {
+            if (exprStmt.expression() != null) {
+                collectCalledFromExpression(exprStmt.expression(), called);
+            }
+        } else if (stmt instanceof VariableDeclarationStatement varDecl) {
+            for (InitDeclarator initDeclarator : varDecl.declaration().declarators()) {
+                if (initDeclarator.initializer() != null) {
+                    collectCalledFromInitializer(initDeclarator.initializer(), called);
+                }
+            }
+        }
+    }
+
+    private void collectCalledFromExpression(Expression expr, Set<String> called) {
+        if (expr instanceof CallExpression callExpr) {
+            if (callExpr.callee() instanceof IdentifierExpression ident) {
+                called.add(ident.name());
+            }
+            for (Expression arg : callExpr.arguments()) {
+                collectCalledFromExpression(arg, called);
+            }
+        } else if (expr instanceof BinaryExpression binary) {
+            collectCalledFromExpression(binary.left(), called);
+            collectCalledFromExpression(binary.right(), called);
+        } else if (expr instanceof UnaryExpression unary) {
+            collectCalledFromExpression(unary.operand(), called);
+        } else if (expr instanceof AssignmentExpression assign) {
+            collectCalledFromExpression(assign.target(), called);
+            collectCalledFromExpression(assign.value(), called);
+        } else if (expr instanceof IndexExpression index) {
+            collectCalledFromExpression(index.target(), called);
+            collectCalledFromExpression(index.index(), called);
+        } else if (expr instanceof MemberAccessExpression member) {
+            collectCalledFromExpression(member.target(), called);
+        } else if (expr instanceof PostfixExpression postfix) {
+            collectCalledFromExpression(postfix.operand(), called);
+        } else if (expr instanceof CommaExpression comma) {
+            for (Expression e : comma.expressions()) {
+                collectCalledFromExpression(e, called);
+            }
+        } else if (expr instanceof CastExpression cast) {
+            collectCalledFromExpression(cast.expression(), called);
+        }
+    }
+
+    private void collectCalledFromInitializer(Initializer init, Set<String> called) {
+        if (init instanceof ExpressionInitializer exprInit) {
+            collectCalledFromExpression(exprInit.expression(), called);
+        } else if (init instanceof InitializerList list) {
+            for (Initializer nested : list.initializers()) {
+                collectCalledFromInitializer(nested, called);
+            }
+        }
+    }
+
+    private void declareFcApiFunctions(Map<String, ModuleIr.FunctionIr> loweredFunctions, Set<String> calledFunctions) {
+        for (ApiSymbol api : apiRegistry.symbols()) {
+            if (api.unsupported()) {
+                continue;
+            }
+            if (loweredFunctions.containsKey(api.name())) {
+                continue;
+            }
+            boolean calledWithBareName = calledFunctions.contains(api.name());
+            boolean calledWithFcPrefix = calledFunctions.contains("fc_" + api.name());
+            if (!calledWithBareName && !calledWithFcPrefix) {
+                continue;
+            }
+            List<ModuleIr.ParameterIr> parameters = new ArrayList<>();
+            for (String paramTypeString : api.parameterTypes()) {
+                ModuleIr.IrType paramType = parseApiIrType(paramTypeString);
+                parameters.add(new ModuleIr.ParameterIr("", paramType));
+            }
+            ModuleIr.IrType returnType = parseApiIrType(api.returnType());
+            if (calledWithFcPrefix) {
+                String fcName = "fc_" + api.name();
+                ModuleIr.FunctionIr functionIr = new ModuleIr.FunctionIr(
+                    fcName,
+                    returnType,
+                    List.copyOf(parameters),
+                    List.of(),
+                    true,
+                    null
+                );
+                loweredFunctions.put(fcName, functionIr);
+            }
+            if (calledWithBareName) {
+                ModuleIr.FunctionIr functionIr = new ModuleIr.FunctionIr(
+                    api.name(),
+                    returnType,
+                    List.copyOf(parameters),
+                    List.of(),
+                    true,
+                    null
+                );
+                loweredFunctions.put(api.name(), functionIr);
+            }
+        }
+    }
+
+    private void declareBuiltinFunctions(Map<String, ModuleIr.FunctionIr> loweredFunctions, Set<String> calledFunctions) {
+        String[] builtins = {"fc_cc_malloc", "fc_cc_calloc", "fc_cc_free"};
+        for (String name : builtins) {
+            if (loweredFunctions.containsKey(name)) {
+                continue;
+            }
+            if (!calledFunctions.contains(name)) {
+                continue;
+            }
+            ModuleIr.IrType intType = new ModuleIr.IrType("int", null, 0, List.of(), null);
+            ModuleIr.IrType handleType = new ModuleIr.IrType("handle", null, 0, List.of(), null);
+            ModuleIr.IrType handlePtrType = new ModuleIr.IrType("handle", null, 1, List.of(), null);
+
+            List<ModuleIr.ParameterIr> parameters;
+            ModuleIr.IrType returnType;
+            if (name.equals("fc_cc_malloc")) {
+                parameters = List.of(
+                    new ModuleIr.ParameterIr("", intType),
+                    new ModuleIr.ParameterIr("", handlePtrType)
+                );
+                returnType = intType;
+            } else if (name.equals("fc_cc_calloc")) {
+                parameters = List.of(
+                    new ModuleIr.ParameterIr("", intType),
+                    new ModuleIr.ParameterIr("", intType),
+                    new ModuleIr.ParameterIr("", handlePtrType)
+                );
+                returnType = intType;
+            } else {
+                parameters = List.of(
+                    new ModuleIr.ParameterIr("", handlePtrType)
+                );
+                returnType = intType;
+            }
+
+            ModuleIr.FunctionIr functionIr = new ModuleIr.FunctionIr(
+                name,
+                returnType,
+                parameters,
+                List.of(),
+                true,
+                null
+            );
+            loweredFunctions.put(name, functionIr);
+        }
+    }
+
+    private ModuleIr.IrType parseApiIrType(String typeString) {
+        int pointerDepth = 0;
+        String base = typeString;
+        while (base.endsWith("*")) {
+            pointerDepth++;
+            base = base.substring(0, base.length() - 1);
+        }
+        base = base.trim();
+        if (base.equals("unsigned")) {
+            base = "int";
+        }
+
+        AggregateKind kind = null;
+        if (base.startsWith("struct ")) {
+            kind = AggregateKind.STRUCT;
+            base = base.substring(7);
+        } else if (base.startsWith("union ")) {
+            kind = AggregateKind.UNION;
+            base = base.substring(6);
+        }
+
+        return new ModuleIr.IrType(base, kind, pointerDepth, List.of(), null);
     }
 
     private void collectTopLevelNames(TranslationUnit translationUnit) {
@@ -245,7 +478,7 @@ public final class IrLowerer {
         for (InitDeclarator initDeclarator : declaration.declarators()) {
             ModuleIr.IrType type = toIrType(declaration.type(), initDeclarator.declarator());
             ModuleIr.InitializerIr initializer = initDeclarator.initializer() == null ? null : lowerInitializer(initDeclarator.initializer());
-            lowered.add(new ModuleIr.GlobalIr(initDeclarator.declarator().name(), type, initializer, declaration.isExtern()));
+            lowered.add(new ModuleIr.GlobalIr(initDeclarator.declarator().name(), type, initializer, false));
         }
         return List.copyOf(lowered);
     }
@@ -256,7 +489,7 @@ public final class IrLowerer {
             toIrType(declaration.returnType(), declaration.pointerDepth()),
             lowerParameters(declaration.parameters()),
             List.of(),
-            true,
+            false,
             null
         );
     }
@@ -293,7 +526,7 @@ public final class IrLowerer {
             toIrType(declaration.returnType(), declaration.pointerDepth()),
             lowerParameters(declaration.parameters()),
             List.of(),
-            true,
+            false,
             null
         );
     }
