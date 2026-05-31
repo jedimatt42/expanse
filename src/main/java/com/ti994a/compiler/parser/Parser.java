@@ -23,6 +23,7 @@ import com.ti994a.compiler.ast.ExpressionForInitializer;
 import com.ti994a.compiler.ast.ExpressionInitializer;
 import com.ti994a.compiler.ast.ExpressionStatement;
 import com.ti994a.compiler.ast.ExternalDeclaration;
+import com.ti994a.compiler.ast.FloatLiteralExpression;
 import com.ti994a.compiler.ast.ForInitializer;
 import com.ti994a.compiler.ast.ForStatement;
 import com.ti994a.compiler.ast.FunctionDeclaration;
@@ -637,6 +638,9 @@ public final class Parser {
         if (token.type() == TokenType.INTEGER) {
             return new IntegerLiteralExpression(token.lexeme());
         }
+        if (token.type() == TokenType.FLOAT) {
+            return new FloatLiteralExpression(token.lexeme());
+        }
         if (token.type() == TokenType.STRING) {
             return new StringLiteralExpression(token.lexeme());
         }
@@ -723,7 +727,7 @@ public final class Parser {
     }
 
     private boolean isTypeKeyword(String lexeme) {
-        return lexeme.equals("int") || lexeme.equals("char") || lexeme.equals("bool") || lexeme.equals("void");
+        return lexeme.equals("int") || lexeme.equals("char") || lexeme.equals("bool") || lexeme.equals("void") || lexeme.equals("double");
     }
 
     private boolean isSymbol(Token token, String symbol) {

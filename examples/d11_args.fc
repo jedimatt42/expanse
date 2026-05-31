@@ -1,0 +1,13 @@
+double add2(double x, double y) {
+    return x + y;
+}
+
+int main(char* args) {
+    int v;
+    fc_tputs("double11_args start\n");
+    v = (int)add2(1.5, 2.5);
+    fc_tputs("double11_args after op\n");
+    if (v == 4) { fc_tputs("PASS\n"); return 0; }
+    fc_tputs("FAIL\n");
+    return 1;
+}

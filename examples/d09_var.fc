@@ -1,0 +1,13 @@
+int main(char* args) {
+    double a;
+    double b;
+    int v;
+    fc_tputs("double09_var start\n");
+    a = 1.5;
+    b = 2.5;
+    v = (int)(a + b);
+    fc_tputs("double09_var after op\n");
+    if (v == 4) { fc_tputs("PASS\n"); return 0; }
+    fc_tputs("FAIL\n");
+    return 1;
+}

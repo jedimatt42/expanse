@@ -6,6 +6,7 @@ import java.util.Set;
 
 import static com.ti994a.compiler.lexer.TokenType.CHARACTER;
 import static com.ti994a.compiler.lexer.TokenType.EOF;
+import static com.ti994a.compiler.lexer.TokenType.FLOAT;
 import static com.ti994a.compiler.lexer.TokenType.IDENTIFIER;
 import static com.ti994a.compiler.lexer.TokenType.INTEGER;
 import static com.ti994a.compiler.lexer.TokenType.KEYWORD;
@@ -18,6 +19,7 @@ public final class Lexer {
         "char",
         "bool",
         "void",
+        "double",
         "struct",
         "union",
         "enum",
@@ -98,8 +100,9 @@ public final class Lexer {
 
             if (Character.isDigit(c)) {
                 int start = offset;
-                offset = scanInteger(sourceFile, content, offset);
-                tokens.add(new Token(INTEGER, content.substring(start, offset), start));
+                Token token = scanNumber(sourceFile, content, offset);
+                tokens.add(token);
+                offset = start + token.lexeme().length();
                 continue;
             }
 
@@ -155,7 +158,7 @@ public final class Lexer {
         throw error(sourceFile, offset, "unterminated block comment");
     }
 
-    private static int scanInteger(SourceFile sourceFile, String content, int offset) {
+    private static Token scanNumber(SourceFile sourceFile, String content, int offset) {
         if (content.charAt(offset) == '0' && offset + 1 < content.length()) {
             char next = content.charAt(offset + 1);
             if (next == 'x' || next == 'X') {
@@ -166,7 +169,7 @@ public final class Lexer {
                 while (cursor < content.length() && isHexDigit(content.charAt(cursor))) {
                     cursor++;
                 }
-                return cursor;
+                return new Token(INTEGER, content.substring(offset, cursor), offset);
             }
         }
 
@@ -174,7 +177,16 @@ public final class Lexer {
         while (cursor < content.length() && Character.isDigit(content.charAt(cursor))) {
             cursor++;
         }
-        return cursor;
+
+        if (cursor < content.length() && content.charAt(cursor) == '.') {
+            cursor++;
+            while (cursor < content.length() && Character.isDigit(content.charAt(cursor))) {
+                cursor++;
+            }
+            return new Token(FLOAT, content.substring(offset, cursor), offset);
+        }
+
+        return new Token(INTEGER, content.substring(offset, cursor), offset);
     }
 
     private static int scanQuotedLiteral(SourceFile sourceFile, String content, int offset, char quote) {

@@ -462,6 +462,78 @@ class Tms9900CodeGeneratorTest {
         ));
     }
 
+    @Test
+    void preservesFramePointerAcrossDoubleToIntHelper() {
+        Tms9900Module module = generate("int f(double x) { return (int)x; }");
+        Tms9900Module.NativeFunction f = function(module, "f");
+
+        assertContainsSequence(f, List.of(
+            instruction("AI", "R10", ">FFFE"),
+            instruction("MOV", "R8", "*R10"),
+            instruction("AI", "R10", ">FFFE"),
+            instruction("MOV", "R4", "*R10"),
+            instruction("AI", "R10", ">FFFE"),
+            instruction("MOV", "R3", "*R10"),
+            instruction("AI", "R10", ">FFFE"),
+            instruction("MOV", "R2", "*R10"),
+            instruction("AI", "R10", ">FFFE"),
+            instruction("MOV", "R1", "*R10"),
+            instruction("MOV", "R10", "R1"),
+            instruction("BL", "@__fixdfsi"),
+            instruction("AI", "R10", ">0008"),
+            instruction("MOV", "*R10+", "R8")
+        ));
+    }
+
+    @Test
+    void passesDoubleArgumentsAsPointersAndCleansTemporaries() {
+        Tms9900Module module = generate(
+            "double second(double x, double y) { return y; } "
+                + "int main() { double z; z = second(1.0, 2.0); return 0; }"
+        );
+
+        Tms9900Module.NativeFunction second = function(module, "second");
+        Tms9900Module.NativeFunction main = function(module, "main");
+
+        assertContainsSequence(second, List.of(
+            instruction("MOV", "*R1", "@>0002(R8)"),
+            instruction("MOV", "@>0002(R1)", "@>0004(R8)"),
+            instruction("MOV", "@>0004(R1)", "@>0006(R8)"),
+            instruction("MOV", "@>0006(R1)", "@>0008(R8)"),
+            instruction("MOV", "*R2", "@>000A(R8)"),
+            instruction("MOV", "@>0002(R2)", "@>000C(R8)"),
+            instruction("MOV", "@>0004(R2)", "@>000E(R8)"),
+            instruction("MOV", "@>0006(R2)", "@>0010(R8)")
+        ));
+        assertContainsSequence(main, List.of(
+            instruction("MOV", "R10", "R1"),
+            instruction("MOV", "R10", "R2"),
+            instruction("AI", "R2", ">0008"),
+            instruction("BL", "@second"),
+            instruction("AI", "R10", ">0010")
+        ));
+    }
+
+    @Test
+    void placesDoubleLiteralsAfterStringLiteralsInData() {
+        Tms9900Module module = generate("int main() { fc_tputs(\"marker\\n\"); return (int)1.5; }");
+        byte[] data = module.dataBytes();
+
+        assertEquals('m', data[0]);
+        int doubleOffset = module.stringLiterals().get(0).decoded().length() + 1;
+        if ((doubleOffset & 1) != 0) {
+            doubleOffset++;
+        }
+        assertEquals(0x40, data[doubleOffset] & 0xFF);
+        assertEquals(0x01, data[doubleOffset + 1] & 0xFF);
+        assertEquals(50, data[doubleOffset + 2] & 0xFF);
+        assertEquals(0x00, data[doubleOffset + 3] & 0xFF);
+        assertEquals(0x00, data[doubleOffset + 4] & 0xFF);
+        assertEquals(0x00, data[doubleOffset + 5] & 0xFF);
+        assertEquals(0x00, data[doubleOffset + 6] & 0xFF);
+        assertEquals(0x00, data[doubleOffset + 7] & 0xFF);
+    }
+
     private Tms9900Module generate(String source) {
         TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.fc", source)));
         ModuleIr ir = analyzer.analyze(unit);

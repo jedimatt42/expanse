@@ -1,0 +1,9 @@
+int main(char* args) {
+    int v;
+    fc_tputs("double07_neg start\n");
+    v = (int)-1.5;
+    fc_tputs("double07_neg after op\n");
+    if (v == -1) { fc_tputs("PASS\n"); return 0; }
+    fc_tputs("FAIL\n");
+    return 1;
+}

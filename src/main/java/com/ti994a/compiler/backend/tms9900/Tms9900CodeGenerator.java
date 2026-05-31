@@ -20,6 +20,7 @@ import com.ti994a.compiler.ir.ModuleIr.ExpressionForInitializerIr;
 import com.ti994a.compiler.ir.ModuleIr.ExpressionInitializerIr;
 import com.ti994a.compiler.ir.ModuleIr.ExpressionIr;
 import com.ti994a.compiler.ir.ModuleIr.ExpressionStatementIr;
+import com.ti994a.compiler.ir.ModuleIr.FloatLiteralIr;
 import com.ti994a.compiler.ir.ModuleIr.ForIr;
 import com.ti994a.compiler.ir.ModuleIr.ForInitializerIr;
 import com.ti994a.compiler.ir.ModuleIr.FunctionIr;
@@ -77,6 +78,7 @@ public final class Tms9900CodeGenerator {
     private static final IrType INT_TYPE = new IrType("int", 0, List.of());
     private static final IrType BOOL_TYPE = new IrType("bool", 0, List.of());
     private static final IrType CHAR_TYPE = new IrType("char", 0, List.of());
+    private static final IrType DOUBLE_TYPE = new IrType("double", 0, List.of());
 
     private static final int REG_ORDINAL = 0;
     private static final int REG_RESULT = 1;
@@ -164,8 +166,17 @@ public final class Tms9900CodeGenerator {
             runningLiteralOffset += entry.encodedLength();
         }
 
+        Map<String, int[]> floatLiterals = collectFloatLiterals(module);
+        int floatLiteralOffset = align(literalBytes.length, 2);
+        Map<String, Integer> floatLiteralOffsets = new LinkedHashMap<>();
+        for (Map.Entry<String, int[]> entry : floatLiterals.entrySet()) {
+            floatLiteralOffsets.put(entry.getKey(), floatLiteralOffset);
+            floatLiteralOffset += 8;
+        }
+        int floatLiteralSize = floatLiteralOffset - align(literalBytes.length, 2);
+
         List<GlobalLayout> globals = new ArrayList<>();
-        int globalOffset = align(literalBytes.length, 2);
+        int globalOffset = floatLiteralOffset;
         for (GlobalIr global : module.globals()) {
             if (global.external()) {
                 globals.add(new GlobalLayout(global, -1, 0));
@@ -186,6 +197,9 @@ public final class Tms9900CodeGenerator {
         List<DataPageAssignment> dataPages = partitionDataPages(
             literalLayouts, globals, dataTotalSize, literalBytes.length, symbolDataPages
         );
+        for (Map.Entry<String, Integer> entry : floatLiteralOffsets.entrySet()) {
+            symbolDataPages.put(entry.getKey(), entry.getValue() / DATA_PAGE_SIZE);
+        }
 
         // Determine per-function data page usage and primary page
         Map<String, FunctionDataPageInfo> functionPageInfo = new HashMap<>();
@@ -270,6 +284,21 @@ public final class Tms9900CodeGenerator {
             symbolAddresses.put(builder.name, base + builder.entryOffset);
         }
 
+        // Add float runtime function symbols (branch table stubs, always resident)
+        Map<String, Integer> floatRuntimeAddresses = Map.of(
+            "__adddf3", 0x2010,
+            "__subdf3", 0x2014,
+            "__muldf3", 0x2018,
+            "__divdf3", 0x201C,
+            "d_compare", 0x2020,
+            "__eqdf2", 0x2024,
+            "__floatsidf", 0x2028,
+            "__fixdfsi", 0x202C
+        );
+        for (Map.Entry<String, Integer> entry : floatRuntimeAddresses.entrySet()) {
+            symbolAddresses.put(entry.getKey(), entry.getValue());
+        }
+
         List<Tms9900Module.StringLiteral> stringLiterals = new ArrayList<>();
         for (LiteralLayout ll : literalLayouts) {
             int pageId = symbolDataPages.getOrDefault(ll.symbol(), -1);
@@ -298,6 +327,18 @@ public final class Tms9900CodeGenerator {
                 address = Tms9900Module.DATA_BASE_ADDRESS + layout.storageOffset;
             }
             symbolAddresses.put(layout.global.name(), address);
+        }
+
+        for (Map.Entry<String, Integer> entry : floatLiteralOffsets.entrySet()) {
+            int offsetInData = entry.getValue();
+            int pageId = offsetInData / DATA_PAGE_SIZE;
+            int address;
+            if (pageId >= RESIDENT_DATA_PAGE_COUNT) {
+                address = Tms9900Module.DATA_BASE_ADDRESS + (offsetInData % DATA_PAGE_SIZE);
+            } else {
+                address = Tms9900Module.DATA_BASE_ADDRESS + offsetInData;
+            }
+            symbolAddresses.put(entry.getKey(), address);
         }
 
         List<TrampolineEntry> trampEntries = trampolineData.allEntries();
@@ -330,6 +371,21 @@ public final class Tms9900CodeGenerator {
 
         byte[] dataBytes = new byte[dataTotalSize];
         System.arraycopy(literalBytes, 0, dataBytes, 0, literalBytes.length);
+
+        int dataOffset = align(literalBytes.length, 2);
+        for (Map.Entry<String, int[]> entry : floatLiterals.entrySet()) {
+            int off = floatLiteralOffsets.get(entry.getKey());
+            int[] words = entry.getValue();
+            dataBytes[off] = (byte) ((words[0] >>> 8) & 0xFF);
+            dataBytes[off + 1] = (byte) (words[0] & 0xFF);
+            dataBytes[off + 2] = (byte) ((words[1] >>> 8) & 0xFF);
+            dataBytes[off + 3] = (byte) (words[1] & 0xFF);
+            dataBytes[off + 4] = (byte) ((words[2] >>> 8) & 0xFF);
+            dataBytes[off + 5] = (byte) (words[2] & 0xFF);
+            dataBytes[off + 6] = (byte) ((words[3] >>> 8) & 0xFF);
+            dataBytes[off + 7] = (byte) (words[3] & 0xFF);
+        }
+
         for (GlobalLayout layout : globals) {
             if (layout.global.external()) {
                 continue;
@@ -561,6 +617,14 @@ public final class Tms9900CodeGenerator {
             }
             if (expr instanceof StringLiteralIr sl) {
                 String sym = literalSymbol(sl.lexeme());
+                Integer pageId = symbolDataPages.get(sym);
+                if (pageId != null) {
+                    pages.add(pageId);
+                }
+                return;
+            }
+            if (expr instanceof FloatLiteralIr fl) {
+                String sym = "$float_" + fl.lexeme().replace('.', '_').replace('-', 'n');
                 Integer pageId = symbolDataPages.get(sym);
                 if (pageId != null) {
                     pages.add(pageId);
@@ -868,6 +932,211 @@ public final class Tms9900CodeGenerator {
         return builder;
     }
 
+    private Map<String, int[]> collectFloatLiterals(ModuleIr module) {
+        Map<String, int[]> result = new LinkedHashMap<>();
+        for (FunctionIr function : module.functions()) {
+            if (!function.external() && function.body() != null) {
+                collectFloatLiteralsFromBlock(function.body(), result);
+            }
+        }
+        return result;
+    }
+
+    private void collectFloatLiteralsFromBlock(BlockIr block, Map<String, int[]> result) {
+        for (StatementIr statement : block.statements()) {
+            collectFloatLiteralsFromStatement(statement, result);
+        }
+    }
+
+    private void collectFloatLiteralsFromStatement(StatementIr statement, Map<String, int[]> result) {
+        if (statement instanceof BlockIr block) {
+            collectFloatLiteralsFromBlock(block, result);
+        } else if (statement instanceof IfIr ifIr) {
+            collectFloatLiteralsFromExpression(ifIr.condition(), result);
+            collectFloatLiteralsFromStatement(ifIr.thenBranch(), result);
+            if (ifIr.elseBranch() != null) {
+                collectFloatLiteralsFromStatement(ifIr.elseBranch(), result);
+            }
+        } else if (statement instanceof WhileIr whileIr) {
+            collectFloatLiteralsFromExpression(whileIr.condition(), result);
+            collectFloatLiteralsFromStatement(whileIr.body(), result);
+        } else if (statement instanceof ForIr forIr) {
+            if (forIr.initializer() instanceof ExpressionForInitializerIr exprInit) {
+                collectFloatLiteralsFromExpression(exprInit.expression(), result);
+            } else if (forIr.initializer() instanceof VariableDeclarationForInitializerIr varInit) {
+                collectFloatLiteralsFromVarInitForLoop(varInit, result);
+            }
+            if (forIr.condition() != null) {
+                collectFloatLiteralsFromExpression(forIr.condition(), result);
+            }
+            if (forIr.update() != null) {
+                collectFloatLiteralsFromExpression(forIr.update(), result);
+            }
+            collectFloatLiteralsFromStatement(forIr.body(), result);
+        } else if (statement instanceof ReturnIr returnIr && returnIr.expression() != null) {
+            collectFloatLiteralsFromExpression(returnIr.expression(), result);
+        } else if (statement instanceof ExpressionStatementIr exprStmt && exprStmt.expression() != null) {
+            collectFloatLiteralsFromExpression(exprStmt.expression(), result);
+        } else if (statement instanceof VariableDeclarationStatementIr varStmt) {
+            collectFloatLiteralsFromVarInit(varStmt, result);
+        } else if (statement instanceof SwitchIr switchIr) {
+            collectFloatLiteralsFromExpression(switchIr.expression(), result);
+            collectFloatLiteralsFromStatement(switchIr.body(), result);
+        }
+    }
+
+    private void collectFloatLiteralsFromVarInit(VariableDeclarationStatementIr varStmt, Map<String, int[]> result) {
+        for (VariableInitIr var : varStmt.declarations()) {
+            if (var.initializer() instanceof ExpressionInitializerIr exprInit) {
+                collectFloatLiteralsFromExpression(exprInit.expression(), result);
+            }
+        }
+    }
+
+    private void collectFloatLiteralsFromVarInitForLoop(VariableDeclarationForInitializerIr varInit, Map<String, int[]> result) {
+        for (VariableInitIr var : varInit.declarations()) {
+            if (var.initializer() instanceof ExpressionInitializerIr exprInit) {
+                collectFloatLiteralsFromExpression(exprInit.expression(), result);
+            }
+        }
+    }
+
+    private void collectFloatLiteralsFromExpression(ExpressionIr expr, Map<String, int[]> result) {
+        if (expr instanceof FloatLiteralIr floatLit) {
+            String lexeme = floatLit.lexeme();
+            String symbol = "$float_" + lexeme.replace('.', '_').replace('-', 'n');
+            if (!result.containsKey(symbol)) {
+                result.put(symbol, tiRealWords(lexeme));
+            }
+        } else if (expr instanceof BinaryIr binary) {
+            collectFloatLiteralsFromExpression(binary.left(), result);
+            collectFloatLiteralsFromExpression(binary.right(), result);
+        } else if (expr instanceof UnaryIr unary) {
+            collectFloatLiteralsFromExpression(unary.operand(), result);
+        } else if (expr instanceof AssignmentIr assign) {
+            collectFloatLiteralsFromExpression(assign.target(), result);
+            collectFloatLiteralsFromExpression(assign.value(), result);
+        } else if (expr instanceof CallIr call) {
+            for (ExpressionIr arg : call.arguments()) {
+                collectFloatLiteralsFromExpression(arg, result);
+            }
+        } else if (expr instanceof CommaIr comma) {
+            for (ExpressionIr e : comma.expressions()) {
+                collectFloatLiteralsFromExpression(e, result);
+            }
+        } else if (expr instanceof CastIr cast) {
+            collectFloatLiteralsFromExpression(cast.expression(), result);
+        } else if (expr instanceof IndexIr index) {
+            collectFloatLiteralsFromExpression(index.target(), result);
+            collectFloatLiteralsFromExpression(index.index(), result);
+        } else if (expr instanceof MemberAccessIr member) {
+            collectFloatLiteralsFromExpression(member.target(), result);
+        } else if (expr instanceof PostfixIr postfix) {
+            collectFloatLiteralsFromExpression(postfix.operand(), result);
+        }
+    }
+
+    private static int[] tiRealWords(String lexeme) {
+        int[] bytes = tiRealBytes(lexeme);
+        return new int[] {
+            (bytes[0] << 8) | bytes[1],
+            (bytes[2] << 8) | bytes[3],
+            (bytes[4] << 8) | bytes[5],
+            (bytes[6] << 8) | bytes[7]
+        };
+    }
+
+    private static int[] tiRealBytes(String lexeme) {
+        String s = lexeme;
+        int index = 0;
+        int negPos = 1;
+        if (index < s.length() && s.charAt(index) == '-') {
+            negPos = -1;
+            index++;
+        }
+
+        int[] digits = new int[14];
+        int pos = 0;
+        int dp;
+        boolean havePositiveDigit = false;
+
+        while (index < s.length() && Character.isDigit(s.charAt(index)) && pos < digits.length) {
+            int n = s.charAt(index) - '0';
+            if (n >= 1) havePositiveDigit = true;
+            if (havePositiveDigit) {
+                digits[pos++] = n;
+            }
+            index++;
+        }
+
+        if (index < s.length() && s.charAt(index) == '.') {
+            index++;
+        }
+        dp = pos;
+
+        while (index < s.length() && Character.isDigit(s.charAt(index)) && pos < digits.length) {
+            int n = s.charAt(index) - '0';
+            if (n >= 1) havePositiveDigit = true;
+            if (havePositiveDigit) {
+                digits[pos++] = n;
+            } else {
+                dp--;
+            }
+            index++;
+        }
+
+        int expSign = 1;
+        int exp10 = 0;
+        boolean haveExpDigit = false;
+        if (index < s.length() && (s.charAt(index) == 'e' || s.charAt(index) == 'E')) {
+            index++;
+            if (index < s.length() && s.charAt(index) == '-') {
+                expSign = -1;
+                index++;
+            } else if (index < s.length() && s.charAt(index) == '+') {
+                index++;
+            }
+            while (index < s.length() && Character.isDigit(s.charAt(index))) {
+                exp10 = exp10 * 10 + (s.charAt(index) - '0');
+                haveExpDigit = true;
+                index++;
+            }
+        }
+        if (haveExpDigit) {
+            dp += exp10 * expSign;
+        }
+
+        int exponent = 0;
+        if (havePositiveDigit) {
+            exponent = 0x3F + dp / 2;
+            if (dp > 0 && (dp % 2) != 0) {
+                exponent++;
+            }
+            if ((dp % 2) != 0) {
+                for (int i = digits.length - 1; i > 0; i--) {
+                    digits[i] = digits[i - 1];
+                }
+                digits[0] = 0;
+            }
+        }
+
+        int[] result = new int[8];
+        if (!havePositiveDigit) {
+            return result;
+        }
+
+        if (negPos == -1) {
+            exponent++;
+        }
+        result[0] = (exponent * negPos) & 0xFF;
+        result[1] = ((digits[0] * 10 + digits[1]) * negPos) & 0xFF;
+        int out = 2;
+        for (int i = 2; i < digits.length; i += 2) {
+            result[out++] = digits[i] * 10 + digits[i + 1];
+        }
+        return result;
+    }
+
     private void scanBlockForLiterals(BlockIr block, LiteralPool literals) {
         for (StatementIr statement : block.statements()) {
             scanStatementForLiterals(statement, literals);
@@ -1114,6 +1383,10 @@ public final class Tms9900CodeGenerator {
         return type.pointerDepth() == 0 && !isArray(type) && type.aggregateKind() == null && type.name().equals("handle");
     }
 
+    private boolean isDouble(IrType type) {
+        return type.pointerDepth() == 0 && !isArray(type) && type.aggregateKind() == null && type.name().equals("double");
+    }
+
     private static int heapIntrinsicDispatch(String name) {
         return switch (name) {
             case "fc_cc_malloc" -> FC_CC_MALLOC_DISPATCH;
@@ -1135,6 +1408,7 @@ public final class Tms9900CodeGenerator {
         }
         return switch (type.name()) {
             case "char" -> 1;
+            case "double" -> 8;
             case "void" -> 0;
             default -> 2;
         };
@@ -1171,7 +1445,7 @@ public final class Tms9900CodeGenerator {
             && type.handleTarget() == null
             && type.pointerDepth() == 0
             && !isArray(type)
-            && (type.name().equals("int") || type.name().equals("char") || type.name().equals("bool"));
+            && (type.name().equals("int") || type.name().equals("char") || type.name().equals("bool") || type.name().equals("double"));
     }
 
     private boolean isPointerLike(IrType type) {
@@ -1414,9 +1688,29 @@ public final class Tms9900CodeGenerator {
             builder.emit(Asm.ai(REG_STACK, -frameSize), null);
             builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.idx(0, REG_STACK)), null);
             builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_FRAME)), null);
-            for (int i = 0; i < function.parameters().size(); i++) {
-                ParameterIr parameter = function.parameters().get(i);
-                emitStoreToFrame(parameterStorageType(parameter.type()), REG_RESULT + i, parameterOffsets.get(parameter.name()));
+            int slot = 0;
+            int stackWordsUsed = 0;
+            for (ParameterIr parameter : function.parameters()) {
+                IrType parameterType = parameterStorageType(parameter.type());
+                if (isDouble(parameterType)) {
+                    if (slot < 7) {
+                        loadDoublePointerToFrame(parameterOffsets.get(parameter.name()), argSlotToRegister(slot));
+                        slot++;
+                    } else {
+                        loadDoublePointerFromStackToFrame(parameterOffsets.get(parameter.name()), stackWordsUsed);
+                        stackWordsUsed++;
+                        slot++;
+                    }
+                } else {
+                    if (slot < 7) {
+                        emitStoreToFrame(parameterType, argSlotToRegister(slot), parameterOffsets.get(parameter.name()));
+                        slot++;
+                    } else {
+                        loadWordFromStackToFrame(parameterOffsets.get(parameter.name()), stackWordsUsed);
+                        stackWordsUsed++;
+                        slot++;
+                    }
+                }
             }
             if (pageSaveFrameOffset >= 0) {
                 int switchPageId = primaryDataPageId >= RESIDENT_DATA_PAGE_COUNT
@@ -1427,6 +1721,26 @@ public final class Tms9900CodeGenerator {
                 builder.emit(Asm.li(REG_RESULT, dataPageSamsSymbol(switchPageId)), "switch_to_primary_page");
                 builder.emit(Asm.ldcr(Asm.r(REG_RESULT), SAMS_CRU_BITS), null);
             }
+        }
+
+        private void loadDoublePointerToFrame(int frameOffset, int pointerRegister) {
+            builder.emit(Asm.mov(Asm.ind(pointerRegister), Asm.idx(frameOffset, REG_FRAME)), null);
+            builder.emit(Asm.mov(Asm.idx(2, pointerRegister), Asm.idx(frameOffset + 2, REG_FRAME)), null);
+            builder.emit(Asm.mov(Asm.idx(4, pointerRegister), Asm.idx(frameOffset + 4, REG_FRAME)), null);
+            builder.emit(Asm.mov(Asm.idx(6, pointerRegister), Asm.idx(frameOffset + 6, REG_FRAME)), null);
+        }
+
+        /** Load a stack-passed double parameter pointer, then copy the pointed-to value into the frame.
+         *  Stack-passed params start above this frame and the saved return address. */
+        private void loadDoublePointerFromStackToFrame(int frameOffset, int stackWordsBefore) {
+            int baseOffset = frameSize + 2 + stackWordsBefore * 2;
+            builder.emit(Asm.mov(Asm.idx(baseOffset, REG_FRAME), Asm.r(REG_SCRATCH)), null);
+            loadDoublePointerToFrame(frameOffset, REG_SCRATCH);
+        }
+
+        private void loadWordFromStackToFrame(int frameOffset, int stackWordsBefore) {
+            int baseOffset = frameSize + 2 + stackWordsBefore * 2;
+            builder.emit(Asm.mov(Asm.idx(baseOffset, REG_FRAME), Asm.idx(frameOffset, REG_FRAME)), null);
         }
 
         private void emitEpilogue() {
@@ -1657,6 +1971,10 @@ public final class Tms9900CodeGenerator {
                 builder.emit(Asm.li(REG_RESULT, booleanLiteral.value() ? 1 : 0), null);
                 return;
             }
+            if (expression instanceof FloatLiteralIr floatLiteral) {
+                emitFloatLiteral(floatLiteral);
+                return;
+            }
             if (expression instanceof StringLiteralIr stringLiteral) {
                 builder.emit(Asm.li(REG_RESULT, literalSymbol(stringLiteral.lexeme())), null);
                 return;
@@ -1722,8 +2040,14 @@ public final class Tms9900CodeGenerator {
             switch (unary.operator()) {
                 case "+" -> emitExpression(unary.operand());
                 case "-" -> {
+                    IrType operandType = valueType(unary.operand());
                     emitExpression(unary.operand());
-                    builder.emit(Asm.neg(Asm.r(REG_RESULT)), null);
+                    if (isDouble(operandType)) {
+                        builder.emit(Asm.li(REG_TEMP, 0x8000), null);
+                        builder.emit(Asm.xor(Asm.r(REG_TEMP), REG_RESULT + 3), null);
+                    } else {
+                        builder.emit(Asm.neg(Asm.r(REG_RESULT)), null);
+                    }
                 }
                 case "!" -> {
                     emitExpression(unary.operand());
@@ -1779,11 +2103,19 @@ public final class Tms9900CodeGenerator {
                 return;
             }
 
+            IrType leftType = valueType(binary.left());
+            IrType rightType = valueType(binary.right());
+
+            if (isDouble(leftType) || isDouble(rightType)) {
+                emitFloatBinary(binary, leftType, rightType);
+                return;
+            }
+
             emitExpression(binary.left());
             pushResult();
             emitExpression(binary.right());
             popInto(REG_WORK);
-            emitBinaryOperation(binary.operator(), valueType(binary.left()), valueType(binary.right()));
+            emitBinaryOperation(binary.operator(), leftType, rightType);
         }
 
         private void emitLogicalBinary(BinaryIr binary) {
@@ -1833,6 +2165,179 @@ public final class Tms9900CodeGenerator {
                 case ">=" -> emitComparisonResult(Asm::jgt, Asm::jmp);
                 default -> throw new UnsupportedOperationException("Unsupported binary operator " + operator);
             }
+        }
+
+        private void emitFloatBinary(BinaryIr binary, IrType leftType, IrType rightType) {
+            String operator = binary.operator();
+            switch (operator) {
+                case "+", "-", "*", "/" -> emitFloatArithmetic(binary, leftType, rightType);
+                case "==", "!=", "<", "<=", ">", ">=" -> emitFloatComparison(binary, leftType, rightType);
+                default -> throw new UnsupportedOperationException("Unsupported float binary operator " + operator);
+            }
+        }
+
+        private void emitFloatArithmetic(BinaryIr binary, IrType leftType, IrType rightType) {
+            String runtimeFunc = switch (binary.operator()) {
+                case "+" -> "__adddf3";
+                case "-" -> "__subdf3";
+                case "*" -> "__muldf3";
+                case "/" -> "__divdf3";
+                default -> throw new UnsupportedOperationException();
+            };
+
+            pushRegister(REG_FRAME);
+            emitExpression(binary.right());
+            pushDoubleTemp(rightType);
+            emitExpression(binary.left());
+            pushDoubleTemp(leftType);
+
+            builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_WORK)), null);
+            builder.emit(Asm.ai(REG_WORK, 8), null);
+            builder.emit(Asm.bl(Asm.sym(runtimeFunc)), runtimeFunc);
+            builder.emit(Asm.ai(REG_STACK, 16), "drop double args");
+            popInto(REG_FRAME);
+        }
+
+        private void emitFloatComparison(BinaryIr binary, IrType leftType, IrType rightType) {
+            pushRegister(REG_FRAME);
+            emitExpression(binary.right());
+            pushDoubleTemp(rightType);
+            emitExpression(binary.left());
+            pushDoubleTemp(leftType);
+
+            String runtimeFunc = binary.operator().equals("==") || binary.operator().equals("!=")
+                ? "__eqdf2"
+                : "d_compare";
+            builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_WORK)), null);
+            builder.emit(Asm.ai(REG_WORK, 8), null);
+            builder.emit(Asm.bl(Asm.sym(runtimeFunc)), runtimeFunc);
+            builder.emit(Asm.ai(REG_STACK, 16), "drop double args");
+            popInto(REG_FRAME);
+
+            if (binary.operator().equals("==")) {
+                builder.emit(Asm.ci(REG_RESULT, 0), null);
+                Label eqLabel = builder.label();
+                Label endLabel = builder.label();
+                builder.emit(Asm.jeq(eqLabel.id()), null);
+                builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
+                builder.emit(Asm.jmp(endLabel.id()), null);
+                builder.mark(eqLabel);
+                builder.emit(Asm.li(REG_RESULT, 1), null);
+                builder.mark(endLabel);
+            } else if (binary.operator().equals("!=")) {
+                builder.emit(Asm.ci(REG_RESULT, 0), null);
+                Label neLabel = builder.label();
+                Label endLabel = builder.label();
+                builder.emit(Asm.jne(neLabel.id()), null);
+                builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
+                builder.emit(Asm.jmp(endLabel.id()), null);
+                builder.mark(neLabel);
+                builder.emit(Asm.li(REG_RESULT, 1), null);
+                builder.mark(endLabel);
+            } else if (binary.operator().equals("<")) {
+                Label ltLabel = builder.label();
+                Label endLabel = builder.label();
+                builder.emit(Asm.ci(REG_RESULT, 0), null);
+                builder.emit(Asm.jlt(ltLabel.id()), null);
+                builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
+                builder.emit(Asm.jmp(endLabel.id()), null);
+                builder.mark(ltLabel);
+                builder.emit(Asm.li(REG_RESULT, 1), null);
+                builder.mark(endLabel);
+            } else if (binary.operator().equals("<=")) {
+                Label leLabel = builder.label();
+                Label endLabel = builder.label();
+                builder.emit(Asm.ci(REG_RESULT, 0), null);
+                builder.emit(Asm.jlt(leLabel.id()), null);
+                builder.emit(Asm.jeq(leLabel.id()), null);
+                builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
+                builder.emit(Asm.jmp(endLabel.id()), null);
+                builder.mark(leLabel);
+                builder.emit(Asm.li(REG_RESULT, 1), null);
+                builder.mark(endLabel);
+            } else if (binary.operator().equals(">")) {
+                Label gtLabel = builder.label();
+                Label endLabel = builder.label();
+                builder.emit(Asm.ci(REG_RESULT, 0), null);
+                builder.emit(Asm.jgt(gtLabel.id()), null);
+                builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
+                builder.emit(Asm.jmp(endLabel.id()), null);
+                builder.mark(gtLabel);
+                builder.emit(Asm.li(REG_RESULT, 1), null);
+                builder.mark(endLabel);
+            } else if (binary.operator().equals(">=")) {
+                Label geLabel = builder.label();
+                Label endLabel = builder.label();
+                builder.emit(Asm.ci(REG_RESULT, 0), null);
+                builder.emit(Asm.jgt(geLabel.id()), null);
+                builder.emit(Asm.jeq(geLabel.id()), null);
+                builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
+                builder.emit(Asm.jmp(endLabel.id()), null);
+                builder.mark(geLabel);
+                builder.emit(Asm.li(REG_RESULT, 1), null);
+                builder.mark(endLabel);
+            }
+        }
+
+        private void emitFloatLiteral(FloatLiteralIr floatLiteral) {
+            String lexeme = floatLiteral.lexeme();
+            String symbol = "$float_" + lexeme.replace('.', '_').replace('-', 'n');
+            builder.emit(Asm.li(REG_SCRATCH, symbol), null);
+            builder.emit(Asm.mov(Asm.ind(REG_SCRATCH), Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.mov(Asm.idx(2, REG_SCRATCH), Asm.r(REG_RESULT + 1)), null);
+            builder.emit(Asm.mov(Asm.idx(4, REG_SCRATCH), Asm.r(REG_RESULT + 2)), null);
+            builder.emit(Asm.mov(Asm.idx(6, REG_SCRATCH), Asm.r(REG_RESULT + 3)), null);
+        }
+
+        private void pushDoubleResult(IrType type) {
+            if (isDouble(type)) {
+                pushRegister(REG_RESULT);
+                pushRegister(REG_RESULT + 1);
+                pushRegister(REG_RESULT + 2);
+                pushRegister(REG_RESULT + 3);
+            } else {
+                emitIntToDouble(REG_RESULT);
+                pushRegister(REG_RESULT);
+                pushRegister(REG_RESULT + 1);
+                pushRegister(REG_RESULT + 2);
+                pushRegister(REG_RESULT + 3);
+            }
+        }
+
+        private void pushDoubleTemp(IrType type) {
+            if (!isDouble(type)) {
+                emitIntToDouble(REG_RESULT);
+            }
+            pushRegister(REG_RESULT + 3);
+            pushRegister(REG_RESULT + 2);
+            pushRegister(REG_RESULT + 1);
+            pushRegister(REG_RESULT);
+        }
+
+        private void popDoubleInto(int baseRegister) {
+            popInto(baseRegister + 3);
+            popInto(baseRegister + 2);
+            popInto(baseRegister + 1);
+            popInto(baseRegister);
+        }
+
+        private void emitIntToDouble(int intRegister) {
+            pushRegister(REG_FRAME);
+            builder.emit(Asm.mov(Asm.r(intRegister), Asm.r(REG_RESULT)), null);
+            pushResult();
+            builder.emit(Asm.bl(Asm.sym("__floatsidf")), "__floatsidf");
+            popInto(REG_FRAME);
+        }
+
+        private void emitDoubleToInt() {
+            pushRegister(REG_FRAME);
+            pushDoubleTemp(DOUBLE_TYPE);
+            builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.bl(Asm.sym("__fixdfsi")), "__fixdfsi");
+            builder.emit(Asm.ai(REG_STACK, 8), "drop double arg");
+            popInto(REG_FRAME);
         }
 
         private void emitAddOrSubtract(boolean addition, IrType leftType, IrType rightType) {
@@ -1994,6 +2499,44 @@ public final class Tms9900CodeGenerator {
                 builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.idx(2, REG_WORK)), null);
                 return;
             }
+            if (isDouble(targetType)) {
+                emitAddress(assignment.target());
+
+                if (assignment.operator().equals("=")) {
+                    pushResult();
+                    emitExpression(assignment.value());
+                    popInto(REG_SCRATCH);
+                    emitStoreToAddress(targetType, REG_SCRATCH, REG_RESULT);
+                    return;
+                }
+
+                builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+                pushRegister(REG_FRAME);
+                pushRegister(REG_SCRATCH);
+                emitLoadFromAddress(targetType, REG_SCRATCH, REG_RESULT);
+                pushDoubleTemp(targetType);
+
+                emitExpression(assignment.value());
+                pushDoubleTemp(valueType(assignment.value()));
+
+                String runtimeFunc = switch (assignment.operator().substring(0, assignment.operator().length() - 1)) {
+                    case "+" -> "__adddf3";
+                    case "-" -> "__subdf3";
+                    case "*" -> "__muldf3";
+                    case "/" -> "__divdf3";
+                    default -> throw new UnsupportedOperationException();
+                };
+                builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_WORK)), null);
+                builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_RESULT)), null);
+                builder.emit(Asm.ai(REG_RESULT, 8), null);
+                builder.emit(Asm.bl(Asm.sym(runtimeFunc)), runtimeFunc);
+                builder.emit(Asm.ai(REG_STACK, 16), "drop double args");
+
+                popInto(REG_SCRATCH);
+                emitStoreToAddress(targetType, REG_SCRATCH, REG_RESULT);
+                popInto(REG_FRAME);
+                return;
+            }
             emitAddress(assignment.target());
             pushResult();
 
@@ -2016,6 +2559,12 @@ public final class Tms9900CodeGenerator {
             emitBinaryOperation(assignment.operator().substring(0, assignment.operator().length() - 1), decayIfNeeded(targetType), valueType(assignment.value()));
             popInto(REG_SCRATCH);
             emitStoreToAddress(targetType, REG_SCRATCH, REG_RESULT);
+        }
+
+        /** Map a sequential argument slot to a physical register, skipping R8 (frame pointer).
+         *  Slots 0-6 → R1-R7, slot 7 → R9. */
+        private int argSlotToRegister(int slot) {
+            return slot < 7 ? REG_RESULT + slot : REG_SCRATCH;
         }
 
         private void emitCall(CallIr call) {
@@ -2046,7 +2595,7 @@ public final class Tms9900CodeGenerator {
                 }
                 int registerArguments = Math.min(call.arguments().size(), 7);
                 for (int i = 0; i < registerArguments; i++) {
-                    popInto(REG_RESULT + i);
+                    popInto(argSlotToRegister(i));
                 }
                 if (call.arguments().size() == 8) {
                     popInto(REG_SCRATCH);
@@ -2067,14 +2616,18 @@ public final class Tms9900CodeGenerator {
                 return;
             }
 
-            for (int i = call.arguments().size() - 1; i >= 0; i--) {
-                emitExpression(call.arguments().get(i));
-                pushResult();
-            }
             int heapDispatch = heapIntrinsicDispatch(call.functionName());
             if (heapDispatch >= 0) {
+                for (int i = call.arguments().size() - 1; i >= 0; i--) {
+                    ExpressionIr arg = call.arguments().get(i);
+                    if (isDouble(valueType(arg))) {
+                        throw new UnsupportedOperationException("Heap intrinsic double arguments are not supported");
+                    }
+                    emitExpression(arg);
+                    pushResult();
+                }
                 for (int i = 0; i < call.arguments().size(); i++) {
-                    popInto(REG_RESULT + i);
+                    popInto(argSlotToRegister(i));
                 }
                 saveRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
                 builder.emit(Asm.mov(Asm.absAddr(heapDispatch), Asm.r(REG_SCRATCH)), "heap dispatch " + call.functionName());
@@ -2082,14 +2635,87 @@ public final class Tms9900CodeGenerator {
                 restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
                 return;
             }
-            for (int i = 0; i < call.arguments().size(); i++) {
-                popInto(REG_RESULT + i);
+
+            boolean hasDoubleArgument = false;
+            for (ExpressionIr arg : call.arguments()) {
+                if (isDouble(valueType(arg))) {
+                    hasDoubleArgument = true;
+                    break;
+                }
             }
+
             FunctionIr target = functionsByName.get(call.functionName());
-            if (target == null || target.external()) {
+            if (target == null) {
                 throw new IllegalArgumentException("Unknown function " + call.functionName());
             }
+
+            if (!hasDoubleArgument) {
+                for (int i = call.arguments().size() - 1; i >= 0; i--) {
+                    emitExpression(call.arguments().get(i));
+                    pushResult();
+                }
+                for (int i = 0; i < call.arguments().size(); i++) {
+                    popInto(argSlotToRegister(i));
+                }
+                if (target.external()) {
+                    saveRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
+                    builder.emit(Asm.bl(Asm.sym(call.functionName())), call.functionName());
+                    restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
+                    return;
+                }
+                builder.emit(Asm.bl(Asm.sym(call.functionName())), null);
+                return;
+            }
+
+            int stagedBytes = 0;
+            for (int i = call.arguments().size() - 1; i >= 0; i--) {
+                ExpressionIr arg = call.arguments().get(i);
+                emitExpression(arg);
+                if (isDouble(valueType(arg))) {
+                    pushDoubleTemp(valueType(arg));
+                    stagedBytes += 8;
+                } else {
+                    pushResult();
+                    stagedBytes += 2;
+                }
+            }
+
+            int slot = 0;
+            int storageOffset = 0;
+            for (ExpressionIr arg : call.arguments()) {
+                IrType argType = valueType(arg);
+                if (slot >= 7) {
+                    throw new UnsupportedOperationException("Calls with stack-passed arguments are not yet supported");
+                }
+                int argRegister = argSlotToRegister(slot);
+                if (isDouble(argType)) {
+                    builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(argRegister)), null);
+                    if (storageOffset != 0) {
+                        builder.emit(Asm.ai(argRegister, storageOffset), null);
+                    }
+                    storageOffset += 8;
+                } else {
+                    builder.emit(Asm.mov(storageOffset == 0
+                        ? Asm.ind(REG_STACK)
+                        : Asm.idx(storageOffset, REG_STACK), Asm.r(argRegister)), null);
+                    storageOffset += 2;
+                }
+                slot++;
+            }
+
+            if (target.external()) {
+                saveRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
+                builder.emit(Asm.bl(Asm.sym(call.functionName())), call.functionName());
+                restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
+                if (stagedBytes > 0) {
+                    builder.emit(Asm.ai(REG_STACK, stagedBytes), "drop call args");
+                }
+                return;
+            }
             builder.emit(Asm.bl(Asm.sym(call.functionName())), null);
+            if (stagedBytes > 0) {
+                builder.emit(Asm.ai(REG_STACK, stagedBytes), "drop call args");
+            }
         }
 
         private void emitReferenceValue(ReferenceIr reference) {
@@ -2134,6 +2760,14 @@ public final class Tms9900CodeGenerator {
                 builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.ind(REG_WORK)), null);
                 builder.emit(Asm.mov(Asm.idx(2, REG_RESULT), Asm.r(REG_TEMP)), null);
                 builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.idx(2, REG_WORK)), null);
+                return;
+            }
+            if (isDouble(type)) {
+                pushDoubleResult(type);
+                emitAddress(target);
+                builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+                popDoubleInto(REG_RESULT);
+                emitStoreToAddress(type, REG_SCRATCH, REG_RESULT);
                 return;
             }
             pushResult();
@@ -2224,6 +2858,13 @@ public final class Tms9900CodeGenerator {
                 builder.emit(Asm.srl(destinationRegister, 8), null);
                 return;
             }
+            if (isDouble(type)) {
+                builder.emit(Asm.mov(Asm.ind(addressRegister), Asm.r(destinationRegister)), null);
+                builder.emit(Asm.mov(Asm.idx(2, addressRegister), Asm.r(destinationRegister + 1)), null);
+                builder.emit(Asm.mov(Asm.idx(4, addressRegister), Asm.r(destinationRegister + 2)), null);
+                builder.emit(Asm.mov(Asm.idx(6, addressRegister), Asm.r(destinationRegister + 3)), null);
+                return;
+            }
             builder.emit(Asm.mov(Asm.ind(addressRegister), Asm.r(destinationRegister)), null);
         }
 
@@ -2236,6 +2877,13 @@ public final class Tms9900CodeGenerator {
                 builder.emit(Asm.movb(Asm.r(REG_TEMP), Asm.ind(addressRegister)), null);
                 return;
             }
+            if (isDouble(type)) {
+                builder.emit(Asm.mov(Asm.r(sourceRegister), Asm.ind(addressRegister)), null);
+                builder.emit(Asm.mov(Asm.r(sourceRegister + 1), Asm.idx(2, addressRegister)), null);
+                builder.emit(Asm.mov(Asm.r(sourceRegister + 2), Asm.idx(4, addressRegister)), null);
+                builder.emit(Asm.mov(Asm.r(sourceRegister + 3), Asm.idx(6, addressRegister)), null);
+                return;
+            }
             builder.emit(Asm.mov(Asm.r(sourceRegister), Asm.ind(addressRegister)), null);
         }
 
@@ -2246,6 +2894,13 @@ public final class Tms9900CodeGenerator {
                 }
                 builder.emit(Asm.swpb(Asm.r(REG_TEMP)), null);
                 builder.emit(Asm.movb(Asm.r(REG_TEMP), Asm.idx(frameOffset, REG_FRAME)), null);
+                return;
+            }
+            if (isDouble(type)) {
+                builder.emit(Asm.mov(Asm.r(sourceRegister), Asm.idx(frameOffset, REG_FRAME)), null);
+                builder.emit(Asm.mov(Asm.r(sourceRegister + 1), Asm.idx(frameOffset + 2, REG_FRAME)), null);
+                builder.emit(Asm.mov(Asm.r(sourceRegister + 2), Asm.idx(frameOffset + 4, REG_FRAME)), null);
+                builder.emit(Asm.mov(Asm.r(sourceRegister + 3), Asm.idx(frameOffset + 6, REG_FRAME)), null);
                 return;
             }
             builder.emit(Asm.mov(Asm.r(sourceRegister), Asm.idx(frameOffset, REG_FRAME)), null);
@@ -2287,6 +2942,14 @@ public final class Tms9900CodeGenerator {
                 builder.mark(end);
                 return;
             }
+            if (fromType.name().equals("int") && isDouble(toType)) {
+                emitIntToDouble(REG_RESULT);
+                return;
+            }
+            if (isDouble(fromType) && toType.name().equals("int")) {
+                emitDoubleToInt();
+                return;
+            }
         }
 
         private IrType valueType(ExpressionIr expression) {
@@ -2302,13 +2965,17 @@ public final class Tms9900CodeGenerator {
             if (expression instanceof BooleanLiteralIr) {
                 return BOOL_TYPE;
             }
+            if (expression instanceof FloatLiteralIr) {
+                return DOUBLE_TYPE;
+            }
             if (expression instanceof StringLiteralIr) {
                 return new IrType("char", 1, List.of());
             }
             if (expression instanceof UnaryIr unary) {
                 return switch (unary.operator()) {
-                    case "+", "-" -> INT_TYPE;
-                    case "!" -> BOOL_TYPE;
+                    case "+" -> valueType(unary.operand());
+                    case "-" -> isDouble(valueType(unary.operand())) ? DOUBLE_TYPE : INT_TYPE;
+                    case "!", "++", "--" -> valueType(unary.operand());
                     case "&" -> addressOf(lvalueType(unary.operand()));
                     case "*" -> decayIfNeeded(lvalueType(unary));
                     default -> throw new UnsupportedOperationException("Unsupported unary operator " + unary.operator());
@@ -2318,9 +2985,9 @@ public final class Tms9900CodeGenerator {
                 IrType left = valueType(binary.left());
                 IrType right = valueType(binary.right());
                 return switch (binary.operator()) {
-                    case "+" -> isPointerLike(left) && isNumeric(right) ? left : isPointerLike(right) && isNumeric(left) ? right : INT_TYPE;
-                    case "-" -> isPointerLike(left) && isNumeric(right) ? left : INT_TYPE;
-                    case "*", "/", "%" -> INT_TYPE;
+                    case "+" -> isPointerLike(left) && isNumeric(right) ? left : isPointerLike(right) && isNumeric(left) ? right : isDouble(left) || isDouble(right) ? DOUBLE_TYPE : INT_TYPE;
+                    case "-" -> isPointerLike(left) && isNumeric(right) ? left : isDouble(left) || isDouble(right) ? DOUBLE_TYPE : INT_TYPE;
+                    case "*", "/", "%" -> isDouble(left) || isDouble(right) ? DOUBLE_TYPE : INT_TYPE;
                     case "<", "<=", ">", ">=", "==", "!=", "&&", "||" -> BOOL_TYPE;
                     default -> throw new UnsupportedOperationException("Unsupported binary operator " + binary.operator());
                 };

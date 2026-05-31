@@ -26,6 +26,7 @@ import com.ti994a.compiler.ast.ExpressionForInitializer;
 import com.ti994a.compiler.ast.ExpressionInitializer;
 import com.ti994a.compiler.ast.ExpressionStatement;
 import com.ti994a.compiler.ast.ExternalDeclaration;
+import com.ti994a.compiler.ast.FloatLiteralExpression;
 import com.ti994a.compiler.ast.ForStatement;
 import com.ti994a.compiler.ast.FunctionDeclaration;
 import com.ti994a.compiler.ast.FunctionDefinition;
@@ -358,6 +359,51 @@ public final class IrLowerer {
                     new ModuleIr.ParameterIr("", intType)
                 );
                 returnType = intType;
+            }
+
+            ModuleIr.FunctionIr functionIr = new ModuleIr.FunctionIr(
+                name,
+                returnType,
+                parameters,
+                List.of(),
+                true,
+                null
+            );
+            loweredFunctions.put(name, functionIr);
+        }
+
+        ModuleIr.IrType doubleType = new ModuleIr.IrType("double", null, 0, List.of(), null);
+        ModuleIr.IrType intType = new ModuleIr.IrType("int", null, 0, List.of(), null);
+
+        String[] floatBuiltins = {"__adddf3", "__subdf3", "__muldf3", "__divdf3", "__eqdf2", "d_compare", "__floatsidf", "__fixdfsi"};
+        for (String name : floatBuiltins) {
+            if (loweredFunctions.containsKey(name)) {
+                continue;
+            }
+            if (!calledFunctions.contains(name)) {
+                continue;
+            }
+
+            List<ModuleIr.ParameterIr> parameters;
+            ModuleIr.IrType returnType;
+            if (name.equals("__floatsidf")) {
+                parameters = List.of(new ModuleIr.ParameterIr("", intType));
+                returnType = doubleType;
+            } else if (name.equals("__fixdfsi")) {
+                parameters = List.of(new ModuleIr.ParameterIr("", doubleType));
+                returnType = intType;
+            } else if (name.equals("__eqdf2") || name.equals("d_compare")) {
+                parameters = List.of(
+                    new ModuleIr.ParameterIr("", doubleType),
+                    new ModuleIr.ParameterIr("", doubleType)
+                );
+                returnType = intType;
+            } else {
+                parameters = List.of(
+                    new ModuleIr.ParameterIr("", doubleType),
+                    new ModuleIr.ParameterIr("", doubleType)
+                );
+                returnType = doubleType;
             }
 
             ModuleIr.FunctionIr functionIr = new ModuleIr.FunctionIr(
@@ -729,6 +775,9 @@ public final class IrLowerer {
         if (expression instanceof BooleanLiteralExpression booleanLiteralExpression) {
             return new ModuleIr.BooleanLiteralIr(booleanLiteralExpression.value());
         }
+        if (expression instanceof FloatLiteralExpression floatLiteralExpression) {
+            return new ModuleIr.FloatLiteralIr(floatLiteralExpression.lexeme());
+        }
         if (expression instanceof UnaryExpression unaryExpression) {
             return new ModuleIr.UnaryIr(unaryExpression.operator(), lowerExpression(unaryExpression.operand()));
         }
@@ -892,7 +941,7 @@ public final class IrLowerer {
     }
 
     private boolean isBuiltinTypeName(String name) {
-        return name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("void") || name.equals("handle");
+        return name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("void") || name.equals("handle") || name.equals("double");
     }
 
     private int irTypeStorageSize(ModuleIr.IrType type) {
@@ -918,6 +967,7 @@ public final class IrLowerer {
         }
         return switch (type.name()) {
             case "char" -> 1;
+            case "double" -> 8;
             case "void" -> 0;
             default -> 2;
         };
@@ -965,6 +1015,7 @@ public final class IrLowerer {
         }
         return switch (type.name()) {
             case "char" -> 1;
+            case "double" -> 2;
             default -> 2;
         };
     }

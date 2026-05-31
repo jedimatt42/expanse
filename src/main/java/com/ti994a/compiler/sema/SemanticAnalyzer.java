@@ -25,6 +25,7 @@ import com.ti994a.compiler.ast.ExpressionForInitializer;
 import com.ti994a.compiler.ast.ExpressionInitializer;
 import com.ti994a.compiler.ast.ExpressionStatement;
 import com.ti994a.compiler.ast.ExternalDeclaration;
+import com.ti994a.compiler.ast.FloatLiteralExpression;
 import com.ti994a.compiler.ast.ForStatement;
 import com.ti994a.compiler.ast.FunctionDeclaration;
 import com.ti994a.compiler.ast.FunctionDefinition;
@@ -693,6 +694,10 @@ public final class SemanticAnalyzer {
             return ExpressionInfo.value(SemanticType.scalar("bool"));
         }
 
+        if (expression instanceof FloatLiteralExpression) {
+            return ExpressionInfo.value(SemanticType.scalar("double"));
+        }
+
         if (expression instanceof UnaryExpression unaryExpression) {
             return analyzeUnaryExpression(unaryExpression);
         }
@@ -843,6 +848,9 @@ public final class SemanticAnalyzer {
                 if (!left.type().isNumeric() || !right.type().isNumeric()) {
                     throw error("operator '" + operator + "' requires numeric operands");
                 }
+                if (left.type().name().equals("double") || right.type().name().equals("double")) {
+                    yield ExpressionInfo.value(SemanticType.scalar("double"));
+                }
                 yield ExpressionInfo.value(SemanticType.scalar("int"));
             }
             case "<", "<=", ">", ">=", "==", "!=" -> {
@@ -869,6 +877,9 @@ public final class SemanticAnalyzer {
             return right;
         }
         if (left.isNumeric() && right.isNumeric()) {
+            if (left.name().equals("double") || right.name().equals("double")) {
+                return SemanticType.scalar("double");
+            }
             return SemanticType.scalar("int");
         }
         throw error("operator '" + operator + "' requires numeric operands or pointer arithmetic");
@@ -974,6 +985,9 @@ public final class SemanticAnalyzer {
             case "*=", "/=", "%=" -> {
                 if (!target.isNumeric() || !value.decayIfNeeded(true).isNumeric()) {
                     throw error("operator '" + operator + "' requires numeric operands");
+                }
+                if (target.name().equals("double") || value.name().equals("double")) {
+                    yield SemanticType.scalar("double");
                 }
                 yield SemanticType.scalar("int");
             }
@@ -1145,7 +1159,7 @@ public final class SemanticAnalyzer {
     }
 
     private boolean isBuiltinTypeName(String name) {
-        return name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("void") || name.equals("handle");
+        return name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("void") || name.equals("handle") || name.equals("double");
     }
 
     private int typeStorageSize(SemanticType type) {
@@ -1171,6 +1185,7 @@ public final class SemanticAnalyzer {
         }
         return switch (type.name()) {
             case "char" -> 1;
+            case "double" -> 8;
             case "void" -> 0;
             default -> 2;
         };
@@ -1215,6 +1230,7 @@ public final class SemanticAnalyzer {
         }
         return switch (type.name()) {
             case "char" -> 1;
+            case "double" -> 2;
             default -> 2;
         };
     }
@@ -1340,7 +1356,7 @@ public final class SemanticAnalyzer {
                 && handleTarget == null
                 && pointerDepth == 0
                 && !isArray()
-                && (name.equals("int") || name.equals("char") || name.equals("bool"));
+                && (name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("double"));
         }
 
         private boolean isScalar() {

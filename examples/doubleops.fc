@@ -1,0 +1,115 @@
+int failures;
+
+void ae(char* l, int e, int a) {
+    if (e == a) { return; }
+    fc_tputs("FAIL: "); fc_tputs(l); fc_tputs("\n");
+    failures = failures + 1;
+}
+
+void at(char* l, int a) {
+    if (a) { return; }
+    fc_tputs("FAIL: "); fc_tputs(l); fc_tputs("\n");
+    failures = failures + 1;
+}
+
+void af(char* l, int a) {
+    if (!a) { return; }
+    fc_tputs("FAIL: "); fc_tputs(l); fc_tputs("\n");
+    failures = failures + 1;
+}
+
+void adi(char* l, int e, double a) {
+    int ai = (int)a;
+    if (e == ai) { return; }
+    fc_tputs("FAIL: "); fc_tputs(l); fc_tputs("\n");
+    failures = failures + 1;
+}
+
+void test_arith() {
+    adi("lit", 1, 1.5);
+    adi("add", 4, 1.5+2.5);
+    adi("sub", 1, 2.5-1.5);
+    adi("mul", 3, 1.5*2.0);
+    adi("div", 3, 6.0/2.0);
+    adi("neg", -1, -1.5);
+}
+
+void test_compound() {
+    { double a; a = 10.0; a += 3.0; adi("+=", 13, a); }
+    { double a; a = 10.0; a -= 3.0; adi("-=", 7, a); }
+}
+
+void test_cmp() {
+    at("lt", 1.5<2.5);
+    af("lt2", 2.5<1.5);
+    at("eq", 1.5==1.5);
+    af("eq2", 1.5==2.5);
+}
+
+void test_casts() {
+    adi("d42", 42, (double)42);
+    ae("i1", 1, (int)1.5);
+    ae("ineg", -1, (int)-1.5);
+}
+
+void test_vars() {
+    double a; double b; double c;
+    a = 1.5; b = 2.5;
+    c = a + b; adi("vadd", 4, c);
+    c = a * b; adi("vmul", 3, c);
+}
+
+void test_arrays() {
+    double arr[3];
+    arr[0] = 10.0; arr[2] = 30.0;
+    adi("a0", 10, arr[0]);
+    adi("a2", 30, arr[2]);
+    arr[0] = arr[0] + arr[2];
+    adi("aadd", 40, arr[0]);
+}
+
+void test_flow() {
+    double a; double b; double c;
+    a = 1.5; b = 2.5;
+    if (a < b) { c = a; } else { c = b; }
+    adi("if", 1, c);
+}
+
+void test_funcs() {
+    double s;
+    s = da(1.5, 2.5); adi("da", 4, s);
+    s = ds(5.0, 3.0); adi("ds", 2, s);
+}
+
+void test_mixed() {
+    double a; int i;
+    i = 5; a = (double)i; adi("id", 5, a);
+    a = 3.7; i = (int)a; ae("di", 3, i);
+}
+
+int main(char* args) {
+    failures = 0;
+    fc_tputs("--- arith ---\n");
+    test_arith();
+    fc_tputs("--- compound ---\n");
+    test_compound();
+    fc_tputs("--- cmp ---\n");
+    test_cmp();
+    fc_tputs("--- casts ---\n");
+    test_casts();
+    fc_tputs("--- vars ---\n");
+    test_vars();
+    fc_tputs("--- arrays ---\n");
+    test_arrays();
+    fc_tputs("--- flow ---\n");
+    test_flow();
+    fc_tputs("--- funcs ---\n");
+    test_funcs();
+    fc_tputs("--- mixed ---\n");
+    test_mixed();
+    fc_tputs("done\n");
+    return failures;
+}
+
+double da(double x, double y) { return x + y; }
+double ds(double x, double y) { return x - y; }

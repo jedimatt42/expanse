@@ -1,0 +1,11 @@
+int main(char* args) {
+    double d;
+    int v;
+    fc_tputs("double02_i2d start\n");
+    d = (double)42;
+    v = (int)d;
+    fc_tputs("double02_i2d after op\n");
+    if (v == 42) { fc_tputs("PASS\n"); return 0; }
+    fc_tputs("FAIL\n");
+    return 1;
+}

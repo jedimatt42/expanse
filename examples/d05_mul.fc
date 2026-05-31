@@ -1,0 +1,9 @@
+int main(char* args) {
+    int v;
+    fc_tputs("double05_mul start\n");
+    v = (int)(1.5 * 2.0);
+    fc_tputs("double05_mul after op\n");
+    if (v == 3) { fc_tputs("PASS\n"); return 0; }
+    fc_tputs("FAIL\n");
+    return 1;
+}
