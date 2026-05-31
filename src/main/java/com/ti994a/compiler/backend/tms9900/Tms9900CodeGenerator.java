@@ -2043,8 +2043,7 @@ public final class Tms9900CodeGenerator {
                     IrType operandType = valueType(unary.operand());
                     emitExpression(unary.operand());
                     if (isDouble(operandType)) {
-                        builder.emit(Asm.li(REG_TEMP, 0x8000), null);
-                        builder.emit(Asm.xor(Asm.r(REG_TEMP), REG_RESULT + 3), null);
+                        emitNegateDouble();
                     } else {
                         builder.emit(Asm.neg(Asm.r(REG_RESULT)), null);
                     }
@@ -2332,12 +2331,124 @@ public final class Tms9900CodeGenerator {
         }
 
         private void emitDoubleToInt() {
-            pushRegister(REG_FRAME);
-            pushDoubleTemp(DOUBLE_TYPE);
-            builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_RESULT)), null);
-            builder.emit(Asm.bl(Asm.sym("__fixdfsi")), "__fixdfsi");
-            builder.emit(Asm.ai(REG_STACK, 8), "drop double arg");
-            popInto(REG_FRAME);
+            Label positive = builder.label();
+            Label afterSign = builder.label();
+            Label zero = builder.label();
+            Label applySign = builder.label();
+            Label negativeResult = builder.label();
+            Label done = builder.label();
+
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(5)), null);
+            builder.emit(Asm.sra(5, 8), null);
+            builder.emit(Asm.ci(5, 0), null);
+            builder.emit(Asm.jeq(zero.id()), null);
+            builder.emit(Asm.jgt(positive.id()), null);
+
+            builder.emit(Asm.neg(Asm.r(5)), null);
+            builder.emit(Asm.ai(5, -65), null);
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(6)), null);
+            builder.emit(Asm.andi(6, 0x00FF), null);
+            builder.emit(Asm.neg(Asm.r(6)), null);
+            builder.emit(Asm.andi(6, 0x00FF), null);
+            builder.emit(Asm.li(14, 1), null);
+            builder.emit(Asm.jmp(afterSign.id()), null);
+
+            builder.mark(positive);
+            builder.emit(Asm.ai(5, -64), null);
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(6)), null);
+            builder.emit(Asm.andi(6, 0x00FF), null);
+            builder.emit(Asm.clr(Asm.r(14)), null);
+
+            builder.mark(afterSign);
+            builder.emit(Asm.ci(5, 0), null);
+            builder.emit(Asm.jlt(zero.id()), null);
+            builder.emit(Asm.jeq(applySign.id()), null);
+
+            emitAppendTiRealDigit(REG_WORK, true);
+            builder.emit(Asm.ci(5, 1), null);
+            builder.emit(Asm.jeq(applySign.id()), null);
+            emitAppendTiRealDigit(REG_WORK, false);
+            builder.emit(Asm.ci(5, 2), null);
+            builder.emit(Asm.jeq(applySign.id()), null);
+            emitAppendTiRealDigit(REG_TEMP, true);
+            builder.emit(Asm.ci(5, 3), null);
+            builder.emit(Asm.jeq(applySign.id()), null);
+            emitAppendTiRealDigit(REG_TEMP, false);
+            builder.emit(Asm.ci(5, 4), null);
+            builder.emit(Asm.jeq(applySign.id()), null);
+            emitAppendTiRealDigit(4, true);
+            builder.emit(Asm.ci(5, 5), null);
+            builder.emit(Asm.jeq(applySign.id()), null);
+            emitAppendTiRealDigit(4, false);
+
+            builder.mark(applySign);
+            builder.emit(Asm.ci(14, 0), null);
+            builder.emit(Asm.jne(negativeResult.id()), null);
+            builder.emit(Asm.mov(Asm.r(6), Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.jmp(done.id()), null);
+
+            builder.mark(negativeResult);
+            builder.emit(Asm.neg(Asm.r(6)), null);
+            builder.emit(Asm.mov(Asm.r(6), Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.jmp(done.id()), null);
+
+            builder.mark(zero);
+            builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
+
+            builder.mark(done);
+        }
+
+        private void emitAppendTiRealDigit(int wordRegister, boolean highByte) {
+            if (highByte) {
+                builder.emit(Asm.mov(Asm.r(wordRegister), Asm.r(7)), null);
+                builder.emit(Asm.sra(7, 8), null);
+            } else {
+                builder.emit(Asm.mov(Asm.r(wordRegister), Asm.r(7)), null);
+                builder.emit(Asm.andi(7, 0x00FF), null);
+            }
+            builder.emit(Asm.mov(Asm.r(6), Asm.r(REG_ORDINAL)), null);
+            builder.emit(Asm.sla(6, 6), null);
+            builder.emit(Asm.mov(Asm.r(REG_ORDINAL), Asm.r(REG_SCRATCH)), null);
+            builder.emit(Asm.sla(REG_SCRATCH, 5), null);
+            builder.emit(Asm.a(Asm.r(REG_SCRATCH), Asm.r(6)), null);
+            builder.emit(Asm.mov(Asm.r(REG_ORDINAL), Asm.r(REG_SCRATCH)), null);
+            builder.emit(Asm.sla(REG_SCRATCH, 2), null);
+            builder.emit(Asm.a(Asm.r(REG_SCRATCH), Asm.r(6)), null);
+            builder.emit(Asm.a(Asm.r(7), Asm.r(6)), null);
+        }
+
+        private void emitNegateDouble() {
+            Label negative = builder.label();
+            Label done = builder.label();
+
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(5)), null);
+            builder.emit(Asm.sra(5, 8), null);
+            builder.emit(Asm.ci(5, 0), null);
+            builder.emit(Asm.jeq(done.id()), null);
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(6)), null);
+            builder.emit(Asm.andi(6, 0x00FF), null);
+            builder.emit(Asm.ci(5, 0), null);
+            builder.emit(Asm.jlt(negative.id()), null);
+
+            builder.emit(Asm.inc(Asm.r(5)), null);
+            builder.emit(Asm.neg(Asm.r(5)), null);
+            builder.emit(Asm.neg(Asm.r(6)), null);
+            builder.emit(Asm.andi(6, 0x00FF), null);
+            builder.emit(Asm.sla(5, 8), null);
+            builder.emit(Asm.mov(Asm.r(5), Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.soc(Asm.r(6), Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.jmp(done.id()), null);
+
+            builder.mark(negative);
+            builder.emit(Asm.neg(Asm.r(5)), null);
+            builder.emit(Asm.dec(Asm.r(5)), null);
+            builder.emit(Asm.neg(Asm.r(6)), null);
+            builder.emit(Asm.andi(6, 0x00FF), null);
+            builder.emit(Asm.sla(5, 8), null);
+            builder.emit(Asm.mov(Asm.r(5), Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.soc(Asm.r(6), Asm.r(REG_RESULT)), null);
+
+            builder.mark(done);
         }
 
         private void emitAddOrSubtract(boolean addition, IrType leftType, IrType rightType) {
