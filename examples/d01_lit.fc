@@ -1,9 +1,12 @@
 int main(char* args) {
-    int v;
+    double v;
+    int i;
     fc_tputs("double01_lit start\n");
-    v = (int)1.5;
-    fc_tputs("double01_lit after op\n");
-    if (v == 1) { fc_tputs("PASS\n"); return 0; }
+    v = 1.5;
+    fc_tputs(fc_float2str(v));
+    i = (int)v;
+    fc_tputs("\ndouble01_lit after op\n");
+    if (i == 1) { fc_tputs("PASS\n"); return 0; }
     fc_tputs("FAIL\n");
     return 1;
 }

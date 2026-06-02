@@ -2325,7 +2325,6 @@ public final class Tms9900CodeGenerator {
         private void emitIntToDouble(int intRegister) {
             pushRegister(REG_FRAME);
             builder.emit(Asm.mov(Asm.r(intRegister), Asm.r(REG_RESULT)), null);
-            pushResult();
             builder.emit(Asm.bl(Asm.sym("__floatsidf")), "__floatsidf");
             popInto(REG_FRAME);
         }
@@ -2693,32 +2692,96 @@ public final class Tms9900CodeGenerator {
                 if (handleArgCount > 2) {
                     throw new UnsupportedOperationException("FC API calls with more than 2 handle arguments are not supported (got " + handleArgCount + ")");
                 }
-                for (int i = call.arguments().size() - 1; i >= 0; i--) {
-                    ExpressionIr arg = call.arguments().get(i);
-                    if (isHandle(valueType(arg))) {
-                        emitAddress(arg);
-                        builder.emit(Asm.mov(Asm.absAddr(FC_CC_DEREF_HANDLE_DISPATCH), Asm.r(REG_WORK)), null);
-                        builder.emit(Asm.bl(Asm.ind(REG_WORK)), "handle deref arg");
-                    } else {
-                        emitExpression(arg);
+                boolean hasDoubleArg = false;
+                for (ExpressionIr arg : call.arguments()) {
+                    if (isDouble(valueType(arg))) {
+                        hasDoubleArg = true;
+                        break;
                     }
-                    pushResult();
                 }
-                int registerArguments = Math.min(call.arguments().size(), 7);
-                for (int i = 0; i < registerArguments; i++) {
-                    popInto(argSlotToRegister(i));
+                if (hasDoubleArg) {
+                    // Double args are passed by pointer (FCMD/GCC ABI).
+                    // Stage all args on stack, load pointers/values into registers,
+                    // and clean up the staging area after the call.
+                    int stagedBytes = 0;
+                    for (int i = call.arguments().size() - 1; i >= 0; i--) {
+                        ExpressionIr arg = call.arguments().get(i);
+                        if (isHandle(valueType(arg))) {
+                            emitAddress(arg);
+                            builder.emit(Asm.mov(Asm.absAddr(FC_CC_DEREF_HANDLE_DISPATCH), Asm.r(REG_WORK)), null);
+                            builder.emit(Asm.bl(Asm.ind(REG_WORK)), "handle deref arg");
+                            pushResult();
+                            stagedBytes += 2;
+                        } else {
+                            emitExpression(arg);
+                            if (isDouble(valueType(arg))) {
+                                pushDoubleTemp(valueType(arg));
+                                stagedBytes += 8;
+                            } else {
+                                pushResult();
+                                stagedBytes += 2;
+                            }
+                        }
+                    }
+                    int storageOffset = 0;
+                    for (int i = 0; i < Math.min(call.arguments().size(), 7); i++) {
+                        IrType argType = valueType(call.arguments().get(i));
+                        int argRegister = argSlotToRegister(i);
+                        if (isDouble(argType)) {
+                            builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(argRegister)), null);
+                            if (storageOffset != 0) {
+                                builder.emit(Asm.ai(argRegister, storageOffset), null);
+                            }
+                            storageOffset += 8;
+                        } else {
+                            builder.emit(Asm.mov(storageOffset == 0
+                                ? Asm.ind(REG_STACK)
+                                : Asm.idx(storageOffset, REG_STACK), Asm.r(argRegister)), null);
+                            storageOffset += 2;
+                        }
+                    }
+                    if (call.arguments().size() == 8) {
+                        builder.emit(Asm.mov(Asm.idx(storageOffset, REG_STACK), Asm.r(REG_SCRATCH)), "fc_api arg8");
+                    }
+                    saveRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
+                    if (call.arguments().size() == 8) {
+                        builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.r(REG_FRAME)), "fc_api arg8");
+                    }
+                    builder.emit(Asm.li(REG_ORDINAL, importEntry.ordinal()), null);
+                    builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(REG_SCRATCH)), "fc_api dispatch pointer");
+                    builder.emit(Asm.bl(Asm.ind(REG_SCRATCH)), "fc_api");
+                    restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
+                    if (stagedBytes > 0) {
+                        builder.emit(Asm.ai(REG_STACK, stagedBytes), "drop call args");
+                    }
+                } else {
+                    for (int i = call.arguments().size() - 1; i >= 0; i--) {
+                        ExpressionIr arg = call.arguments().get(i);
+                        if (isHandle(valueType(arg))) {
+                            emitAddress(arg);
+                            builder.emit(Asm.mov(Asm.absAddr(FC_CC_DEREF_HANDLE_DISPATCH), Asm.r(REG_WORK)), null);
+                            builder.emit(Asm.bl(Asm.ind(REG_WORK)), "handle deref arg");
+                        } else {
+                            emitExpression(arg);
+                        }
+                        pushResult();
+                    }
+                    int registerArguments = Math.min(call.arguments().size(), 7);
+                    for (int i = 0; i < registerArguments; i++) {
+                        popInto(argSlotToRegister(i));
+                    }
+                    if (call.arguments().size() == 8) {
+                        popInto(REG_SCRATCH);
+                    }
+                    saveRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
+                    if (call.arguments().size() == 8) {
+                        builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.r(REG_FRAME)), "fc_api arg8");
+                    }
+                    builder.emit(Asm.li(REG_ORDINAL, importEntry.ordinal()), null);
+                    builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(REG_SCRATCH)), "fc_api dispatch pointer");
+                    builder.emit(Asm.bl(Asm.ind(REG_SCRATCH)), "fc_api");
+                    restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
                 }
-                if (call.arguments().size() == 8) {
-                    popInto(REG_SCRATCH);
-                }
-                saveRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
-                if (call.arguments().size() == 8) {
-                    builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.r(REG_FRAME)), "fc_api arg8");
-                }
-                builder.emit(Asm.li(REG_ORDINAL, importEntry.ordinal()), null);
-                builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(REG_SCRATCH)), "fc_api dispatch pointer");
-                builder.emit(Asm.bl(Asm.ind(REG_SCRATCH)), "fc_api");
-                restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
                 return;
             }
 

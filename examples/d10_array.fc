@@ -1,12 +1,14 @@
 int main(char* args) {
     double a[2];
-    int v;
     fc_tputs("double10_array start\n");
     a[0] = 10.0;
     a[1] = 30.0;
-    v = (int)a[1];
-    fc_tputs("double10_array after op\n");
-    if (v == 30) { fc_tputs("PASS\n"); return 0; }
+    fc_tputs("double10_array a[0]: ");
+    fc_tputs(fc_float2str(a[0]));
+    fc_tputs(" a[1]: ");
+    fc_tputs(fc_float2str(a[1]));
+    fc_tputs("\n");
+    if ((int)a[1] == 30) { fc_tputs("PASS\n"); return 0; }
     fc_tputs("FAIL\n");
     return 1;
 }

@@ -1,9 +1,11 @@
 int main(char* args) {
-    int v;
+    double r;
     fc_tputs("double04_sub start\n");
-    v = (int)(2.5 - 1.5);
-    fc_tputs("double04_sub after op\n");
-    if (v == 1) { fc_tputs("PASS\n"); return 0; }
+    r = 2.5 - 1.5;
+    fc_tputs("double04_sub result: ");
+    fc_tputs(fc_float2str(r));
+    fc_tputs("\n");
+    if ((int)r == 1) { fc_tputs("PASS\n"); return 0; }
     fc_tputs("FAIL\n");
     return 1;
 }

@@ -63,7 +63,7 @@
 52 char* uint2hex(int)
 53 int atoi(char*)
 54 int htoi(char*)
-55 UNSUPPORTED ftoa
+55 char* float2str(double)
 56 char* strcpy(char*, char*)
 57 char* strncpy(char*, char*, int)
 58 char* strcat(char*, char*)
