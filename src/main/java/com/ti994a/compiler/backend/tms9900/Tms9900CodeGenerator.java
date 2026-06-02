@@ -3029,7 +3029,6 @@ public final class Tms9900CodeGenerator {
             if (isByteSized(type)) {
                 builder.emit(Asm.clr(Asm.r(destinationRegister)), null);
                 builder.emit(Asm.movb(Asm.ind(addressRegister), Asm.r(destinationRegister)), null);
-                builder.emit(Asm.srl(destinationRegister, 8), null);
                 return;
             }
             if (isDouble(type)) {
@@ -3044,11 +3043,7 @@ public final class Tms9900CodeGenerator {
 
         private void emitStoreToAddress(IrType type, int addressRegister, int sourceRegister) {
             if (isByteSized(type)) {
-                if (sourceRegister != REG_TEMP) {
-                    builder.emit(Asm.mov(Asm.r(sourceRegister), Asm.r(REG_TEMP)), null);
-                }
-                builder.emit(Asm.swpb(Asm.r(REG_TEMP)), null);
-                builder.emit(Asm.movb(Asm.r(REG_TEMP), Asm.ind(addressRegister)), null);
+                builder.emit(Asm.movb(Asm.r(sourceRegister), Asm.ind(addressRegister)), null);
                 return;
             }
             if (isDouble(type)) {
@@ -3063,11 +3058,7 @@ public final class Tms9900CodeGenerator {
 
         private void emitStoreToFrame(IrType type, int sourceRegister, int frameOffset) {
             if (isByteSized(type)) {
-                if (sourceRegister != REG_TEMP) {
-                    builder.emit(Asm.mov(Asm.r(sourceRegister), Asm.r(REG_TEMP)), null);
-                }
-                builder.emit(Asm.swpb(Asm.r(REG_TEMP)), null);
-                builder.emit(Asm.movb(Asm.r(REG_TEMP), Asm.idx(frameOffset, REG_FRAME)), null);
+                builder.emit(Asm.movb(Asm.r(sourceRegister), Asm.idx(frameOffset, REG_FRAME)), null);
                 return;
             }
             if (isDouble(type)) {
@@ -3085,7 +3076,6 @@ public final class Tms9900CodeGenerator {
                 return;
             }
             if (isByteSized(fromType) && !isByteSized(toType) && toType.pointerDepth() == 0) {
-                builder.emit(Asm.srl(REG_RESULT, 8), null);
                 if (toType.name().equals("bool")) {
                     Label nonzero = builder.label();
                     Label end = builder.label();
