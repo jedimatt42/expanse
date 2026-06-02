@@ -75,7 +75,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [ ] Add better source-level names for FC API functions, using compiler-provided aliases or wrappers while preserving correct binding to the underlying Force Command symbols.
 - [ ] Expand FC API coverage by importing/supporting the remaining usable API surface from `../fcmd/fcsdk`, including metadata for signatures, aliases, unsupported cases, and tests.
 - [x] CRU built-ins for the TMS9900's separate 4096-bit CRU address space: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB`, `cru_write(bit, count, value)` → `LDCR`, and `cru_read(bit, count)` → `STCR`. Multi-bit `count` arguments should be compile-time constants from 1 to 16.
-- [ ] Floating-point support via FCMD support routines and TMS9900 ROM routines.
+- [x] Floating-point support via FCMD support routines and TMS9900 ROM routines.
 
 ### Phase 8: Optimization Layer
 
