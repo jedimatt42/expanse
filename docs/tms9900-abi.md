@@ -54,6 +54,15 @@ These rules are the starting point for version 1 generated code.
 - The current backend does not rely on `R12` in normal generated code.
 - FC API call sites save `R8` and `R13-R15` before dispatching through Force Command and restore them after the call returns.
 
+### Scalar Type Representation in Registers
+
+- `int`, `bool`, and pointer values occupy a full word (16 bits, bits 0-15).
+- `char` values occupy the low byte (bits 0-7) only. Bits 8-15 are zeroed.
+- Because a `char` in a register is already zero-extended to word width, `char`→`int` and `char`→`bool` promotions require no instructions. Comparisons, arithmetic, and function arguments all work directly from the word value.
+- Load from memory: `CLR Rx; MOVB *addr, Rx` — `MOVB` writes the byte into the low byte of `Rx`; the preceding `CLR` zeros the high byte.
+- Store to memory: `MOVB Rx, *addr` — stores the low byte of `Rx`.
+- `int`→`char` cast: `SWPB Rx; SRL 8, Rx` — truncates the word to its low byte and places it in the low byte.
+
 ### Stack Frame Layout
 
 - After the function prologue, `R8` points at the base of the current frame.
