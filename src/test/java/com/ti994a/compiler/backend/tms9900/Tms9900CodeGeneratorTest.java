@@ -467,22 +467,17 @@ class Tms9900CodeGeneratorTest {
         Tms9900Module module = generate("int f(double x) { return (int)x; }");
         Tms9900Module.NativeFunction f = function(module, "f");
 
-        assertContainsSequence(f, List.of(
-            instruction("AI", "R10", ">FFFE"),
-            instruction("MOV", "R8", "*R10"),
-            instruction("AI", "R10", ">FFFE"),
-            instruction("MOV", "R4", "*R10"),
-            instruction("AI", "R10", ">FFFE"),
-            instruction("MOV", "R3", "*R10"),
-            instruction("AI", "R10", ">FFFE"),
-            instruction("MOV", "R2", "*R10"),
-            instruction("AI", "R10", ">FFFE"),
-            instruction("MOV", "R1", "*R10"),
-            instruction("MOV", "R10", "R1"),
-            instruction("BL", "@__fixdfsi"),
-            instruction("AI", "R10", ">0008"),
-            instruction("MOV", "*R10+", "R8")
-        ));
+        // Inline double-to-int reads the exponent byte from R1,
+        // branches on sign, then builds the result from mantissa digits.
+        List<List<String>> seq = List.of(
+            instruction("MOV", "R1", "R5"),
+            instruction("SRA", "R5", "8"),
+            instruction("CI", "R5", ">0000")
+        );
+        assertContainsSequence(f, seq);
+        // No BL instructions means no helper call.
+        assertTrue(f.instructions().stream()
+            .noneMatch(i -> i.mnemonic().equals("BL")));
     }
 
     @Test
