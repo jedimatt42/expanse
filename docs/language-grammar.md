@@ -2,7 +2,7 @@
 
 ## Overview
 
-This language is a small C-like language designed for the TI-99/4A SAMS compiler.
+Expanse for ForceCommand is a small C-like language designed for the TI-99/4A SAMS compiler.
 
 Version 1 is intentionally limited. It is not full C.
 

@@ -7,7 +7,7 @@ The current memory map gives data a single 16K region at `0xC000-0xFFFF` (4 SAMS
 - multi-level game data that could be paged in on demand
 - programs where data exceeds what fits in one contiguous 16K block
 
-The user (`.fc` programmer) should not need to annotate pointers or variables with storage-class qualifiers (`__far`, `__bank`, etc.). The goal is to make banked data transparent or nearly transparent at the source level.
+The user (`.xfc` programmer) should not need to annotate pointers or variables with storage-class qualifiers (`__far`, `__bank`, etc.). The goal is to make banked data transparent or nearly transparent at the source level.
 
 ## Memory Map
 

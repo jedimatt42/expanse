@@ -18,7 +18,7 @@ class GoldenValidationTest {
     @Test
     void fcHeaderMagicAndEntryAddressAreCorrect() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
-            "golden.fc",
+            "golden.xfc",
             "int main(char* args) { return 0; }",
             "GOLDEN"
         );
@@ -33,7 +33,7 @@ class GoldenValidationTest {
     @Test
     void fcHeaderEntryPointsAtStartupStub() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
-            "golden.fc",
+            "golden.xfc",
             "int main(char* args) { return 0; }",
             "GOLDEN"
         );
@@ -49,7 +49,7 @@ class GoldenValidationTest {
     @Test
     void tifilesHeaderStructureIsValid() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
-            "golden.fc",
+            "golden.xfc",
             "int main(char* args) { return 0; }",
             "GOLDEN"
         );
@@ -65,7 +65,7 @@ class GoldenValidationTest {
     @Test
     void tifilesSectorCountAndEofOffsetAreCorrect() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
-            "golden.fc",
+            "golden.xfc",
             "int main(char* args) { return 0; }",
             "GOLDEN"
         );
@@ -83,7 +83,7 @@ class GoldenValidationTest {
     @Test
     void tifilesPayloadStartsAtOffset128() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
-            "golden.fc",
+            "golden.xfc",
             "int main(char* args) { return 0; }",
             "GOLDEN"
         );
@@ -96,7 +96,7 @@ class GoldenValidationTest {
 
     @Test
     void startupStubSavesRegistersInDocumentedOrder() {
-        Tms9900Module module = pipeline.buildNativeModule("golden.fc", "int main(char* args) { return 0; }");
+        Tms9900Module module = pipeline.buildNativeModule("golden.xfc", "int main(char* args) { return 0; }");
 
         Tms9900Module.NativeFunction entry = module.functions().stream()
             .filter(f -> f.name().equals("fc_main"))
@@ -117,7 +117,7 @@ class GoldenValidationTest {
 
     @Test
     void startupStubCallsMainAndRestoresRegisters() {
-        Tms9900Module module = pipeline.buildNativeModule("golden.fc", "int main(char* args) { return 0; }");
+        Tms9900Module module = pipeline.buildNativeModule("golden.xfc", "int main(char* args) { return 0; }");
 
         Tms9900Module.NativeFunction entry = module.functions().stream()
             .filter(f -> f.name().equals("fc_main"))
@@ -149,7 +149,7 @@ class GoldenValidationTest {
 
     @Test
     void mainPrologueSetsUpFrameAndSavesLinkRegister() {
-        Tms9900Module module = pipeline.buildNativeModule("golden.fc", "int main(char* args) { return 0; }");
+        Tms9900Module module = pipeline.buildNativeModule("golden.xfc", "int main(char* args) { return 0; }");
 
         Tms9900Module.NativeFunction main = module.functions().stream()
             .filter(f -> f.name().equals("main"))
@@ -164,7 +164,7 @@ class GoldenValidationTest {
 
     @Test
     void mainEpilogueRestoresFrameAndReturns() {
-        Tms9900Module module = pipeline.buildNativeModule("golden.fc", "int main(char* args) { return 0; }");
+        Tms9900Module module = pipeline.buildNativeModule("golden.xfc", "int main(char* args) { return 0; }");
 
         Tms9900Module.NativeFunction main = module.functions().stream()
             .filter(f -> f.name().equals("main"))
@@ -184,7 +184,7 @@ class GoldenValidationTest {
     @Test
     void compilesArgsSampleEndToEnd() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
-            "args.fc",
+            "args.xfc",
             "int main(char* args) { fc_tputs(\"Args: \"); fc_tputs(args); fc_tputs(\"\\n\"); return 0; }",
             "ARGS"
         );
@@ -199,7 +199,7 @@ class GoldenValidationTest {
     @Test
     void compilesCounterSampleEndToEnd() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
-            "counter.fc",
+            "counter.xfc",
             "int main(char* args) { int i; i = 0; while (i < 5) { i = i + 1; } fc_tputs(\"done\\n\"); return i; }",
             "COUNTER"
         );
@@ -216,7 +216,7 @@ class GoldenValidationTest {
     @Test
     void compilesGlobalsSampleEndToEnd() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
-            "globals.fc",
+            "globals.xfc",
             "int counter; char label[8] = \"count=\"; char buf[6]; int main(char* args) { counter = 42; fc_tputs(label); fc_tputs(fc_uint2str(counter)); fc_tputs(\"\\n\"); return counter; }",
             "GLOBALS"
         );
@@ -238,7 +238,7 @@ class GoldenValidationTest {
     @Test
     void compilesExecdemoSampleEndToEnd() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
-            "execdemo.fc",
+            "execdemo.xfc",
             "int main(char* args) { fc_tputs(\"Launching\\n\"); fc_exec(\"DSK1.EDITOR\"); fc_tputs(\"Back\\n\"); return 0; }",
             "EXECDEMO"
         );
@@ -251,7 +251,7 @@ class GoldenValidationTest {
     @Test
     void generatesIfElseBranching() {
         Tms9900Module module = pipeline.buildNativeModule(
-            "branch.fc",
+            "branch.xfc",
             "int main(char* args) { int x = 1; if (x) { x = 2; } else { x = 3; } return x; }"
         );
 
@@ -269,7 +269,7 @@ class GoldenValidationTest {
     @Test
     void generatesForLoopWithBreak() {
         Tms9900Module module = pipeline.buildNativeModule(
-            "break.fc",
+            "break.xfc",
             "int main(char* args) { int i; for (i = 0; i < 10; i = i + 1) { if (i == 5) { break; } } return i; }"
         );
 
@@ -284,7 +284,7 @@ class GoldenValidationTest {
     @Test
     void generatesLogicalAndShortCircuit() {
         Tms9900Module module = pipeline.buildNativeModule(
-            "logical.fc",
+            "logical.xfc",
             "int main(char* args) { int a = 1; int b = 0; if (a && b) { a = 2; } return a; }"
         );
 
@@ -302,7 +302,7 @@ class GoldenValidationTest {
     @Test
     void generatesLogicalOrShortCircuit() {
         Tms9900Module module = pipeline.buildNativeModule(
-            "logical.fc",
+            "logical.xfc",
             "int main(char* args) { int a = 0; int b = 1; if (a || b) { a = 2; } return a; }"
         );
 
@@ -320,7 +320,7 @@ class GoldenValidationTest {
     @Test
     void externalCallSavesAndRestoresRegisters() {
         Tms9900Module module = pipeline.buildNativeModule(
-            "extern.fc",
+            "extern.xfc",
             "int main(char* args) { fc_tputs(\"hi\"); return 0; }"
         );
 
@@ -342,7 +342,7 @@ class GoldenValidationTest {
     @Test
     void stringLiteralsAreEncodedInDataSection() {
         Tms9900Module module = pipeline.buildNativeModule(
-            "literal.fc",
+            "literal.xfc",
             "int main(char* args) { fc_tputs(\"hello\"); return 0; }"
         );
 
@@ -361,7 +361,7 @@ class GoldenValidationTest {
     @Test
     void globalDataBytesMatchInitializers() {
         Tms9900Module module = pipeline.buildNativeModule(
-            "init.fc",
+            "init.xfc",
             "int a[3] = {10, 20, 30}; char s[4] = \"abc\"; int main(char* args) { return a[0]; }"
         );
 
@@ -381,7 +381,7 @@ class GoldenValidationTest {
     @Test
     void compoundAssignmentGeneratesCorrectSequence() {
         Tms9900Module module = pipeline.buildNativeModule(
-            "compound.fc",
+            "compound.xfc",
             "int main(char* args) { int x = 5; x += 3; return x; }"
         );
 

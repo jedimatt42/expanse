@@ -14,7 +14,7 @@ class CompilerPipelineTest {
     @Test
     void compilesHelloWorldThroughToTifilesAndRawImage() {
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
-            "hello.fc",
+            "hello.xfc",
             "int main(char* args) { fc_tputs(\"hi\\n\"); return 0; }",
             "HELLO"
         );
@@ -31,7 +31,7 @@ class CompilerPipelineTest {
     @Test
     void compilesArraysGlobalsAndExtendedArithmetic() {
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
-            "phase3.fc",
+            "phase3.xfc",
             "int numbers[3] = {1, 2, 3}; char message[6] = \"hello\"; int main(char* args) { int values[2]; values[0] = numbers[1] * 3; return (values[0] / 2) % 5; }",
             "PHASE3"
         );
@@ -49,7 +49,7 @@ class CompilerPipelineTest {
             + "int main(char* args) { fc_tputs(\"from main\"); helper(\"\"); return 0; }\n";
 
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
-            "crossbank.fc",
+            "crossbank.xfc",
             source,
             "CROSSBNK",
             Map.of("helper", 1)
@@ -106,7 +106,7 @@ class CompilerPipelineTest {
             + "int main(char* args) { fc_tputs(\"hi\"); return 0; }\n";
 
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
-            "singlebank.fc",
+            "singlebank.xfc",
             source,
             "SINGLE",
             Map.of("main", 0)
@@ -124,9 +124,9 @@ class CompilerPipelineTest {
 
     @Test
     void splitContinuationRestoresTrampolineStackFrame() throws IOException {
-        String source = Files.readString(Path.of("examples/operators.fc"));
+        String source = Files.readString(Path.of("examples/operators.xfc"));
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
-            "operators.fc",
+            "operators.xfc",
             source,
             "OPERATORS"
         );
@@ -155,7 +155,7 @@ class CompilerPipelineTest {
         String source = "int pad1[" + 4096 + "]; int pad2[" + 4096 + "]; "
             + "int target; int main() { return target; }";
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
-            "largedata.fc",
+            "largedata.xfc",
             source,
             "LARGEDAT"
         );
@@ -184,7 +184,7 @@ class CompilerPipelineTest {
     void smallDataProducesSingleDataPageAndNoPageSwitchStubs() {
         String source = "int x; int main() { return x; }";
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
-            "smalldata.fc",
+            "smalldata.xfc",
             source,
             "SMALLDAT"
         );
@@ -211,7 +211,7 @@ class CompilerPipelineTest {
         boolean threw = false;
         try {
             new CompilerPipeline().compile(
-                "unknown.fc",
+                "unknown.xfc",
                 source,
                 "UNKNOWN",
                 Map.of("nonexistent", 1)

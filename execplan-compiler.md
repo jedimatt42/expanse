@@ -17,7 +17,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] TMS9900 backend scaffolding, assembler support, and flat-image packing are in place.
 - [x] Compiler-generated startup entry, internal calls, scalar locals/globals, control flow, and FC API calls work in the native path.
 - [x] The CLI can emit raw Force Command images and TIFILES PROGRAM files.
-- [x] `examples/hello.fc` remains the end-to-end smoke target.
+- [x] `examples/hello.xfc` remains the end-to-end smoke target.
 
 ### Phase 3: Finish Version 1 Native Coverage
 
@@ -137,7 +137,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - `docs/architecture.md` now describes the direct TMS9900 code-generation architecture.
 - `docs/tms9900-abi.md` now records the native ABI baseline, including register-save policy, frame layout, startup wrapper preservation, `R10` as stack pointer, `R1-R7` internal argument passing, and `R1` 16-bit return values.
 - The native backend now supports indexed array access, pointer arithmetic, `*`, `/`, `%`, logical `&&` and `||`, compound assignments, and non-scalar global initializers for arrays and `char` strings.
-- A minimal sample source still exists under `examples/hello.fc` and remains the first end-to-end smoke target.
+- A minimal sample source still exists under `examples/hello.xfc` and remains the first end-to-end smoke target.
 - Phase 4 samples (`args`, `counter`, `globals`, `execdemo`) are implemented and compile end-to-end.
 - Golden validation tests cover FC header structure, TIFILES metadata, startup stub register discipline, main prologue/epilogue, control flow branching, logical short-circuit operators, external call register preservation, and global data initializers.
 - Phase 4 is complete: all five samples have been validated under Force Command in MAME emulation.
@@ -193,7 +193,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 ### 2026-05-29
 
-- **Phase 7 item 7 complete** — `extern` keyword removed from the language. All FC APIs from `fc_api_signatures.txt` are now automatically available without requiring users to write `extern` declarations. Lexer: removed `extern` from keywords. AST: removed `isExtern` field from `FunctionDeclaration` and `VariableDeclaration`. Parser: removed extern parsing. SemanticAnalyzer: auto-declares all supported FC APIs at analysis start; rejects user declarations that match FC API names. IrLowerer: auto-creates external `FunctionIr` entries for all FC APIs. All example `.fc` files updated to remove extern declarations. All tests updated. `docs/language-grammar.md` updated to remove extern from keywords and grammar.
+- **Phase 7 item 7 complete** — `extern` keyword removed from the language. All FC APIs from `fc_api_signatures.txt` are now automatically available without requiring users to write `extern` declarations. Lexer: removed `extern` from keywords. AST: removed `isExtern` field from `FunctionDeclaration` and `VariableDeclaration`. Parser: removed extern parsing. SemanticAnalyzer: auto-declares all supported FC APIs at analysis start; rejects user declarations that match FC API names. IrLowerer: auto-creates external `FunctionIr` entries for all FC APIs. All example `.xfc` files updated to remove extern declarations. All tests updated. `docs/language-grammar.md` updated to remove extern from keywords and grammar.
 
 - **Phase 7 item 13 complete** — CRU built-in functions added for TMS9900 CRU address space access. Five built-ins: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB` (returns bool), `cru_write(bit, count, value)` → `LDCR`, `cru_read(bit, count)` → `STCR` (returns int). Bit offset must be compile-time constant 0-255. Count must be compile-time constant 1-16. SemanticAnalyzer validates constant arguments and ranges. Code generator emits native CRU instructions directly. Heap runtime functions (`fc_cc_malloc`, `fc_cc_calloc`, `fc_cc_free`) also declared as built-ins. Added sema validation tests and codegen tests for all five CRU functions.
 

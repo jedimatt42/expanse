@@ -181,8 +181,8 @@ public final class CompilerCli {
 
     private static void printUsage() {
         System.out.println("Usage:");
-        System.out.println("  fc-cc compile <source.fc> <output-program> [output-bin] [output-dump] [--bank <function>:<bankId>]...");
-        System.out.println("  fc-cc dump-module <source.fc> [--bank <function>:<bankId>]...");
+        System.out.println("  expanse compile <source.xfc> <output-program> [output-bin] [output-dump] [--bank <function>:<bankId>]...");
+        System.out.println("  expanse dump-module <source.xfc> [--bank <function>:<bankId>]...");
         System.out.println();
         System.out.println("Options:");
         System.out.println("  --bank <function>:<bankId>   Force function into a specific SAMS bank (repeatable)");
