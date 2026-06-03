@@ -671,7 +671,7 @@ Current baseline:
 - `build.gradle`
 - Gradle wrapper committed in `gradlew`, `gradlew.bat`, and `gradle/wrapper/*`
 - Java toolchain set to 17
-- main class `com.ti994a.compiler.Main`
+- main class `com.jedimatt42.expanse.Main`
 
 ## Specs To Maintain
 

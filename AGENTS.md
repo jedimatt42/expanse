@@ -30,7 +30,7 @@ expanse dump-module <source.xfc> [--bank <function>:<bankId>]...
 - `compile` writes a TIFILES PROGRAM file and a raw `.bin` executable image.
 - `dump-module` prints the native TMS9900 module (functions, imports, code) to stdout — use for debugging backend output.
 - `--bank` forces a function into a specific SAMS bank (repeatable).
-- Entry point: `com.ti994a.compiler.Main`
+- Entry point: `com.jedimatt42.expanse.Main`
 
 ## Compiler Pipeline
 
@@ -71,7 +71,7 @@ Key package boundaries:
 
 ## Test Structure
 
-Tests are per-package under `src/test/java/com/ti994a/compiler/`:
+Tests are per-package under `src/test/java/com/jedimatt42/expanse/`:
 - `lexer/LexerTest`, `parser/ParserTest`, `sema/SemanticAnalyzerTest` — front-end stages
 - `ir/IrLoweringTest` — AST-to-IR lowering
 - `backend/tms9900/Tms9900CodeGeneratorTest`, `Tms9900AssemblerTest`, `AsmTest` — backend

@@ -4,7 +4,7 @@ plugins {
     id 'org.graalvm.buildtools.native' version '0.10.6'
 }
 
-group = 'com.ti994a'
+group = 'com.jedimatt42'
 version = '0.1.0-SNAPSHOT'
 
 java {
@@ -18,7 +18,7 @@ repositories {
 }
 
 application {
-    mainClass = 'com.ti994a.compiler.Main'
+    mainClass = 'com.jedimatt42.expanse.Main'
 }
 
 graalvmNative {

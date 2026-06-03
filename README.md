@@ -1,6 +1,6 @@
 # Expanse for ForceCommand
 
-`expanse` is a Java-based cross compiler for the TI-99/4A Force Command environment. It compiles the Expanse for ForceCommand language (`.xfc` sources) into native TMS9900 machine code, packages the result as a Force Command executable image, and emits a TIFILES `PROGRAM` file that can be loaded on the target system.
+`expanse` is a cross compiler for the TI-99/4A Force Command environment. It compiles the Expanse for ForceCommand language (`.xfc` sources) into native TMS9900 machine code, packages the result as a Force Command executable image, and emits a TIFILES `PROGRAM` file that can be loaded on the target system.
 
 The current compiler pipeline is:
 
@@ -48,17 +48,17 @@ Because `assemble` depends on `nativeCompile`, a full assemble build also requir
 | --- | --- |
 | `docs/` | Architecture, ABI, grammar, and TMS9900 reference documentation. |
 | `examples/` | Sample `.xfc` source files used for smoke testing and example output generation. |
-| `src/main/java/com/ti994a/compiler/cli/` | Command-line entrypoints and argument handling. |
-| `src/main/java/com/ti994a/compiler/lexer/` | Source loading, tokenization, and lexer diagnostics. |
-| `src/main/java/com/ti994a/compiler/parser/` | Recursive-descent parsing and parser diagnostics. |
-| `src/main/java/com/ti994a/compiler/ast/` | Abstract syntax tree nodes for declarations, statements, and expressions. |
-| `src/main/java/com/ti994a/compiler/sema/` | Semantic analysis, type checking, and scope validation. |
-| `src/main/java/com/ti994a/compiler/ir/` | Machine-neutral intermediate representation. |
-| `src/main/java/com/ti994a/compiler/backend/tms9900/` | Native TMS9900 code generation, assembly modeling, and module dumping. |
-| `src/main/java/com/ti994a/compiler/api/` | Force Command API symbol metadata used during native packaging. |
-| `src/main/java/com/ti994a/compiler/pack/` | Executable image construction and Force Command packing. |
-| `src/main/java/com/ti994a/compiler/tifiles/` | TIFILES `PROGRAM` file encoding. |
-| `src/test/java/com/ti994a/compiler/` | Unit and pipeline tests across the compiler stages. |
+| `src/main/java/com/jedimatt42/expanse/cli/` | Command-line entrypoints and argument handling. |
+| `src/main/java/com/jedimatt42/expanse/lexer/` | Source loading, tokenization, and lexer diagnostics. |
+| `src/main/java/com/jedimatt42/expanse/parser/` | Recursive-descent parsing and parser diagnostics. |
+| `src/main/java/com/jedimatt42/expanse/ast/` | Abstract syntax tree nodes for declarations, statements, and expressions. |
+| `src/main/java/com/jedimatt42/expanse/sema/` | Semantic analysis, type checking, and scope validation. |
+| `src/main/java/com/jedimatt42/expanse/ir/` | Machine-neutral intermediate representation. |
+| `src/main/java/com/jedimatt42/expanse/backend/tms9900/` | Native TMS9900 code generation, assembly modeling, and module dumping. |
+| `src/main/java/com/jedimatt42/expanse/api/` | Force Command API symbol metadata used during native packaging. |
+| `src/main/java/com/jedimatt42/expanse/pack/` | Executable image construction and Force Command packing. |
+| `src/main/java/com/jedimatt42/expanse/tifiles/` | TIFILES `PROGRAM` file encoding. |
+| `src/test/java/com/jedimatt42/expanse/` | Unit and pipeline tests across the compiler stages. |
 | `build.gradle` | Gradle build definition, native-image configuration, and example compile tasks. |
 | `execplan-compiler.md` | Working implementation plan and decision log for the project. |
 
