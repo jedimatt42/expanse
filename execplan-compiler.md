@@ -69,7 +69,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] `enum` constants.
 - [x] `sizeof` operator.
 - [x] Explicit casts (`(type)expr`).
-- [ ] Function pointer types and indirect calls.
+- [x] Function pointer types and indirect calls.
 - [ ] Variadic function parameters (`...`).
 - [x] Friendlier FC API access: make supported Force Command APIs available without requiring users to write `extern` declarations in every source file.
 - [ ] Add better source-level names for FC API functions, using compiler-provided aliases or wrappers while preserving correct binding to the underlying Force Command symbols.
@@ -190,6 +190,20 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-06-03
+
+- **Phase 7 item 8 complete** — Function pointer types and indirect calls implemented across the full pipeline.
+  - **Type system:** `funcptr<retType(params)>` syntax, following the `handle<struct>` generic-style pattern. `funcptr` is a 4-byte value `{bank, address}` (2 words). Bare `funcptr` ≡ `funcptr<void(void)>`. Added `isFuncPtr()`, size=4, alignment=2, `isPointerLike`, `returnsAddressAsValue`, `isScalar`, and `sameBase` comparison.
+  - **Lexer:** `funcptr` keyword added.
+  - **Parser:** `funcptr<retType(params)>` type parsing, cast lookahead, and type specifier recognition.
+  - **Semantic analysis:** Funcptr type resolution, indirect call validation (callee expression with funcptr type), function-to-pointer decay (function name in value context produces funcptr type), full `requireAssignable` compatibility between typed and bare funcptrs.
+  - **IR:** `IndirectCallIr(ExpressionIr callee, List<ExpressionIr> args)` node for indirect calls, `FuncPtrLiteralIr(String functionName)` for function-to-pointer decay values. `IrType` carries `funcptrReturnType` and `funcptrParamTypes`.
+  - **Backend:** `emitIndirectCall()` builds trampoline data on the stack and calls the SAMS trampoline at `>2004` (cross-bank indirect calls). Funcptr values are 2-word loads (bank + address). `storeLValue` copies 4 bytes for funcptr assignment.
+  - **API signatures:** `parseApiType`/`parseApiIrType` extended to handle `funcptr<retType(params)>` in `fc_api_signatures.txt`. `dsr_catalog` and `set_identify_hook` unmarked with proper funcptr parameter types.
+  - **Deferred:** FC API callback adapter stubs (data section code for async callback bank switching) — tracked in `docs/funcptr.md`.
+  - Tests: 174 pass. `docs/language-grammar.md` updated.
+  - Full design documented in `docs/funcptr.md`.
 
 ### 2026-05-29
 

@@ -25,8 +25,10 @@ import com.jedimatt42.expanse.ir.ModuleIr.ForIr;
 import com.jedimatt42.expanse.ir.ModuleIr.ForInitializerIr;
 import com.jedimatt42.expanse.ir.ModuleIr.FunctionIr;
 import com.jedimatt42.expanse.ir.ModuleIr.GlobalIr;
+import com.jedimatt42.expanse.ir.ModuleIr.FuncPtrLiteralIr;
 import com.jedimatt42.expanse.ir.ModuleIr.IfIr;
 import com.jedimatt42.expanse.ir.ModuleIr.IndexIr;
+import com.jedimatt42.expanse.ir.ModuleIr.IndirectCallIr;
 import com.jedimatt42.expanse.ir.ModuleIr.InitializerIr;
 import com.jedimatt42.expanse.ir.ModuleIr.PostfixIr;
 import com.jedimatt42.expanse.ir.ModuleIr.InitializerListIr;
@@ -190,6 +192,17 @@ public final class Tms9900CodeGenerator {
 
         int dataTotalSize = globalOffset;
 
+        // Reserve 4 bytes per referenced funcptr function for data constants
+        // {bank, address} used by emitFuncPtrLiteral to avoid stack push/pop interleaving
+        Set<String> funcPtrRefs = collectFuncPtrReferences(module);
+        int funcPtrDataOffset = align(dataTotalSize, 2);
+        Map<String, Integer> funcPtrDataAddrs = new LinkedHashMap<>();
+        for (String funcName : funcPtrRefs) {
+            funcPtrDataAddrs.put(funcName, Tms9900Module.DATA_BASE_ADDRESS + funcPtrDataOffset);
+            funcPtrDataOffset += 4;
+        }
+        dataTotalSize = funcPtrDataOffset;
+
         // Map: symbol name → data page ID
         Map<String, Integer> symbolDataPages = new HashMap<>();
 
@@ -282,6 +295,8 @@ public final class Tms9900CodeGenerator {
             int bankId = functionBankMap.getOrDefault(builder.name, 0);
             int base = Tms9900Module.bankBaseAddress(bankId);
             symbolAddresses.put(builder.name, base + builder.entryOffset);
+            symbolAddresses.put("$$fptrBank_" + builder.name, bankId);
+            symbolAddresses.put("$$retBank_" + builder.name, bankId);
         }
 
         // Add float runtime function symbols (branch table stubs, always resident)
@@ -394,6 +409,17 @@ public final class Tms9900CodeGenerator {
                 layout.global, layout.storageSize, symbolAddresses
             );
             System.arraycopy(initializerBytes, 0, dataBytes, layout.storageOffset, initializerBytes.length);
+        }
+
+        // Write funcptr data constants for referenced functions
+        for (String funcName : funcPtrRefs) {
+            if (!internalFunctions.containsKey(funcName)) continue;
+            int bankId = functionBankMap.getOrDefault(funcName, 0);
+            int funcAddr = symbolAddresses.getOrDefault(funcName, 0);
+            int offset = funcPtrDataAddrs.get(funcName) - Tms9900Module.DATA_BASE_ADDRESS;
+            writeWord(dataBytes, offset, bankId);
+            writeWord(dataBytes, offset + 2, funcAddr);
+            symbolAddresses.put("$$fptr_data_" + funcName, funcPtrDataAddrs.get(funcName));
         }
 
         // Add SAMS page number symbols for data page switching (must be before finalize loop)
@@ -1374,13 +1400,17 @@ public final class Tms9900CodeGenerator {
             for (Integer extent : type.arrayLengths()) {
                 count *= extent;
             }
-            return count * elementSize(new IrType(type.name(), type.aggregateKind(), type.pointerDepth(), List.of(), type.handleTarget()));
+            return count * elementSize(new IrType(type.name(), type.aggregateKind(), type.pointerDepth(), List.of(), type.handleTarget(), type.funcptrReturnType(), type.funcptrParamTypes()));
         }
         return elementSize(type);
     }
 
     private boolean isHandle(IrType type) {
         return type.pointerDepth() == 0 && !isArray(type) && type.aggregateKind() == null && type.name().equals("handle");
+    }
+
+    private boolean isFuncPtr(IrType type) {
+        return type.pointerDepth() == 0 && !isArray(type) && type.aggregateKind() == null && type.name().equals("funcptr");
     }
 
     private boolean isDouble(IrType type) {
@@ -1401,6 +1431,9 @@ public final class Tms9900CodeGenerator {
             return aggregateLayout(type).size();
         }
         if (isHandle(type)) {
+            return 4;
+        }
+        if (isFuncPtr(type)) {
             return 4;
         }
         if (type.pointerDepth() > 0) {
@@ -1449,7 +1482,7 @@ public final class Tms9900CodeGenerator {
     }
 
     private boolean isPointerLike(IrType type) {
-        return type.pointerDepth() > 0 || isArray(type) || isHandle(type);
+        return type.pointerDepth() > 0 || isArray(type) || isHandle(type) || isFuncPtr(type);
     }
 
     private boolean isAggregateValue(IrType type) {
@@ -1464,18 +1497,18 @@ public final class Tms9900CodeGenerator {
         if (!isArray(type)) {
             return type;
         }
-        return new IrType(type.name(), type.aggregateKind(), type.pointerDepth() + 1, List.of(), type.handleTarget());
+        return new IrType(type.name(), type.aggregateKind(), type.pointerDepth() + 1, List.of(), type.handleTarget(), type.funcptrReturnType(), type.funcptrParamTypes());
     }
 
     private IrType elementType(IrType type) {
         if (isArray(type)) {
             if (type.arrayLengths().size() == 1) {
-                return new IrType(type.name(), type.aggregateKind(), type.pointerDepth(), List.of(), type.handleTarget());
+                return new IrType(type.name(), type.aggregateKind(), type.pointerDepth(), List.of(), type.handleTarget(), type.funcptrReturnType(), type.funcptrParamTypes());
             }
-            return new IrType(type.name(), type.aggregateKind(), type.pointerDepth(), type.arrayLengths().subList(1, type.arrayLengths().size()), type.handleTarget());
+            return new IrType(type.name(), type.aggregateKind(), type.pointerDepth(), type.arrayLengths().subList(1, type.arrayLengths().size()), type.handleTarget(), type.funcptrReturnType(), type.funcptrParamTypes());
         }
         if (type.pointerDepth() > 0) {
-            return new IrType(type.name(), type.aggregateKind(), type.pointerDepth() - 1, List.of(), type.handleTarget());
+            return new IrType(type.name(), type.aggregateKind(), type.pointerDepth() - 1, List.of(), type.handleTarget(), type.funcptrReturnType(), type.funcptrParamTypes());
         }
         if (isHandle(type)) {
             if (type.handleTarget() != null) {
@@ -1487,7 +1520,7 @@ public final class Tms9900CodeGenerator {
     }
 
     private IrType addressOf(IrType type) {
-        return new IrType(type.name(), type.aggregateKind(), type.pointerDepth() + 1, List.of(), type.handleTarget());
+        return new IrType(type.name(), type.aggregateKind(), type.pointerDepth() + 1, List.of(), type.handleTarget(), type.funcptrReturnType(), type.funcptrParamTypes());
     }
 
     private static int parseNumeric(String lexeme) {
@@ -1545,7 +1578,7 @@ public final class Tms9900CodeGenerator {
     }
 
     private boolean returnsAddressAsValue(IrType type) {
-        return isArray(type) || isHandle(type);
+        return isArray(type) || isHandle(type) || isFuncPtr(type);
     }
 
     private IrType memberType(IrType aggregateType, String member) {
@@ -1993,6 +2026,14 @@ public final class Tms9900CodeGenerator {
             }
             if (expression instanceof CallIr call) {
                 emitCall(call);
+                return;
+            }
+            if (expression instanceof IndirectCallIr indirectCall) {
+                emitIndirectCall(indirectCall);
+                return;
+            }
+            if (expression instanceof FuncPtrLiteralIr funcPtrLiteral) {
+                emitFuncPtrLiteral(funcPtrLiteral);
                 return;
             }
             if (expression instanceof CommaIr comma) {
@@ -2598,6 +2639,18 @@ public final class Tms9900CodeGenerator {
 
         private void emitAssignment(AssignmentIr assignment) {
             IrType targetType = lvalueType(assignment.target());
+            if (isFuncPtr(targetType)) {
+                emitAddress(assignment.target());
+                pushResult();
+                emitExpression(assignment.value());
+                builder.emit(Asm.mov(Asm.ind(REG_STACK), Asm.r(REG_WORK)), "funcptr dest");
+                builder.emit(Asm.mov(Asm.ind(REG_RESULT), Asm.r(REG_TEMP)), "funcptr load w0");
+                builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.ind(REG_WORK)), "funcptr store w0");
+                builder.emit(Asm.mov(Asm.idx(2, REG_RESULT), Asm.r(REG_TEMP)), "funcptr load w1");
+                builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.idx(2, REG_WORK)), "funcptr store w1");
+                builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(REG_TEMP)), "funcptr free");
+                return;
+            }
             if (isHandle(targetType)) {
                 emitAddress(assignment.target());
                 pushResult();
@@ -2892,8 +2945,70 @@ public final class Tms9900CodeGenerator {
             }
         }
 
+        private void emitIndirectCall(IndirectCallIr indirectCall) {
+            for (int i = indirectCall.arguments().size() - 1; i >= 0; i--) {
+                emitExpression(indirectCall.arguments().get(i));
+                pushResult();
+            }
+            for (int i = 0; i < indirectCall.arguments().size(); i++) {
+                popInto(argSlotToRegister(i));
+            }
+            int argCount = indirectCall.arguments().size();
+            if (argCount > 0) {
+                pushRegister(REG_RESULT);
+            }
+            emitExpression(indirectCall.callee());
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_WORK)), "save funcptr ref addr");
+            builder.emit(Asm.mov(Asm.ind(REG_WORK), Asm.r(REG_RESULT)), "load funcptr base");
+            if (indirectCall.callee() instanceof ReferenceIr ref && ref.kind() == ReferenceKind.PARAMETER) {
+                builder.emit(Asm.mov(Asm.ind(REG_RESULT), Asm.r(REG_WORK)), "param deref bank");
+                builder.emit(Asm.mov(Asm.idx(2, REG_RESULT), Asm.r(REG_SCRATCH)), "param deref addr");
+                builder.emit(Asm.mov(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+            } else {
+                builder.emit(Asm.mov(Asm.ind(REG_WORK), Asm.r(REG_RESULT)), "data bank");
+                builder.emit(Asm.mov(Asm.idx(2, REG_WORK), Asm.r(REG_SCRATCH)), "data addr");
+            }
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_TEMP)), "save bank");
+            if (argCount > 0) {
+                popInto(REG_RESULT);
+            }
+            builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.r(REG_WORK)), "bank to work");
+            emitTrampolineIndirectCall(REG_WORK, REG_SCRATCH);
+        }
+
+        private void emitFuncPtrLiteral(FuncPtrLiteralIr literal) {
+            String dataSym = "$$fptr_data_" + literal.functionName();
+            builder.emit(Asm.li(REG_RESULT, dataSym), "funcptr data addr");
+        }
+
+        private void emitTrampolineIndirectCall(int bankReg, int addrReg) {
+            String retBankSym = "$$retBank_" + function.name();
+            builder.emit(Asm.ai(REG_STACK, -6), null);
+            builder.emit(Asm.mov(Asm.r(bankReg), Asm.ind(REG_STACK)), "target bank");
+            builder.emit(Asm.mov(Asm.r(addrReg), Asm.idx(4, REG_STACK)), "func addr");
+            builder.emit(Asm.li(REG_TEMP, retBankSym), null);
+            builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.idx(2, REG_STACK)), "return bank");
+            builder.emit(Asm.ai(REG_STACK, -2), null);
+            builder.emit(Asm.mov(Asm.r(REG_RETURN), Asm.ind(REG_STACK)), null);
+            builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_SCRATCH)), null);
+            builder.emit(Asm.ai(REG_SCRATCH, 2), null);
+            builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.absAddr(FC_SAMS_TRAMPDATA)), null);
+            builder.emit(Asm.mov(Asm.absAddr(FC_SAMS_TRAMPOLINE), Asm.r(REG_SCRATCH)), null);
+            builder.emit(Asm.bl(Asm.ind(REG_SCRATCH)), "indirect call via trampoline");
+            builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(REG_RETURN)), null);
+            builder.emit(Asm.ai(REG_STACK, 6), null);
+        }
+
         private void emitReferenceValue(ReferenceIr reference) {
-            if (reference.kind() == ReferenceKind.FUNCTION || returnsAddressAsValue(reference.type())) {
+            if (returnsAddressAsValue(reference.type())) {
+                if (reference.kind() == ReferenceKind.FUNCTION && isFuncPtr(reference.type())) {
+                    emitFuncPtrLiteral(new FuncPtrLiteralIr(reference.name()));
+                    return;
+                }
+                emitAddress(reference);
+                return;
+            }
+            if (reference.kind() == ReferenceKind.FUNCTION) {
                 emitAddress(reference);
                 return;
             }
@@ -2934,6 +3049,17 @@ public final class Tms9900CodeGenerator {
                 builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.ind(REG_WORK)), null);
                 builder.emit(Asm.mov(Asm.idx(2, REG_RESULT), Asm.r(REG_TEMP)), null);
                 builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.idx(2, REG_WORK)), null);
+                return;
+            }
+            if (isFuncPtr(type)) {
+                pushResult();
+                emitAddress(target);
+                builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+                popInto(REG_RESULT);
+                builder.emit(Asm.mov(Asm.ind(REG_RESULT), Asm.r(REG_TEMP)), "funcptr load w0");
+                builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.ind(REG_WORK)), "funcptr store w0");
+                builder.emit(Asm.mov(Asm.idx(2, REG_RESULT), Asm.r(REG_TEMP)), "funcptr load w1");
+                builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.idx(2, REG_WORK)), "funcptr store w1");
                 return;
             }
             if (isDouble(type)) {
@@ -3166,6 +3292,13 @@ public final class Tms9900CodeGenerator {
                 }
                 return decayIfNeeded(calledFunction.returnType());
             }
+            if (expression instanceof IndirectCallIr indirectCall) {
+                IrType calleeType = valueType(indirectCall.callee());
+                if (isFuncPtr(calleeType)) {
+                    return calleeType.funcptrReturnType() != null ? calleeType.funcptrReturnType() : INT_TYPE;
+                }
+                return INT_TYPE;
+            }
             if (expression instanceof IndexIr index) {
                 return decayIfNeeded(lvalueType(index));
             }
@@ -3183,6 +3316,9 @@ public final class Tms9900CodeGenerator {
             }
             if (expression instanceof CastIr castIr) {
                 return castIr.targetType();
+            }
+            if (expression instanceof FuncPtrLiteralIr) {
+                return new IrType("funcptr", null, 0, List.of(), null, null, List.of());
             }
             throw new UnsupportedOperationException("Cannot infer expression type");
         }
@@ -3446,6 +3582,83 @@ public final class Tms9900CodeGenerator {
         int alignment,
         Map<String, AggregateMemberLayout> membersByName
     ) {
+    }
+
+    private Set<String> collectFuncPtrReferences(ModuleIr module) {
+        Set<String> result = new LinkedHashSet<>();
+        for (FunctionIr func : module.functions()) {
+            if (func.external() || func.body() == null) continue;
+            scanFuncPtrInBlock(func.body(), result);
+        }
+        return result;
+    }
+
+    private void scanFuncPtrInBlock(BlockIr block, Set<String> result) {
+        for (StatementIr s : block.statements()) {
+            scanFuncPtrInStatement(s, result);
+        }
+    }
+
+    private void scanFuncPtrInStatement(StatementIr s, Set<String> result) {
+        if (s instanceof ExpressionStatementIr es) {
+            scanFuncPtrInExpr(es.expression(), result);
+        } else if (s instanceof ReturnIr r && r.expression() != null) {
+            scanFuncPtrInExpr(r.expression(), result);
+        } else if (s instanceof VariableDeclarationStatementIr vd) {
+            for (VariableInitIr init : vd.declarations()) {
+                if (init.initializer() instanceof ExpressionInitializerIr ei) {
+                    scanFuncPtrInExpr(ei.expression(), result);
+                }
+            }
+        } else if (s instanceof BlockIr b) {
+            scanFuncPtrInBlock(b, result);
+        } else if (s instanceof IfIr i) {
+            scanFuncPtrInExpr(i.condition(), result);
+            scanFuncPtrInStatement(i.thenBranch(), result);
+            if (i.elseBranch() != null) scanFuncPtrInStatement(i.elseBranch(), result);
+        } else if (s instanceof WhileIr w) {
+            scanFuncPtrInExpr(w.condition(), result);
+            scanFuncPtrInStatement(w.body(), result);
+        } else if (s instanceof ForIr f) {
+            if (f.condition() != null) scanFuncPtrInExpr(f.condition(), result);
+            if (f.update() != null) scanFuncPtrInExpr(f.update(), result);
+            scanFuncPtrInStatement(f.body(), result);
+        } else if (s instanceof SwitchIr sw) {
+            scanFuncPtrInExpr(sw.expression(), result);
+            scanFuncPtrInStatement(sw.body(), result);
+        }
+    }
+
+    private void scanFuncPtrInExpr(ExpressionIr expr, Set<String> result) {
+        if (expr instanceof FuncPtrLiteralIr fpl) {
+            result.add(fpl.functionName());
+        } else if (expr instanceof ReferenceIr ref && ref.kind() == ReferenceKind.FUNCTION) {
+            result.add(ref.name());
+        } else if (expr instanceof CallIr c) {
+            for (ExpressionIr a : c.arguments()) scanFuncPtrInExpr(a, result);
+        } else if (expr instanceof IndirectCallIr ic) {
+            scanFuncPtrInExpr(ic.callee(), result);
+            for (ExpressionIr a : ic.arguments()) scanFuncPtrInExpr(a, result);
+        } else if (expr instanceof UnaryIr u) {
+            scanFuncPtrInExpr(u.operand(), result);
+        } else if (expr instanceof BinaryIr b) {
+            scanFuncPtrInExpr(b.left(), result);
+            scanFuncPtrInExpr(b.right(), result);
+        } else if (expr instanceof AssignmentIr a) {
+            scanFuncPtrInExpr(a.target(), result);
+            scanFuncPtrInExpr(a.value(), result);
+        } else if (expr instanceof CommaIr cm) {
+            for (ExpressionIr e : cm.expressions()) scanFuncPtrInExpr(e, result);
+        } else if (expr instanceof CastIr cs) {
+            scanFuncPtrInExpr(cs.expression(), result);
+        } else if (expr instanceof IndexIr ix) {
+            scanFuncPtrInExpr(ix.target(), result);
+            scanFuncPtrInExpr(ix.index(), result);
+        } else if (expr instanceof MemberAccessIr ma) {
+            scanFuncPtrInExpr(ma.target(), result);
+        } else if (expr instanceof PostfixIr pf) {
+            scanFuncPtrInExpr(pf.operand(), result);
+        }
     }
 
     private static final class TrampolineData {

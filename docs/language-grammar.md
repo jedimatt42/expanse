@@ -72,6 +72,7 @@ block-comment = "/*" , { any-char } , "*/" ;
 - `bool`
 - `void`
 - `handle`
+- `funcptr`
 - `struct`
 - `union`
 - `if`
@@ -96,6 +97,7 @@ Version 1 types:
 - `bool`
 - `void`
 - `handle`
+- `funcptr`
 - named `struct` types
 - named `union` types
 - typedef aliases
@@ -110,7 +112,10 @@ Notes:
 - pointers are native 16-bit CPU addresses in version 1
 - `handle` is a 32-bit SAMS heap descriptor `{offset:12, pad:4} + {page_id:16}` (2 words). Dereferencing a handle (`*h`) calls `__deref_handle` to map the handle's page into a 4K heap window and returns the resident 16-bit address. Handle-to-handle assignment copies 4 bytes. Handles are pointer-like (returns address, not value) and scalar.
 - typed heap handles use `handle<struct Name>` or `handle<union Name>`, allowing `->` member access through heap handles
-- typedef aliases may name scalar, pointer, array, handle, `struct`, or `union` types
+- `funcptr` is a 32-bit function pointer `{bank, address}` (2 words). A function pointer stores the SAMS bank ID and CPU address of a function. Calling through a function pointer uses the SAMS trampoline for cross-bank calls.
+- `funcptr<retType(paramTypes)>` declares a typed function pointer. Bare `funcptr` is equivalent to `funcptr<void(void)>`.
+- Function-to-pointer decay occurs when a function name is used in a value context (assignment, argument passing, etc.), producing a `funcptr` value.
+- typedef aliases may name scalar, pointer, array, handle, funcptr, `struct`, or `union` types
 - anonymous `struct` or `union` definitions in typedef declarations use the typedef name as the aggregate identity
 
 ## Translation Unit Grammar
@@ -216,6 +221,7 @@ type-specifier =
   | "void"
   | "handle"
   | "handle" , "<" , aggregate-type-specifier , ">"
+  | "funcptr" , [ "<" , type-specifier , "(" , [ type-list ] , ")" , ">" ]
   | aggregate-type-specifier
   | typedef-name ;
 
@@ -427,7 +433,7 @@ primary-expression =
 - `sizeof(type)` returns the storage size in bytes of the specified type as a compile-time constant
 - The result is always of type `int`
 - `sizeof` is usable in constant expressions, including enum constant values and `case` labels
-- Sizes: `int` = 2, `char` = 1, `bool` = 2, pointers = 2, `handle` = 4, arrays = element_size × count
+- Sizes: `int` = 2, `char` = 1, `bool` = 2, pointers = 2, `handle` = 4, `funcptr` = 4, arrays = element_size × count
 - `sizeof(struct/union)` returns the aggregate size including padding for alignment
 
 ### Cast Expressions
@@ -459,7 +465,6 @@ primary-expression =
 ## Not In Version 1
 
 - `goto`
-- function pointers
 - variadic functions
 - floating point
 - preprocessor macros

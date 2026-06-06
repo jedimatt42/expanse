@@ -48,14 +48,27 @@ public record ModuleIr(List<AggregateTypeIr> aggregates, List<FunctionIr> functi
     public record VariableInitIr(String name, IrType type, InitializerIr initializer) {
     }
 
-    public record IrType(String name, AggregateKind aggregateKind, int pointerDepth, List<Integer> arrayLengths, IrType handleTarget) {
+    public record IrType(String name, AggregateKind aggregateKind, int pointerDepth, List<Integer> arrayLengths, IrType handleTarget, IrType funcptrReturnType, List<IrType> funcptrParamTypes) {
+        public IrType(String name, AggregateKind aggregateKind, int pointerDepth, List<Integer> arrayLengths, IrType handleTarget) {
+            this(name, aggregateKind, pointerDepth, arrayLengths, handleTarget, null, List.of());
+        }
+
         public IrType(String name, int pointerDepth, List<Integer> arrayLengths) {
             this(name, null, pointerDepth, arrayLengths, null);
         }
 
         public String describe() {
             StringBuilder builder = new StringBuilder();
-            if (handleTarget != null) {
+            if (funcptrReturnType != null) {
+                builder.append("funcptr<");
+                builder.append(funcptrReturnType.describe());
+                builder.append("(");
+                for (int i = 0; i < funcptrParamTypes.size(); i++) {
+                    if (i > 0) builder.append(", ");
+                    builder.append(funcptrParamTypes.get(i).describe());
+                }
+                builder.append(")>");
+            } else if (handleTarget != null) {
                 builder.append("handle<").append(handleTarget.describe()).append('>');
             } else if (aggregateKind != null) {
                 builder.append(aggregateKind.keyword()).append(' ').append(name);
@@ -136,7 +149,7 @@ public record ModuleIr(List<AggregateTypeIr> aggregates, List<FunctionIr> functi
     public record InitializerListIr(List<InitializerIr> initializers) implements InitializerIr {
     }
 
-    public sealed interface ExpressionIr permits ReferenceIr, IntegerLiteralIr, FloatLiteralIr, StringLiteralIr, CharacterLiteralIr, BooleanLiteralIr, UnaryIr, BinaryIr, AssignmentIr, CallIr, IndexIr, MemberAccessIr, CommaIr, PostfixIr, SizeofIr, CastIr {
+    public sealed interface ExpressionIr permits ReferenceIr, IntegerLiteralIr, FloatLiteralIr, StringLiteralIr, CharacterLiteralIr, BooleanLiteralIr, UnaryIr, BinaryIr, AssignmentIr, CallIr, IndirectCallIr, FuncPtrLiteralIr, IndexIr, MemberAccessIr, CommaIr, PostfixIr, SizeofIr, CastIr {
     }
 
     public record ReferenceIr(String name, ReferenceKind kind, IrType type) implements ExpressionIr {
@@ -170,6 +183,12 @@ public record ModuleIr(List<AggregateTypeIr> aggregates, List<FunctionIr> functi
     }
 
     public record CallIr(String functionName, List<ExpressionIr> arguments) implements ExpressionIr {
+    }
+
+    public record IndirectCallIr(ExpressionIr callee, List<ExpressionIr> arguments) implements ExpressionIr {
+    }
+
+    public record FuncPtrLiteralIr(String functionName) implements ExpressionIr {
     }
 
     public record IndexIr(ExpressionIr target, ExpressionIr index) implements ExpressionIr {

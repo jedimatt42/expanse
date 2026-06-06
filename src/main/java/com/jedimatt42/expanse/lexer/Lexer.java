@@ -36,6 +36,7 @@ public final class Lexer {
         "true",
         "false",
         "handle",
+        "funcptr",
         "typedef",
         "sizeof"
     );

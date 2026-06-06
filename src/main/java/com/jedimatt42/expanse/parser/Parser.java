@@ -125,7 +125,9 @@ public final class Parser {
             typedefType.type().aggregateKind(),
             typedefType.type().handleTarget(),
             typedefType.type().pointerDepth() + pointerDepth,
-            arrayLengths
+            arrayLengths,
+            typedefType.type().funcptrReturnType(),
+            typedefType.type().funcptrParamTypes()
         );
 
         expectSymbol(";", "expected ';' after typedef declaration");
@@ -242,6 +244,38 @@ public final class Parser {
             TypeName target = parseAggregateTypeName();
             expectSymbol(">", "expected '>' after handle target type");
             return TypeName.handle(target);
+        }
+
+        if (token.lexeme().equals("funcptr")) {
+            advance();
+            if (!matchSymbol("<")) {
+                return TypeName.funcptr(TypeName.scalar("void"), List.of());
+            }
+            TypeName returnType = parseTypeName();
+            int retPointerDepth = parsePointerDepth();
+            List<Integer> retArrayLengths = parseArraySuffixes();
+            TypeName resolvedReturnType = new TypeName(
+                returnType.name(), returnType.aggregateKind(), returnType.handleTarget(),
+                returnType.pointerDepth() + retPointerDepth, retArrayLengths,
+                returnType.funcptrReturnType(), returnType.funcptrParamTypes()
+            );
+            expectSymbol("(", "expected '(' after funcptr return type");
+            List<TypeName> paramTypes = new ArrayList<>();
+            if (!isSymbol(peek(), ")")) {
+                do {
+                    TypeName pt = parseTypeName();
+                    int ptPointerDepth = parsePointerDepth();
+                    List<Integer> ptArrayLengths = parseArraySuffixes();
+                    paramTypes.add(new TypeName(
+                        pt.name(), pt.aggregateKind(), pt.handleTarget(),
+                        pt.pointerDepth() + ptPointerDepth, ptArrayLengths,
+                        pt.funcptrReturnType(), pt.funcptrParamTypes()
+                    ));
+                } while (matchSymbol(","));
+            }
+            expectSymbol(")", "expected ')' after funcptr parameter types");
+            expectSymbol(">", "expected '>' after funcptr parameter list");
+            return TypeName.funcptr(resolvedReturnType, List.copyOf(paramTypes));
         }
 
         if (token.lexeme().equals("struct") || token.lexeme().equals("union")) {
@@ -519,7 +553,7 @@ public final class Parser {
             int pointerDepth = parsePointerDepth();
             List<Integer> arrayLengths = parseArraySuffixes();
             expectSymbol(")", "expected ')' after sizeof type");
-            TypeName typeName = new TypeName(baseType.name(), baseType.aggregateKind(), baseType.handleTarget(), baseType.pointerDepth() + pointerDepth, arrayLengths);
+            TypeName typeName = new TypeName(baseType.name(), baseType.aggregateKind(), baseType.handleTarget(), baseType.pointerDepth() + pointerDepth, arrayLengths, baseType.funcptrReturnType(), baseType.funcptrParamTypes());
             return new SizeofExpression(typeName);
         }
         if (isSymbol(peek(), "(") && looksLikeCast()) {
@@ -528,7 +562,7 @@ public final class Parser {
             int pointerDepth = parsePointerDepth();
             List<Integer> arrayLengths = parseArraySuffixes();
             expectSymbol(")", "expected ')' after cast type");
-            TypeName typeName = new TypeName(baseType.name(), baseType.aggregateKind(), baseType.handleTarget(), baseType.pointerDepth() + pointerDepth, arrayLengths);
+            TypeName typeName = new TypeName(baseType.name(), baseType.aggregateKind(), baseType.handleTarget(), baseType.pointerDepth() + pointerDepth, arrayLengths, baseType.funcptrReturnType(), baseType.funcptrParamTypes());
             Expression expression = parseUnaryExpression();
             return new CastExpression(typeName, expression);
         }
@@ -572,6 +606,34 @@ public final class Parser {
             }
             if (!isSymbol(peek(offset), ">")) {
                 return false;
+            }
+            offset++;
+        }
+        if (token.lexeme().equals("funcptr")) {
+            if (!isSymbol(peek(offset), "<")) {
+                return isSymbol(peek(offset), ")");
+            }
+            offset++;
+            if (!isTypeSpecifier(peek(offset))) {
+                return false;
+            }
+            offset++;
+            int saveOffset = offset;
+            if (isSymbol(peek(offset), "(")) {
+                offset++;
+                while (isTypeSpecifier(peek(offset))) {
+                    offset++;
+                    if (isSymbol(peek(offset), ")")) {
+                        offset++;
+                        break;
+                    }
+                    if (isSymbol(peek(offset), ",")) {
+                        offset++;
+                    }
+                }
+            }
+            if (!isSymbol(peek(offset), ">")) {
+                offset = saveOffset;
             }
             offset++;
         }
@@ -720,10 +782,11 @@ public final class Parser {
             return typedefNames.contains(token.lexeme());
         }
         return token.type() == TokenType.KEYWORD
-            && (isTypeKeyword(token.lexeme())
-            || token.lexeme().equals("handle")
-            || token.lexeme().equals("struct")
-            || token.lexeme().equals("union"));
+        && (isTypeKeyword(token.lexeme())
+        || token.lexeme().equals("handle")
+        || token.lexeme().equals("funcptr")
+        || token.lexeme().equals("struct")
+        || token.lexeme().equals("union"));
     }
 
     private boolean isTypeKeyword(String lexeme) {

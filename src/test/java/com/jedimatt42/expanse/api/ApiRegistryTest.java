@@ -60,10 +60,13 @@ class ApiRegistryTest {
     }
 
     @Test
-    void marksUnsupportedApis() {
+    void parsesFuncPtrApiSignature() {
         ApiSymbol dsrCatalog = registry.lookup("fc_dsr_catalog");
         assertEquals("dsr_catalog", dsrCatalog.name());
-        assertTrue(dsrCatalog.unsupported());
+        assertFalse(dsrCatalog.unsupported());
+        assertEquals(4, dsrCatalog.parameterTypes().size());
+        assertEquals("funcptr<void(struct VolInfo*)>", dsrCatalog.parameterTypes().get(2));
+        assertEquals("funcptr<void(struct DirEntry*)>", dsrCatalog.parameterTypes().get(3));
     }
 
     @Test

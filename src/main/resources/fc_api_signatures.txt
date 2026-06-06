@@ -33,7 +33,7 @@
 22 int dsr_prg_load(struct DeviceServiceRoutine*, struct PAB*, char*, int, int)
 23 int dsr_prg_save(struct DeviceServiceRoutine*, struct PAB*, char*, int, int)
 24 int dsr_scratch(struct DeviceServiceRoutine*, struct PAB*, int)
-25 UNSUPPORTED dsr_catalog
+25 int dsr_catalog(struct DeviceServiceRoutine*, char*, funcptr<void(struct VolInfo*)>, funcptr<void(struct DirEntry*)>)
 26 int path2iocode(char*)
 27 int lvl2_input(int, int, char*, int, struct AddInfo*)
 28 int lvl2_input_cpu(int, int, char*, int, struct AddInfo*)
@@ -81,7 +81,7 @@
 70 char* next_token(char*, char*, int)
 71 void beep()
 72 void honk()
-73 UNSUPPORTED set_identify_hook
+73 void set_identify_hook(funcptr<void(int)>)
 74 void vdp_setchar(int, int)
 75 int vdp_get_cursor_addr()
 76 void ui_drop_down(int)

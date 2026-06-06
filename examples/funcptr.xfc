@@ -1,0 +1,136 @@
+int failures;
+
+void p(char* msg, int v) {
+    fc_tputs(msg);
+    fc_tputs(fc_uint2str(v));
+    fc_tputs("\n");
+}
+
+void assert_eq(char* label, int expected, int actual) {
+    if (expected == actual) {
+        return;
+    }
+    fc_tputs("FAIL: ");
+    fc_tputs(label);
+    fc_tputs(" exp=");
+    fc_tputs(fc_uint2str(expected));
+    fc_tputs(" got=");
+    fc_tputs(fc_uint2str(actual));
+    fc_tputs("\n");
+    failures = failures + 1;
+}
+
+// --- callback functions ---
+
+int double_it(int x) {
+    return x * 2;
+}
+
+int triple_it(int x) {
+    return x * 3;
+}
+
+int add_one(int x) {
+    return x + 1;
+}
+
+int apply(funcptr<int(int)> cb, int val) {
+    return cb(val);
+}
+
+int call_twice(funcptr<int(int)> cb, int val) {
+    return cb(cb(val));
+}
+
+funcptr<int(int)> choose(int which) {
+    if (which == 0) {
+        return double_it;
+    }
+    if (which == 1) {
+        return triple_it;
+    }
+    return add_one;
+}
+
+int main(char* args) {
+    failures = 0;
+
+    fc_tputs("--- funcptr basics ---\n");
+
+    // Typed funcptr declaration and function-to-pointer decay
+    {
+        funcptr<int(int)> f;
+        f = double_it;
+        assert_eq("double_it(5)", 10, f(5));
+    }
+
+    // Calling through funcptr variable
+    {
+        funcptr<int(int)> f;
+        f = triple_it;
+        assert_eq("triple_it(4)", 12, f(4));
+        f = add_one;
+        assert_eq("add_one(99)", 100, f(99));
+    }
+
+    // Reassign funcptr and call
+    {
+        funcptr<int(int)> f;
+        f = double_it;
+        assert_eq("first 3", 6, f(3));
+        f = triple_it;
+        assert_eq("then 3", 9, f(3));
+    }
+
+    fc_tputs("--- funcptr as parameter ---\n");
+
+    // Passing funcptr to a function
+    {
+        assert_eq("apply double 7", 14, apply(double_it, 7));
+        assert_eq("apply triple 7", 21, apply(triple_it, 7));
+        assert_eq("apply add_one 7", 8, apply(add_one, 7));
+    }
+
+    // Calling twice via funcptr
+    {
+        assert_eq("double(double(2))", 8, call_twice(double_it, 2));
+        assert_eq("add_one(add_one(5))", 7, call_twice(add_one, 5));
+    }
+
+    fc_tputs("--- funcptr returning funcptr ---\n");
+
+    // Function returning a funcptr
+    {
+        funcptr<int(int)> f;
+        f = choose(0);
+        assert_eq("choose(0)(5)", 10, f(5));
+        f = choose(1);
+        assert_eq("choose(1)(5)", 15, f(5));
+        f = choose(2);
+        assert_eq("choose(2)(5)", 6, f(5));
+    }
+
+    // Chained: choose returns funcptr, pass to apply
+    {
+        assert_eq("apply(choose(0), 3)", 6, apply(choose(0), 3));
+        assert_eq("apply(choose(1), 3)", 9, apply(choose(1), 3));
+    }
+
+    fc_tputs("--- bare funcptr ---\n");
+
+    // Bare funcptr (untyped, like handle)
+    {
+        funcptr f;
+        f = (funcptr)double_it;
+        assert_eq("bare call double 7", 14, ((funcptr<int(int)>)f)(7));
+    }
+
+    // sizeof funcptr
+    {
+        assert_eq("sizeof(funcptr)", 4, sizeof(funcptr<int(int)>));
+        assert_eq("sizeof(bare funcptr)", 4, sizeof(funcptr));
+    }
+
+    fc_tputs("done\n");
+    return failures;
+}

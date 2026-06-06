@@ -352,6 +352,27 @@ public final class SemanticAnalyzer {
     }
 
     private SemanticType parseApiType(String typeString) {
+        if (typeString.startsWith("funcptr<")) {
+            int angleClose = findMatchingAngle(typeString, 7);
+            if (angleClose < 0) {
+                throw new IllegalStateException("Invalid funcptr type in API signature: " + typeString);
+            }
+            String inner = typeString.substring(7, angleClose);
+            int parenOpen = inner.indexOf('(');
+            if (parenOpen < 0) {
+                throw new IllegalStateException("Missing parameter list in funcptr type: " + typeString);
+            }
+            String retTypeStr = inner.substring(0, parenOpen).trim();
+            SemanticType retType = parseApiType(retTypeStr);
+            String paramsStr = inner.substring(parenOpen + 1, inner.length() - 1).trim();
+            List<SemanticType> paramTypes = new ArrayList<>();
+            if (!paramsStr.isEmpty()) {
+                for (String param : splitApiParams(paramsStr)) {
+                    paramTypes.add(parseApiType(param.trim()));
+                }
+            }
+            return SemanticType.funcptr(retType, List.copyOf(paramTypes));
+        }
         int pointerDepth = 0;
         String base = typeString;
         while (base.endsWith("*")) {
@@ -373,6 +394,38 @@ public final class SemanticAnalyzer {
         }
 
         return new SemanticType(base, kind, pointerDepth, List.of(), null);
+    }
+
+    private static List<String> splitApiParams(String paramsStr) {
+        List<String> result = new ArrayList<>();
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i < paramsStr.length(); i++) {
+            char c = paramsStr.charAt(i);
+            if (c == '<' || c == '(') {
+                depth++;
+            } else if (c == '>' || c == ')') {
+                depth--;
+            } else if (c == ',' && depth == 0) {
+                result.add(paramsStr.substring(start, i).trim());
+                start = i + 1;
+            }
+        }
+        result.add(paramsStr.substring(start).trim());
+        return result;
+    }
+
+    private static int findMatchingAngle(String s, int openPos) {
+        int depth = 1;
+        for (int i = openPos + 1; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '<') depth++;
+            else if (c == '>') {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
     }
 
     private void analyzeExternalDeclaration(ExternalDeclaration declaration) {
@@ -886,27 +939,37 @@ public final class SemanticAnalyzer {
     }
 
     private ExpressionInfo analyzeCallExpression(CallExpression callExpression) {
-        if (!(callExpression.callee() instanceof IdentifierExpression identifierExpression)) {
-            throw error("function calls require an identifier callee in version 1");
+        if (callExpression.callee() instanceof IdentifierExpression identifierExpression
+            && functions.containsKey(identifierExpression.name())) {
+            FunctionSymbol function = functions.get(identifierExpression.name());
+            if (function == null) {
+                throw error("undefined identifier '" + identifierExpression.name() + "'");
+            }
+            if (callExpression.arguments().size() != function.type().parameters().size()) {
+                throw error("function '" + function.name() + "' expects " + function.type().parameters().size() + " arguments but received " + callExpression.arguments().size());
+            }
+            for (int i = 0; i < callExpression.arguments().size(); i++) {
+                ExpressionInfo argument = analyzeExpression(callExpression.arguments().get(i), true);
+                requireAssignable(function.type().parameters().get(i), argument.type(), "argument " + i + " to '" + function.name() + "'");
+            }
+            validateCruCall(callExpression);
+            return ExpressionInfo.value(function.type().returnType().decayIfNeeded(true));
         }
 
-        FunctionSymbol function = functions.get(identifierExpression.name());
-        if (function == null) {
-            throw error("undefined function '" + identifierExpression.name() + "'");
+        ExpressionInfo calleeInfo = analyzeExpression(callExpression.callee(), true);
+        if (!calleeInfo.type().isFuncPtr()) {
+            throw error("function calls require an identifier callee or a function pointer");
         }
 
-        if (callExpression.arguments().size() != function.type().parameters().size()) {
-            throw error("function '" + function.name() + "' expects " + function.type().parameters().size() + " arguments but received " + callExpression.arguments().size());
+        List<SemanticType> paramTypes = calleeInfo.type().funcptrParamTypes();
+        if (callExpression.arguments().size() != paramTypes.size()) {
+            throw error("function pointer expects " + paramTypes.size() + " arguments but received " + callExpression.arguments().size());
         }
-
         for (int i = 0; i < callExpression.arguments().size(); i++) {
             ExpressionInfo argument = analyzeExpression(callExpression.arguments().get(i), true);
-            requireAssignable(function.type().parameters().get(i), argument.type(), "argument " + i + " to '" + function.name() + "'");
+            requireAssignable(paramTypes.get(i), argument.type(), "argument " + i + " to function pointer");
         }
-
-        validateCruCall(callExpression);
-
-        return ExpressionInfo.value(function.type().returnType().decayIfNeeded(true));
+        return ExpressionInfo.value(calleeInfo.type().funcptrReturnType().decayIfNeeded(true));
     }
 
     private void validateCruCall(CallExpression callExpression) {
@@ -1114,7 +1177,15 @@ public final class SemanticAnalyzer {
         }
 
         SemanticType base;
-        if (typeName.aggregateKind() != null) {
+        if (typeName.isFuncPtr()) {
+            SemanticType retType = typeName.funcptrReturnType() != null
+                ? resolveTypeName(typeName.funcptrReturnType(), resolving)
+                : null;
+            List<SemanticType> paramTypes = typeName.funcptrParamTypes().stream()
+                .map(pt -> resolveTypeName(pt, resolving))
+                .toList();
+            base = new SemanticType("funcptr", null, 0, List.of(), null, retType, paramTypes);
+        } else if (typeName.aggregateKind() != null) {
             base = new SemanticType(typeName.name(), typeName.aggregateKind(), 0, List.of(), null);
         } else if (handleTarget != null) {
             base = new SemanticType(typeName.name(), null, 0, List.of(), handleTarget);
@@ -1143,7 +1214,9 @@ public final class SemanticAnalyzer {
             base.aggregateKind(),
             base.pointerDepth() + pointerDepth,
             List.copyOf(combinedArrays),
-            base.handleTarget()
+            base.handleTarget(),
+            base.funcptrReturnType(),
+            base.funcptrParamTypes()
         );
     }
 
@@ -1159,7 +1232,7 @@ public final class SemanticAnalyzer {
     }
 
     private boolean isBuiltinTypeName(String name) {
-        return name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("void") || name.equals("handle") || name.equals("double");
+        return name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("void") || name.equals("handle") || name.equals("double") || name.equals("funcptr");
     }
 
     private int typeStorageSize(SemanticType type) {
@@ -1168,7 +1241,7 @@ public final class SemanticAnalyzer {
             for (Integer extent : type.arrayLengths()) {
                 count *= extent;
             }
-            return count * typeElementSize(new SemanticType(type.name(), type.aggregateKind(), type.pointerDepth(), List.of(), type.handleTarget()));
+            return count * typeElementSize(new SemanticType(type.name(), type.aggregateKind(), type.pointerDepth(), List.of(), type.handleTarget(), type.funcptrReturnType(), type.funcptrParamTypes()));
         }
         return typeElementSize(type);
     }
@@ -1177,7 +1250,10 @@ public final class SemanticAnalyzer {
         if (type.isAggregateValue()) {
             return aggregateStorageSize(type);
         }
-        if (type.pointerDepth() == 0 && !type.isArray() && type.aggregateKind() == null && type.name().equals("handle")) {
+        if (type.isHandle()) {
+            return 4;
+        }
+        if (type.isFuncPtr()) {
             return 4;
         }
         if (type.pointerDepth() > 0) {
@@ -1222,7 +1298,10 @@ public final class SemanticAnalyzer {
         if (type.isAggregateValue()) {
             return aggregateStorageAlignment(type);
         }
-        if (type.pointerDepth() == 0 && !type.isArray() && type.aggregateKind() == null && type.name().equals("handle")) {
+        if (type.isHandle()) {
+            return 2;
+        }
+        if (type.isFuncPtr()) {
             return 2;
         }
         if (type.pointerDepth() > 0) {
@@ -1304,7 +1383,8 @@ public final class SemanticAnalyzer {
         }
 
         private static ExpressionInfo forFunction(FunctionType functionType) {
-            return new ExpressionInfo(functionType.returnType(), false, false, true);
+            SemanticType funcptrType = SemanticType.funcptr(functionType.returnType(), functionType.parameters());
+            return new ExpressionInfo(funcptrType, false, false, true);
         }
     }
 
@@ -1318,15 +1398,25 @@ public final class SemanticAnalyzer {
         AggregateKind aggregateKind,
         int pointerDepth,
         List<Integer> arrayLengths,
-        AggregateKey handleTarget
+        AggregateKey handleTarget,
+        SemanticType funcptrReturnType,
+        List<SemanticType> funcptrParamTypes
     ) {
+        public SemanticType(String name, AggregateKind aggregateKind, int pointerDepth, List<Integer> arrayLengths, AggregateKey handleTarget) {
+            this(name, aggregateKind, pointerDepth, arrayLengths, handleTarget, null, List.of());
+        }
+
         private static SemanticType scalar(String name) {
             return new SemanticType(name, null, 0, List.of(), null);
         }
 
+        private static SemanticType funcptr(SemanticType returnType, List<SemanticType> paramTypes) {
+            return new SemanticType("funcptr", null, 0, List.of(), null, returnType, paramTypes);
+        }
+
         private SemanticType decayIfNeeded(boolean decayArrays) {
             if (decayArrays && isArray()) {
-                return new SemanticType(name, aggregateKind, pointerDepth + 1, List.of(), handleTarget);
+                return new SemanticType(name, aggregateKind, pointerDepth + 1, List.of(), handleTarget, funcptrReturnType, funcptrParamTypes);
             }
             return this;
         }
@@ -1339,8 +1429,12 @@ public final class SemanticAnalyzer {
             return aggregateKind == null && name.equals("handle");
         }
 
+        private boolean isFuncPtr() {
+            return aggregateKind == null && name.equals("funcptr");
+        }
+
         private boolean isPointerLike() {
-            return pointerDepth > 0 || isArray() || isHandle();
+            return pointerDepth > 0 || isArray() || isHandle() || isFuncPtr();
         }
 
         private boolean isAggregateValue() {
@@ -1348,7 +1442,7 @@ public final class SemanticAnalyzer {
         }
 
         private boolean isPlainVoid() {
-            return aggregateKind == null && handleTarget == null && name.equals("void") && pointerDepth == 0 && !isArray();
+            return aggregateKind == null && handleTarget == null && name.equals("void") && pointerDepth == 0 && !isArray() && !isFuncPtr();
         }
 
         private boolean isNumeric() {
@@ -1356,22 +1450,23 @@ public final class SemanticAnalyzer {
                 && handleTarget == null
                 && pointerDepth == 0
                 && !isArray()
+                && !isFuncPtr()
                 && (name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("double"));
         }
 
         private boolean isScalar() {
-            return isNumeric() || pointerDepth > 0 || isHandle();
+            return isNumeric() || pointerDepth > 0 || isHandle() || isFuncPtr();
         }
 
         private SemanticType elementType() {
             if (isArray()) {
                 if (arrayLengths.size() == 1) {
-                    return new SemanticType(name, aggregateKind, pointerDepth, List.of(), handleTarget);
+                    return new SemanticType(name, aggregateKind, pointerDepth, List.of(), handleTarget, funcptrReturnType, funcptrParamTypes);
                 }
-                return new SemanticType(name, aggregateKind, pointerDepth, arrayLengths.subList(1, arrayLengths.size()), handleTarget);
+                return new SemanticType(name, aggregateKind, pointerDepth, arrayLengths.subList(1, arrayLengths.size()), handleTarget, funcptrReturnType, funcptrParamTypes);
             }
             if (pointerDepth > 0) {
-                return new SemanticType(name, aggregateKind, pointerDepth - 1, List.of(), handleTarget);
+                return new SemanticType(name, aggregateKind, pointerDepth - 1, List.of(), handleTarget, funcptrReturnType, funcptrParamTypes);
             }
             if (isHandle()) {
                 if (handleTarget != null) {
@@ -1379,11 +1474,14 @@ public final class SemanticAnalyzer {
                 }
                 return new SemanticType("char", null, 0, List.of(), null);
             }
+            if (isFuncPtr()) {
+                return new SemanticType("void", null, 0, List.of(), null);
+            }
             throw new IllegalStateException("Type is not indexable or dereferenceable");
         }
 
         private SemanticType addressOf() {
-            return new SemanticType(name, aggregateKind, pointerDepth + 1, List.of(), handleTarget);
+            return new SemanticType(name, aggregateKind, pointerDepth + 1, List.of(), handleTarget, funcptrReturnType, funcptrParamTypes);
         }
 
         private AggregateKey aggregateKey() {
@@ -1411,10 +1509,22 @@ public final class SemanticAnalyzer {
             if (!name.equals(other.name)) {
                 return false;
             }
-            if (!isHandle()) {
-                return true;
+            if (isHandle()) {
+                return handleTarget == null || other.handleTarget == null || handleTarget.equals(other.handleTarget);
             }
-            return handleTarget == null || other.handleTarget == null || handleTarget.equals(other.handleTarget);
+            if (isFuncPtr()) {
+                if (other.isFuncPtr()) {
+                    if (funcptrReturnType == null || other.funcptrReturnType == null) return true;
+                    if (!funcptrReturnType.sameExactType(other.funcptrReturnType)) return false;
+                    if (funcptrParamTypes.size() != other.funcptrParamTypes.size()) return false;
+                    for (int i = 0; i < funcptrParamTypes.size(); i++) {
+                        if (!funcptrParamTypes.get(i).sameExactType(other.funcptrParamTypes.get(i))) return false;
+                    }
+                    return true;
+                }
+                return false;
+            }
+            return true;
         }
 
         private boolean isComparableWith(SemanticType other) {
@@ -1428,7 +1538,16 @@ public final class SemanticAnalyzer {
 
         private String describe() {
             StringBuilder builder = new StringBuilder();
-            if (handleTarget != null) {
+            if (funcptrReturnType != null) {
+                builder.append("funcptr<");
+                builder.append(funcptrReturnType.describe());
+                builder.append("(");
+                for (int i = 0; i < funcptrParamTypes.size(); i++) {
+                    if (i > 0) builder.append(", ");
+                    builder.append(funcptrParamTypes.get(i).describe());
+                }
+                builder.append(")>");
+            } else if (handleTarget != null) {
                 builder.append("handle<").append(handleTarget.describe()).append('>');
             } else if (aggregateKind != null) {
                 builder.append(aggregateKind.keyword()).append(' ').append(name);

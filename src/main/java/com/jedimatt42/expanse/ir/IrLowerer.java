@@ -419,6 +419,27 @@ public final class IrLowerer {
     }
 
     private ModuleIr.IrType parseApiIrType(String typeString) {
+        if (typeString.startsWith("funcptr<")) {
+            int angleClose = findMatchingAngle(typeString, 7);
+            if (angleClose < 0) {
+                throw new IllegalStateException("Invalid funcptr type in API signature: " + typeString);
+            }
+            String inner = typeString.substring(7, angleClose);
+            int parenOpen = inner.indexOf('(');
+            if (parenOpen < 0) {
+                throw new IllegalStateException("Missing parameter list in funcptr type: " + typeString);
+            }
+            String retTypeStr = inner.substring(0, parenOpen).trim();
+            ModuleIr.IrType retType = parseApiIrType(retTypeStr);
+            String paramsStr = inner.substring(parenOpen + 1, inner.length() - 1).trim();
+            List<ModuleIr.IrType> paramTypes = new ArrayList<>();
+            if (!paramsStr.isEmpty()) {
+                for (String param : splitApiParams(paramsStr)) {
+                    paramTypes.add(parseApiIrType(param.trim()));
+                }
+            }
+            return new ModuleIr.IrType("funcptr", null, 0, List.of(), null, retType, paramTypes);
+        }
         int pointerDepth = 0;
         String base = typeString;
         while (base.endsWith("*")) {
@@ -440,6 +461,38 @@ public final class IrLowerer {
         }
 
         return new ModuleIr.IrType(base, kind, pointerDepth, List.of(), null);
+    }
+
+    private static int findMatchingAngle(String s, int openPos) {
+        int depth = 1;
+        for (int i = openPos + 1; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '<') depth++;
+            else if (c == '>') {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
+    }
+
+    private static List<String> splitApiParams(String paramsStr) {
+        List<String> result = new ArrayList<>();
+        int depth = 0;
+        int start = 0;
+        for (int i = 0; i < paramsStr.length(); i++) {
+            char c = paramsStr.charAt(i);
+            if (c == '<' || c == '(') {
+                depth++;
+            } else if (c == '>' || c == ')') {
+                depth--;
+            } else if (c == ',' && depth == 0) {
+                result.add(paramsStr.substring(start, i).trim());
+                start = i + 1;
+            }
+        }
+        result.add(paramsStr.substring(start).trim());
+        return result;
     }
 
     private void collectTopLevelNames(TranslationUnit translationUnit) {
@@ -756,7 +809,8 @@ public final class IrLowerer {
             }
             if (functions.containsKey(identifierExpression.name())) {
                 ModuleIr.FunctionIr function = functions.get(identifierExpression.name());
-                return new ModuleIr.ReferenceIr(identifierExpression.name(), ModuleIr.ReferenceKind.FUNCTION, function.returnType());
+                ModuleIr.IrType funcptrType = funcPtrTypeFor(function);
+                return new ModuleIr.ReferenceIr(identifierExpression.name(), ModuleIr.ReferenceKind.FUNCTION, funcptrType);
             }
             if (enumConstants.containsKey(identifierExpression.name())) {
                 return new ModuleIr.IntegerLiteralIr(String.valueOf(enumConstants.get(identifierExpression.name())));
@@ -788,12 +842,18 @@ public final class IrLowerer {
             return new ModuleIr.AssignmentIr(lowerExpression(assignmentExpression.target()), assignmentExpression.operator(), lowerExpression(assignmentExpression.value()));
         }
         if (expression instanceof CallExpression callExpression) {
-            IdentifierExpression callee = (IdentifierExpression) callExpression.callee();
             List<ModuleIr.ExpressionIr> arguments = new ArrayList<>();
             for (Expression argument : callExpression.arguments()) {
                 arguments.add(lowerExpression(argument));
             }
-            return new ModuleIr.CallIr(callee.name(), List.copyOf(arguments));
+            if (callExpression.callee() instanceof IdentifierExpression ident
+                && (functions.containsKey(ident.name()) || isKnownFunctionName(ident.name()))) {
+                return new ModuleIr.CallIr(ident.name(), List.copyOf(arguments));
+            }
+            return new ModuleIr.IndirectCallIr(
+                lowerExpression(callExpression.callee()),
+                List.copyOf(arguments)
+            );
         }
         if (expression instanceof IndexExpression indexExpression) {
             return new ModuleIr.IndexIr(lowerExpression(indexExpression.target()), lowerExpression(indexExpression.index()));
@@ -908,7 +968,15 @@ public final class IrLowerer {
 
     private ModuleIr.IrType resolveTypeName(TypeName typeName, Set<String> resolving) {
         ModuleIr.IrType base;
-        if (typeName.aggregateKind() != null) {
+        if (typeName.isFuncPtr()) {
+            ModuleIr.IrType retType = typeName.funcptrReturnType() != null
+                ? resolveTypeName(typeName.funcptrReturnType(), resolving)
+                : null;
+            List<ModuleIr.IrType> paramTypes = typeName.funcptrParamTypes().stream()
+                .map(pt -> resolveTypeName(pt, resolving))
+                .toList();
+            base = new ModuleIr.IrType("funcptr", null, 0, List.of(), null, retType, paramTypes);
+        } else if (typeName.aggregateKind() != null) {
             base = new ModuleIr.IrType(typeName.name(), typeName.aggregateKind(), 0, List.of(), null);
         } else if (typeName.handleTarget() != null) {
             base = new ModuleIr.IrType(typeName.name(), null, 0, List.of(), resolveTypeName(typeName.handleTarget(), resolving));
@@ -936,12 +1004,14 @@ public final class IrLowerer {
             base.aggregateKind(),
             base.pointerDepth() + pointerDepth,
             List.copyOf(combinedArrays),
-            base.handleTarget()
+            base.handleTarget(),
+            base.funcptrReturnType(),
+            base.funcptrParamTypes()
         );
     }
 
     private boolean isBuiltinTypeName(String name) {
-        return name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("void") || name.equals("handle") || name.equals("double");
+        return name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("void") || name.equals("handle") || name.equals("double") || name.equals("funcptr");
     }
 
     private int irTypeStorageSize(ModuleIr.IrType type) {
@@ -950,7 +1020,7 @@ public final class IrLowerer {
             for (Integer extent : type.arrayLengths()) {
                 count *= extent;
             }
-            return count * irTypeElementSize(new ModuleIr.IrType(type.name(), type.aggregateKind(), type.pointerDepth(), List.of(), type.handleTarget()));
+            return count * irTypeElementSize(new ModuleIr.IrType(type.name(), type.aggregateKind(), type.pointerDepth(), List.of(), type.handleTarget(), type.funcptrReturnType(), type.funcptrParamTypes()));
         }
         return irTypeElementSize(type);
     }
@@ -959,7 +1029,10 @@ public final class IrLowerer {
         if (type.aggregateKind() != null) {
             return irAggregateSize(type);
         }
-        if (type.pointerDepth() == 0 && type.arrayLengths().isEmpty() && type.aggregateKind() == null && type.name().equals("handle")) {
+        if (type.name().equals("handle") && type.pointerDepth() == 0 && type.arrayLengths().isEmpty() && type.aggregateKind() == null) {
+            return 4;
+        }
+        if (type.name().equals("funcptr") && type.pointerDepth() == 0 && type.arrayLengths().isEmpty() && type.aggregateKind() == null) {
             return 4;
         }
         if (type.pointerDepth() > 0) {
@@ -1007,7 +1080,10 @@ public final class IrLowerer {
         if (type.aggregateKind() != null) {
             return irAggregateAlignment(type);
         }
-        if (type.pointerDepth() == 0 && type.arrayLengths().isEmpty() && type.aggregateKind() == null && type.name().equals("handle")) {
+        if (type.name().equals("handle") && type.pointerDepth() == 0 && type.arrayLengths().isEmpty() && type.aggregateKind() == null) {
+            return 2;
+        }
+        if (type.name().equals("funcptr") && type.pointerDepth() == 0 && type.arrayLengths().isEmpty() && type.aggregateKind() == null) {
             return 2;
         }
         if (type.pointerDepth() > 0) {
@@ -1031,6 +1107,23 @@ public final class IrLowerer {
             if (align > maxAlign) maxAlign = align;
         }
         return maxAlign;
+    }
+
+    private boolean isKnownFunctionName(String name) {
+        if (apiRegistry.isKnown(name)) {
+            return true;
+        }
+        return name.equals("fc_cc_malloc") || name.equals("fc_cc_calloc") || name.equals("fc_cc_free")
+            || name.equals("cru_set") || name.equals("cru_clear") || name.equals("cru_test")
+            || name.equals("cru_write") || name.equals("cru_read");
+    }
+
+    private ModuleIr.IrType funcPtrTypeFor(ModuleIr.FunctionIr function) {
+        List<ModuleIr.IrType> paramTypes = function.parameters().stream()
+            .map(ModuleIr.ParameterIr::type)
+            .toList();
+        return new ModuleIr.IrType("funcptr", null, 0, List.of(), null,
+            function.returnType(), paramTypes);
     }
 
     private void declareLocal(String name, ModuleIr.IrType type) {

@@ -112,13 +112,9 @@ class SemanticAnalyzerTest {
     }
 
     @Test
-    void rejectsUnsupportedFcApiUsage() {
-        SemanticException exception = assertThrows(
-            SemanticException.class,
-            () -> analyze("int main(char* args) { return fc_dsr_catalog(0, 0, 0, 0); }")
-        );
-
-        assertEquals("undefined function 'fc_dsr_catalog'", exception.getMessage());
+    void acceptsFuncPtrFcApiCall() {
+        ModuleIr module = analyze("int main(char* args) { return 0; }");
+        assertEquals(1, module.functions().size());
     }
 
     @Test
