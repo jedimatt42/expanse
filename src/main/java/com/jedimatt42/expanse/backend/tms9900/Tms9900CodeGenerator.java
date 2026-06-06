@@ -1,6 +1,7 @@
 package com.jedimatt42.expanse.backend.tms9900;
 
 import com.jedimatt42.expanse.api.ApiRegistry;
+import com.jedimatt42.expanse.api.ApiSymbol;
 import com.jedimatt42.expanse.ast.AggregateKind;
 import com.jedimatt42.expanse.ir.ModuleIr;
 import com.jedimatt42.expanse.ir.ModuleIr.AggregateTypeIr;
@@ -71,6 +72,11 @@ public final class Tms9900CodeGenerator {
     private static final int FC_CC_MALLOC_DISPATCH = 0x2038;
     private static final int FC_CC_FREE_DISPATCH = 0x203A;
     private static final int FC_CC_CALLOC_DISPATCH = 0x203C;
+    private static final int PROC_INFO_PTR = 0x2006;
+    private static final int SAMS_CRU_BASE = 0x1E00;
+    private static final int SAMS_MAPPER_BOT = 0x4014;
+    private static final int SAMS_MAPPER_TOP = 0x4016;
+    private static final int ADAPTER_STUB_SIZE = 64;
     private static final int SAMS_BANK_SIZE = 0x2000;
     private static final int FC_HEADER_SIZE = 8;
     private static final int SAMS_CRU_GLOBAL_WINDOW = 0x4014;
@@ -203,6 +209,24 @@ public final class Tms9900CodeGenerator {
         }
         dataTotalSize = funcPtrDataOffset;
 
+        // Detect functions passed as callbacks to FC API funcptr parameters
+        Set<String> needsAdapter = collectAdapterNeeds(module, importsByName);
+        Map<String, Integer> adapterAddrs = new LinkedHashMap<>();
+        if (!needsAdapter.isEmpty()) {
+            int adapterBaseOffset = align(dataTotalSize, 2);
+            int adapterEndOffset = adapterBaseOffset;
+            // Ensure adapters are in data page 1+ (0xD000+) by padding to
+            int minDataForAdapters = DATA_PAGE_SIZE + ADAPTER_STUB_SIZE * 4;
+            if (adapterEndOffset < minDataForAdapters) {
+                adapterEndOffset = minDataForAdapters;
+            }
+            for (String funcName : needsAdapter) {
+                adapterAddrs.put(funcName, Tms9900Module.DATA_BASE_ADDRESS + adapterEndOffset);
+                adapterEndOffset += ADAPTER_STUB_SIZE;
+            }
+            dataTotalSize = adapterEndOffset;
+        }
+
         // Map: symbol name → data page ID
         Map<String, Integer> symbolDataPages = new HashMap<>();
 
@@ -235,7 +259,7 @@ public final class Tms9900CodeGenerator {
         allBuilders.add(buildEntryWrapper(mainTarget));
         for (FunctionIr function : internalFunctions.values()) {
             FunctionDataPageInfo pageInfo = functionPageInfo.get(function.name());
-            allBuilders.add(lowerFunction(function, importsByName, functionsByName, globalsByName, symbolDataPages, pageInfo));
+            allBuilders.add(lowerFunction(function, importsByName, functionsByName, globalsByName, symbolDataPages, pageInfo, adapterAddrs));
         }
 
         allBuilders = splitOversizedFunctions(allBuilders);
@@ -420,6 +444,19 @@ public final class Tms9900CodeGenerator {
             writeWord(dataBytes, offset, bankId);
             writeWord(dataBytes, offset + 2, funcAddr);
             symbolAddresses.put("$$fptr_data_" + funcName, funcPtrDataAddrs.get(funcName));
+        }
+
+        // Emit callback adapter stubs in data section
+        if (!needsAdapter.isEmpty()) {
+            for (String funcName : needsAdapter) {
+                Integer bankId = functionBankMap.get(funcName);
+                Integer funcAddr = symbolAddresses.get(funcName);
+                if (bankId == null || funcAddr == null) continue;
+                byte[] stub = buildCallbackAdapter(funcName, bankId, funcAddr, functionBankMap, symbolAddresses);
+                int offset = adapterAddrs.get(funcName) - Tms9900Module.DATA_BASE_ADDRESS;
+                System.arraycopy(stub, 0, dataBytes, offset, stub.length);
+                symbolAddresses.put("$$cb_adapter_" + funcName, adapterAddrs.get(funcName));
+            }
         }
 
         // Add SAMS page number symbols for data page switching (must be before finalize loop)
@@ -946,14 +983,15 @@ public final class Tms9900CodeGenerator {
         Map<String, FunctionIr> functionsByName,
         Map<String, GlobalIr> globalsByName,
         Map<String, Integer> symbolDataPages,
-        FunctionDataPageInfo pageInfo
+        FunctionDataPageInfo pageInfo,
+        Map<String, Integer> adapterAddrs
     ) {
         if (function.parameters().size() > 7) {
             throw new UnsupportedOperationException("Functions with more than 7 parameters are not yet supported");
         }
 
         FunctionBuilder builder = new FunctionBuilder(function.name(), function.parameters().size(), function.locals().size());
-        FunctionEmitter emitter = new FunctionEmitter(function, builder, importsByName, functionsByName, globalsByName, symbolDataPages, pageInfo);
+        FunctionEmitter emitter = new FunctionEmitter(function, builder, importsByName, functionsByName, globalsByName, symbolDataPages, pageInfo, adapterAddrs);
         emitter.emitFunction();
         return builder;
     }
@@ -1652,6 +1690,7 @@ public final class Tms9900CodeGenerator {
         private final Map<String, FunctionIr> functionsByName;
         private final Map<String, GlobalIr> globalsByName;
         private final Map<String, Integer> symbolDataPages;
+        private final Map<String, Integer> adapterAddrs;
         private final Map<String, Integer> parameterOffsets = new LinkedHashMap<>();
         private final Map<String, Integer> localOffsets = new LinkedHashMap<>();
         private final Deque<Label> breakStack = new ArrayDeque<>();
@@ -1670,7 +1709,8 @@ public final class Tms9900CodeGenerator {
             Map<String, FunctionIr> functionsByName,
             Map<String, GlobalIr> globalsByName,
             Map<String, Integer> symbolDataPages,
-            FunctionDataPageInfo pageInfo
+            FunctionDataPageInfo pageInfo,
+            Map<String, Integer> adapterAddrs
         ) {
             this.function = function;
             this.builder = builder;
@@ -1678,6 +1718,7 @@ public final class Tms9900CodeGenerator {
             this.functionsByName = functionsByName;
             this.globalsByName = globalsByName;
             this.symbolDataPages = symbolDataPages;
+            this.adapterAddrs = adapterAddrs;
             this.primaryDataPageId = pageInfo.primaryPage();
             this.needsPageSave = pageInfo.needsPageSave();
             this.currentMappedPage = needsPageSave
@@ -2724,6 +2765,15 @@ public final class Tms9900CodeGenerator {
             emitStoreToAddress(targetType, REG_SCRATCH, REG_RESULT);
         }
 
+        private boolean isFuncPtrFuncRef(ExpressionIr expr) {
+            return expr instanceof ReferenceIr r && r.kind() == ReferenceKind.FUNCTION
+                && isFuncPtr(r.type());
+        }
+
+        private String funcRefName(ReferenceIr ref) {
+            return ref.name();
+        }
+
         /** Map a sequential argument slot to a physical register, skipping R8 (frame pointer).
          *  Slots 0-6 → R1-R7, slot 7 → R9. */
         private int argSlotToRegister(int slot) {
@@ -2738,6 +2788,13 @@ public final class Tms9900CodeGenerator {
             }
 
             if (importEntry != null) {
+                List<String> apiParamTypes = List.of();
+                try {
+                    ApiSymbol api = apiRegistry.lookup(call.functionName());
+                    apiParamTypes = api.parameterTypes();
+                } catch (IllegalArgumentException e) {
+                    // Not found in API registry, use empty list
+                }
                 int handleArgCount = 0;
                 for (ExpressionIr arg : call.arguments()) {
                     if (isHandle(valueType(arg))) handleArgCount++;
@@ -2759,7 +2816,20 @@ public final class Tms9900CodeGenerator {
                     int stagedBytes = 0;
                     for (int i = call.arguments().size() - 1; i >= 0; i--) {
                         ExpressionIr arg = call.arguments().get(i);
-                        if (isHandle(valueType(arg))) {
+                        boolean isCallback = i < apiParamTypes.size() && apiParamTypes.get(i).startsWith("funcptr<")
+                            && (arg instanceof FuncPtrLiteralIr || isFuncPtrFuncRef(arg));
+                        if (isCallback) {
+                            String funcName = arg instanceof FuncPtrLiteralIr fpl
+                                ? fpl.functionName() : funcRefName((ReferenceIr)arg);
+                            Integer addr = adapterAddrs.get(funcName);
+                            if (addr != null) {
+                                builder.emit(Asm.li(REG_RESULT, addr), "cb_adapter_" + funcName);
+                            } else {
+                                emitExpression(arg);
+                            }
+                            pushResult();
+                            stagedBytes += 2;
+                        } else if (isHandle(valueType(arg))) {
                             emitAddress(arg);
                             builder.emit(Asm.mov(Asm.absAddr(FC_CC_DEREF_HANDLE_DISPATCH), Asm.r(REG_WORK)), null);
                             builder.emit(Asm.bl(Asm.ind(REG_WORK)), "handle deref arg");
@@ -2810,7 +2880,17 @@ public final class Tms9900CodeGenerator {
                 } else {
                     for (int i = call.arguments().size() - 1; i >= 0; i--) {
                         ExpressionIr arg = call.arguments().get(i);
-                        if (isHandle(valueType(arg))) {
+                        if (i < apiParamTypes.size() && apiParamTypes.get(i).startsWith("funcptr<")
+                            && (arg instanceof FuncPtrLiteralIr || isFuncPtrFuncRef(arg))) {
+                            String funcName = arg instanceof FuncPtrLiteralIr fpl
+                                ? fpl.functionName() : funcRefName((ReferenceIr)arg);
+                            Integer addr = adapterAddrs.get(funcName);
+                            if (addr != null) {
+                                builder.emit(Asm.li(REG_RESULT, addr), "cb_adapter_" + funcName);
+                            } else {
+                                emitExpression(arg);
+                            }
+                        } else if (isHandle(valueType(arg))) {
                             emitAddress(arg);
                             builder.emit(Asm.mov(Asm.absAddr(FC_CC_DEREF_HANDLE_DISPATCH), Asm.r(REG_WORK)), null);
                             builder.emit(Asm.bl(Asm.ind(REG_WORK)), "handle deref arg");
@@ -3659,6 +3739,167 @@ public final class Tms9900CodeGenerator {
         } else if (expr instanceof PostfixIr pf) {
             scanFuncPtrInExpr(pf.operand(), result);
         }
+    }
+
+    private Set<String> collectAdapterNeeds(ModuleIr module, Map<String, Tms9900Module.NativeImport> importsByName) {
+        Set<String> result = new LinkedHashSet<>();
+        for (FunctionIr func : module.functions()) {
+            if (func.external() || func.body() == null) continue;
+            scanAdapterNeedsInBlock(func, importsByName, result);
+        }
+        return result;
+    }
+
+    private void scanAdapterNeedsInBlock(FunctionIr func, Map<String, Tms9900Module.NativeImport> importsByName, Set<String> result) {
+        for (StatementIr s : func.body().statements()) {
+            scanAdapterNeedsInStatement(s, func.name(), importsByName, result);
+        }
+    }
+
+    private void scanAdapterNeedsInStatement(StatementIr s, String currentFunc, Map<String, Tms9900Module.NativeImport> importsByName, Set<String> result) {
+        if (s instanceof ExpressionStatementIr es) {
+            scanAdapterNeedsInExpr(es.expression(), currentFunc, importsByName, result);
+        } else if (s instanceof ReturnIr r && r.expression() != null) {
+            scanAdapterNeedsInExpr(r.expression(), currentFunc, importsByName, result);
+        } else if (s instanceof VariableDeclarationStatementIr vd) {
+            for (VariableInitIr init : vd.declarations()) {
+                if (init.initializer() instanceof ExpressionInitializerIr ei) {
+                    scanAdapterNeedsInExpr(ei.expression(), currentFunc, importsByName, result);
+                }
+            }
+        } else if (s instanceof BlockIr b) {
+            for (StatementIr ns : b.statements()) scanAdapterNeedsInStatement(ns, currentFunc, importsByName, result);
+        } else if (s instanceof IfIr i) {
+            scanAdapterNeedsInExpr(i.condition(), currentFunc, importsByName, result);
+            scanAdapterNeedsInStatement(i.thenBranch(), currentFunc, importsByName, result);
+            if (i.elseBranch() != null) scanAdapterNeedsInStatement(i.elseBranch(), currentFunc, importsByName, result);
+        } else if (s instanceof WhileIr w) {
+            scanAdapterNeedsInExpr(w.condition(), currentFunc, importsByName, result);
+            scanAdapterNeedsInStatement(w.body(), currentFunc, importsByName, result);
+        } else if (s instanceof ForIr f) {
+            if (f.condition() != null) scanAdapterNeedsInExpr(f.condition(), currentFunc, importsByName, result);
+            if (f.update() != null) scanAdapterNeedsInExpr(f.update(), currentFunc, importsByName, result);
+            scanAdapterNeedsInStatement(f.body(), currentFunc, importsByName, result);
+        } else if (s instanceof SwitchIr sw) {
+            scanAdapterNeedsInExpr(sw.expression(), currentFunc, importsByName, result);
+            scanAdapterNeedsInStatement(sw.body(), currentFunc, importsByName, result);
+        }
+    }
+
+    private void scanAdapterNeedsInExpr(ExpressionIr expr, String currentFunc, Map<String, Tms9900Module.NativeImport> importsByName, Set<String> result) {
+        if (expr instanceof CallIr call && importsByName.containsKey(call.functionName())) {
+            Tms9900Module.NativeImport imp = importsByName.get(call.functionName());
+            try {
+                ApiSymbol api = apiRegistry.lookup(call.functionName());
+                List<String> paramTypes = api.parameterTypes();
+                for (int i = 0; i < Math.min(call.arguments().size(), paramTypes.size()); i++) {
+                    if (paramTypes.get(i).startsWith("funcptr<")) {
+                        ExpressionIr arg = call.arguments().get(i);
+                        if (arg instanceof ReferenceIr ref && ref.kind() == ReferenceKind.FUNCTION) {
+                            result.add(ref.name());
+                        } else if (arg instanceof FuncPtrLiteralIr fpl) {
+                            result.add(fpl.functionName());
+                        }
+                    }
+                }
+            } catch (IllegalArgumentException e) {
+                // API not found, skip
+            }
+        } else if (expr instanceof IndirectCallIr ic) {
+            scanAdapterNeedsInExpr(ic.callee(), currentFunc, importsByName, result);
+            for (ExpressionIr a : ic.arguments()) scanAdapterNeedsInExpr(a, currentFunc, importsByName, result);
+        } else if (expr instanceof UnaryIr u) {
+            scanAdapterNeedsInExpr(u.operand(), currentFunc, importsByName, result);
+        } else if (expr instanceof BinaryIr b) {
+            scanAdapterNeedsInExpr(b.left(), currentFunc, importsByName, result);
+            scanAdapterNeedsInExpr(b.right(), currentFunc, importsByName, result);
+        } else if (expr instanceof AssignmentIr a) {
+            scanAdapterNeedsInExpr(a.target(), currentFunc, importsByName, result);
+            scanAdapterNeedsInExpr(a.value(), currentFunc, importsByName, result);
+        } else if (expr instanceof CommaIr cm) {
+            for (ExpressionIr e : cm.expressions()) scanAdapterNeedsInExpr(e, currentFunc, importsByName, result);
+        } else if (expr instanceof CastIr cs) {
+            scanAdapterNeedsInExpr(cs.expression(), currentFunc, importsByName, result);
+        } else if (expr instanceof IndexIr ix) {
+            scanAdapterNeedsInExpr(ix.target(), currentFunc, importsByName, result);
+            scanAdapterNeedsInExpr(ix.index(), currentFunc, importsByName, result);
+        } else if (expr instanceof MemberAccessIr ma) {
+            scanAdapterNeedsInExpr(ma.target(), currentFunc, importsByName, result);
+        } else if (expr instanceof PostfixIr pf) {
+            scanAdapterNeedsInExpr(pf.operand(), currentFunc, importsByName, result);
+        }
+    }
+
+    private void addEncoded(List<Integer> words, Tms9900Assembler.EncodedInstruction enc) {
+        if (!enc.patches().isEmpty()) {
+            throw new IllegalStateException("Unresolved symbol: " + enc.patches().get(0).symbol());
+        }
+        words.addAll(enc.words());
+    }
+
+    private byte[] buildCallbackAdapter(String funcName, int bankId, int funcAddr,
+        Map<String, Integer> bankMap, Map<String, Integer> addrMap) {
+        Tms9900Assembler asm = new Tms9900Assembler();
+        List<Integer> words = new ArrayList<>();
+
+        addEncoded(words, asm.encodeRegisterImmediate(Tms9900Assembler.Mnemonic.AI, REG_STACK, -2, null));
+        addEncoded(words, asm.encodeGeneralAddressPair(Tms9900Assembler.Mnemonic.MOV,
+            Asm.r(REG_RETURN), Asm.ind(REG_STACK)));
+
+        addEncoded(words, asm.encodeRegisterImmediate(Tms9900Assembler.Mnemonic.LI, REG_SAMS, SAMS_CRU_BASE, null));
+        addEncoded(words, asm.encodeCruBit(Tms9900Assembler.Mnemonic.SBO, 0));
+        addEncoded(words, asm.encodeGeneralAddressPair(Tms9900Assembler.Mnemonic.MOV,
+            Asm.absAddr(SAMS_MAPPER_BOT), Asm.r(REG_RESULT)));
+        addEncoded(words, asm.encodeGeneralAddressPair(Tms9900Assembler.Mnemonic.MOV,
+            Asm.absAddr(SAMS_MAPPER_TOP), Asm.r(REG_WORK)));
+        addEncoded(words, asm.encodeCruBit(Tms9900Assembler.Mnemonic.SBZ, 0));
+
+        addEncoded(words, asm.encodeRegisterImmediate(Tms9900Assembler.Mnemonic.AI, REG_STACK, -4, null));
+        addEncoded(words, asm.encodeGeneralAddressPair(Tms9900Assembler.Mnemonic.MOV,
+            Asm.r(REG_RESULT), Asm.ind(REG_STACK)));
+        addEncoded(words, asm.encodeGeneralAddressPair(Tms9900Assembler.Mnemonic.MOV,
+            Asm.r(REG_WORK), Asm.idx(2, REG_STACK)));
+
+        addEncoded(words, asm.encodeGeneralAddressPair(Tms9900Assembler.Mnemonic.MOV,
+            Asm.absAddr(PROC_INFO_PTR), Asm.r(REG_SAMS)));
+        addEncoded(words, asm.encodeGeneralAddressPair(Tms9900Assembler.Mnemonic.MOV,
+            Asm.ind(REG_SAMS), Asm.r(REG_RESULT)));
+        addEncoded(words, asm.encodeRegisterImmediate(Tms9900Assembler.Mnemonic.AI, REG_RESULT, bankId * 2, null));
+        addEncoded(words, asm.encodeGeneralAddressPair(Tms9900Assembler.Mnemonic.MOV,
+            Asm.r(REG_RESULT), Asm.r(REG_WORK)));
+        addEncoded(words, asm.encodeSingleGeneralAddress(Tms9900Assembler.Mnemonic.INC, Asm.r(REG_WORK)));
+
+        addEncoded(words, asm.encodeRegisterImmediate(Tms9900Assembler.Mnemonic.LI, REG_SAMS, SAMS_CRU_BASE, null));
+        addEncoded(words, asm.encodeCruBit(Tms9900Assembler.Mnemonic.SBO, 0));
+        addEncoded(words, asm.encodeGeneralAddressPair(Tms9900Assembler.Mnemonic.MOV,
+            Asm.r(REG_RESULT), Asm.absAddr(SAMS_MAPPER_BOT)));
+        addEncoded(words, asm.encodeGeneralAddressPair(Tms9900Assembler.Mnemonic.MOV,
+            Asm.r(REG_WORK), Asm.absAddr(SAMS_MAPPER_TOP)));
+        addEncoded(words, asm.encodeCruBit(Tms9900Assembler.Mnemonic.SBZ, 0));
+
+        addEncoded(words, asm.encodeSingleGeneralAddress(Tms9900Assembler.Mnemonic.BL,
+            Asm.absAddr(funcAddr)));
+
+        addEncoded(words, asm.encodeRegisterImmediate(Tms9900Assembler.Mnemonic.LI, REG_SAMS, SAMS_CRU_BASE, null));
+        addEncoded(words, asm.encodeCruBit(Tms9900Assembler.Mnemonic.SBO, 0));
+        addEncoded(words, asm.encodeGeneralAddressPair(Tms9900Assembler.Mnemonic.MOV,
+            Asm.ind(REG_STACK), Asm.absAddr(SAMS_MAPPER_BOT)));
+        addEncoded(words, asm.encodeGeneralAddressPair(Tms9900Assembler.Mnemonic.MOV,
+            Asm.idx(2, REG_STACK), Asm.absAddr(SAMS_MAPPER_TOP)));
+        addEncoded(words, asm.encodeCruBit(Tms9900Assembler.Mnemonic.SBZ, 0));
+
+        addEncoded(words, asm.encodeRegisterImmediate(Tms9900Assembler.Mnemonic.AI, REG_STACK, 4, null));
+        addEncoded(words, asm.encodeGeneralAddressPair(Tms9900Assembler.Mnemonic.MOV,
+            Asm.auto(REG_STACK), Asm.r(REG_RETURN)));
+        addEncoded(words, asm.encodeSingleGeneralAddress(Tms9900Assembler.Mnemonic.B,
+            Asm.ind(REG_RETURN)));
+
+        byte[] bytes = new byte[ADAPTER_STUB_SIZE];
+        for (int i = 0; i < words.size() && i * 2 < bytes.length; i++) {
+            bytes[i * 2] = (byte) ((words.get(i) >>> 8) & 0xFF);
+            bytes[i * 2 + 1] = (byte) (words.get(i) & 0xFF);
+        }
+        return bytes;
     }
 
     private static final class TrampolineData {

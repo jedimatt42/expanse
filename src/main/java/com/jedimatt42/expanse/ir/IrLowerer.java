@@ -123,6 +123,7 @@ public final class IrLowerer {
             }
         }
 
+        declareFcApiAggregates(loweredAggregates);
         declareFcApiFunctions(loweredFunctions, calledFunctions);
         declareBuiltinFunctions(loweredFunctions, calledFunctions);
 
@@ -233,6 +234,155 @@ public final class IrLowerer {
                 collectCalledFromInitializer(nested, called);
             }
         }
+    }
+
+    private void declareFcApiAggregates(List<ModuleIr.AggregateTypeIr> loweredAggregates) {
+        var I = new ModuleIr.IrType("int", 0, List.of());
+        var C = new ModuleIr.IrType("char", 0, List.of());
+        var CP = new ModuleIr.IrType("char", 1, List.of());
+        var DSRP = new ModuleIr.IrType("DeviceServiceRoutine", AggregateKind.STRUCT, 1, List.of(), null);
+        var C8 = new ModuleIr.IrType("char", 0, List.of(8));
+        var C11 = new ModuleIr.IrType("char", 0, List.of(11));
+        var C256 = new ModuleIr.IrType("char", 0, List.of(256));
+
+        List<ModuleIr.AggregateMemberIr> mem;
+        var AK = AggregateKind.STRUCT;
+
+        // struct DeviceServiceRoutine
+        mem = List.of(
+            new ModuleIr.AggregateMemberIr("name", C8),
+            new ModuleIr.AggregateMemberIr("crubase", I),
+            new ModuleIr.AggregateMemberIr("addr", I),
+            new ModuleIr.AggregateMemberIr("unit", C),
+            new ModuleIr.AggregateMemberIr("cpuSup", I));
+        addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "DeviceServiceRoutine", mem));
+
+        // struct SystemInformation
+        mem = List.of(
+            new ModuleIr.AggregateMemberIr("dsrList", DSRP),
+            new ModuleIr.AggregateMemberIr("currentDsr", DSRP),
+            new ModuleIr.AggregateMemberIr("currentPath", CP),
+            new ModuleIr.AggregateMemberIr("vdp_io_buf", I));
+        addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "SystemInformation", mem));
+
+        // struct DisplayInformation
+        mem = List.of(
+            new ModuleIr.AggregateMemberIr("isPal", I),
+            new ModuleIr.AggregateMemberIr("vdp_type", I),
+            new ModuleIr.AggregateMemberIr("displayWidth", I),
+            new ModuleIr.AggregateMemberIr("displayHeight", I),
+            new ModuleIr.AggregateMemberIr("imageAddr", I),
+            new ModuleIr.AggregateMemberIr("patternAddr", I),
+            new ModuleIr.AggregateMemberIr("colorAddr", I),
+            new ModuleIr.AggregateMemberIr("spritePatternAddr", I));
+        addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "DisplayInformation", mem));
+
+        // struct SamsInformation
+        mem = List.of(
+            new ModuleIr.AggregateMemberIr("next_page", I),
+            new ModuleIr.AggregateMemberIr("total_pages", I));
+        addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "SamsInformation", mem));
+
+        // struct PAB
+        mem = List.of(
+            new ModuleIr.AggregateMemberIr("OpCode", C),
+            new ModuleIr.AggregateMemberIr("Status", C),
+            new ModuleIr.AggregateMemberIr("VDPBuffer", I),
+            new ModuleIr.AggregateMemberIr("RecordLength", C),
+            new ModuleIr.AggregateMemberIr("CharCount", C),
+            new ModuleIr.AggregateMemberIr("RecordNumber", I),
+            new ModuleIr.AggregateMemberIr("ScreenOffset", C),
+            new ModuleIr.AggregateMemberIr("NameLength", C),
+            new ModuleIr.AggregateMemberIr("pName", CP));
+        addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "PAB", mem));
+
+        // struct AddInfo
+        mem = List.of(
+            new ModuleIr.AggregateMemberIr("buffer", I),
+            new ModuleIr.AggregateMemberIr("first_sector", I),
+            new ModuleIr.AggregateMemberIr("flags", C),
+            new ModuleIr.AggregateMemberIr("recs_per_sec", C),
+            new ModuleIr.AggregateMemberIr("eof_offset", C),
+            new ModuleIr.AggregateMemberIr("rec_length", C),
+            new ModuleIr.AggregateMemberIr("records", I));
+        addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "AddInfo", mem));
+
+        // struct DirEntry
+        mem = List.of(
+            new ModuleIr.AggregateMemberIr("name", C11),
+            new ModuleIr.AggregateMemberIr("type", I),
+            new ModuleIr.AggregateMemberIr("sectors", I),
+            new ModuleIr.AggregateMemberIr("reclen", I),
+            new ModuleIr.AggregateMemberIr("ts_hour", C),
+            new ModuleIr.AggregateMemberIr("ts_min", C),
+            new ModuleIr.AggregateMemberIr("ts_second", C),
+            new ModuleIr.AggregateMemberIr("ts_year", I),
+            new ModuleIr.AggregateMemberIr("ts_month", C),
+            new ModuleIr.AggregateMemberIr("ts_day", C));
+        addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "DirEntry", mem));
+
+        // struct VolInfo
+        mem = List.of(
+            new ModuleIr.AggregateMemberIr("volname", C11),
+            new ModuleIr.AggregateMemberIr("total", I),
+            new ModuleIr.AggregateMemberIr("available", I),
+            new ModuleIr.AggregateMemberIr("timestamps", C),
+            new ModuleIr.AggregateMemberIr("dsr", DSRP));
+        addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "VolInfo", mem));
+
+        // struct DateTime
+        mem = List.of(
+            new ModuleIr.AggregateMemberIr("year", I),
+            new ModuleIr.AggregateMemberIr("month", C),
+            new ModuleIr.AggregateMemberIr("day", C),
+            new ModuleIr.AggregateMemberIr("hours", C),
+            new ModuleIr.AggregateMemberIr("minutes", C),
+            new ModuleIr.AggregateMemberIr("seconds", C),
+            new ModuleIr.AggregateMemberIr("pm", C),
+            new ModuleIr.AggregateMemberIr("dayOfWeek", C));
+        addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "DateTime", mem));
+
+        // struct LpcPlaybackCtx
+        mem = List.of(
+            new ModuleIr.AggregateMemberIr("addr", CP),
+            new ModuleIr.AggregateMemberIr("remaining", I));
+        addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "LpcPlaybackCtx", mem));
+
+        // struct MouseData
+        mem = List.of(
+            new ModuleIr.AggregateMemberIr("mx", C),
+            new ModuleIr.AggregateMemberIr("my", C),
+            new ModuleIr.AggregateMemberIr("buttons", C),
+            new ModuleIr.AggregateMemberIr("pointerx", I),
+            new ModuleIr.AggregateMemberIr("pointery", I));
+        addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "MouseData", mem));
+
+        // struct SocketBuffer
+        mem = List.of(
+            new ModuleIr.AggregateMemberIr("socket_id", I),
+            new ModuleIr.AggregateMemberIr("buffer", C256),
+            new ModuleIr.AggregateMemberIr("available", I),
+            new ModuleIr.AggregateMemberIr("lastline", C256),
+            new ModuleIr.AggregateMemberIr("loaded", I),
+            new ModuleIr.AggregateMemberIr("tls", I));
+        addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "SocketBuffer", mem));
+
+        // struct List
+        mem = List.of(
+            new ModuleIr.AggregateMemberIr("addr", CP),
+            new ModuleIr.AggregateMemberIr("end", CP),
+            new ModuleIr.AggregateMemberIr("ceiling", CP));
+        addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "List", mem));
+
+        // struct ListEntry
+        mem = List.of(
+            new ModuleIr.AggregateMemberIr("length", I));
+        addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "ListEntry", mem));
+    }
+
+    private void addAgg(List<ModuleIr.AggregateTypeIr> list, ModuleIr.AggregateTypeIr agg) {
+        aggregates.put(new AggregateKey(agg.kind(), agg.name()), agg);
+        list.add(agg);
     }
 
     private void declareFcApiFunctions(Map<String, ModuleIr.FunctionIr> loweredFunctions, Set<String> calledFunctions) {
@@ -424,7 +574,7 @@ public final class IrLowerer {
             if (angleClose < 0) {
                 throw new IllegalStateException("Invalid funcptr type in API signature: " + typeString);
             }
-            String inner = typeString.substring(7, angleClose);
+            String inner = typeString.substring(8, angleClose);
             int parenOpen = inner.indexOf('(');
             if (parenOpen < 0) {
                 throw new IllegalStateException("Missing parameter list in funcptr type: " + typeString);

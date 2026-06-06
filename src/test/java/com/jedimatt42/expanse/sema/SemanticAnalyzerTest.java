@@ -2,6 +2,7 @@ package com.jedimatt42.expanse.sema;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jedimatt42.expanse.ast.TranslationUnit;
 import com.jedimatt42.expanse.ir.ModuleIr;
@@ -188,7 +189,7 @@ class SemanticAnalyzerTest {
                 + "int main() { struct Node node; struct Node* p = &node; handle<struct Node> h; p->value = 7; return h->value + p->value; }"
         );
 
-        assertEquals(List.of("struct Node"), module.aggregateNames());
+        assertTrue(module.aggregateNames().contains("struct Node"));
         assertEquals(1, module.functionNames().size());
     }
 
@@ -264,8 +265,8 @@ class SemanticAnalyzerTest {
         assertEquals(true, module.globalNames().contains("ptr"));
         assertEquals(true, module.globalNames().contains("point"));
         assertEquals(true, module.globalNames().contains("ppoint"));
-        // Should have 1 aggregate (the struct)
-        assertEquals(1, module.aggregateNames().size());
+        // Should have 1 user aggregate plus 14 built-in FC API structs
+        assertEquals(15, module.aggregateNames().size());
         assertEquals(true, module.aggregateNames().contains("struct point_t"));
     }
 

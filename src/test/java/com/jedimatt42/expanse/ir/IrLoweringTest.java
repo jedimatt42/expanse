@@ -127,7 +127,7 @@ class IrLoweringTest {
                 + "int main() { struct Node node; struct Node* p = &node; return p->value; }"
         );
 
-        assertEquals(List.of("struct Node"), module.aggregateNames());
+        assertTrue(module.aggregateNames().contains("struct Node"));
         ModuleIr.AggregateTypeIr aggregate = module.aggregates().get(0);
         assertEquals("Node", aggregate.name());
         assertEquals(2, aggregate.members().size());
@@ -163,7 +163,7 @@ class IrLoweringTest {
                 + "int main() { point_t local_point; point_ptr_t p = &local_point; return p->x; }"
         );
 
-        assertEquals(List.of("struct point_t"), module.aggregateNames());
+        assertTrue(module.aggregateNames().contains("struct point_t"));
         assertEquals("point_t", module.globals().get(0).type().name());
         assertEquals(AggregateKind.STRUCT, module.globals().get(0).type().aggregateKind());
         assertEquals(1, module.globals().get(0).type().pointerDepth());

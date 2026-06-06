@@ -92,6 +92,7 @@ public final class SemanticAnalyzer {
         collectTypedefSymbols(translationUnit);
         collectEnumConstants(translationUnit);
         populateAggregateSymbols(translationUnit);
+        declareFcApiAggregates();
         declareFcApiFunctions();
         declareBuiltinFunctions();
         collectTopLevelSymbols(translationUnit);
@@ -103,6 +104,168 @@ public final class SemanticAnalyzer {
         return new IrLowerer(apiRegistry).lower(translationUnit);
     }
 
+    private void declareFcApiAggregates() {
+        SemanticType intTy = SemanticType.scalar("int");
+        SemanticType charTy = SemanticType.scalar("char");
+        SemanticType uintTy = SemanticType.scalar("int"); // unsigned int → int
+        SemanticType charPtr = new SemanticType("char", null, 1, List.of(), null);
+
+        Map<String, SemanticType> m;
+
+        // struct DeviceServiceRoutine { char[8] name; int crubase; unsigned int addr; char unit; int cpuSup; }
+        m = new LinkedHashMap<>();
+        m.put("name", new SemanticType("char", null, 0, List.of(8), null));
+        m.put("crubase", intTy);
+        m.put("addr", uintTy);
+        m.put("unit", charTy);
+        m.put("cpuSup", intTy);
+        aggregates.putIfAbsent(new AggregateKey(AggregateKind.STRUCT, "DeviceServiceRoutine"),
+            new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "DeviceServiceRoutine"), Map.copyOf(m)));
+
+        // struct SystemInformation { struct DeviceServiceRoutine* dsrList; struct DeviceServiceRoutine* currentDsr; const char* currentPath; unsigned int vdp_io_buf; }
+        m = new LinkedHashMap<>();
+        m.put("dsrList", new SemanticType("DeviceServiceRoutine", AggregateKind.STRUCT, 1, List.of(), null));
+        m.put("currentDsr", new SemanticType("DeviceServiceRoutine", AggregateKind.STRUCT, 1, List.of(), null));
+        m.put("currentPath", charPtr);
+        m.put("vdp_io_buf", uintTy);
+        aggregates.putIfAbsent(new AggregateKey(AggregateKind.STRUCT, "SystemInformation"),
+            new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "SystemInformation"), Map.copyOf(m)));
+
+        // struct DisplayInformation { int isPal; int vdp_type; int displayWidth; int displayHeight;
+        //     int imageAddr; int patternAddr; int colorAddr; int spritePatternAddr; }
+        m = new LinkedHashMap<>();
+        m.put("isPal", intTy);
+        m.put("vdp_type", intTy);
+        m.put("displayWidth", intTy);
+        m.put("displayHeight", intTy);
+        m.put("imageAddr", intTy);
+        m.put("patternAddr", intTy);
+        m.put("colorAddr", intTy);
+        m.put("spritePatternAddr", intTy);
+        aggregates.putIfAbsent(new AggregateKey(AggregateKind.STRUCT, "DisplayInformation"),
+            new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "DisplayInformation"), Map.copyOf(m)));
+
+        // struct SamsInformation { int next_page; int total_pages; }
+        m = new LinkedHashMap<>();
+        m.put("next_page", intTy);
+        m.put("total_pages", intTy);
+        aggregates.putIfAbsent(new AggregateKey(AggregateKind.STRUCT, "SamsInformation"),
+            new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "SamsInformation"), Map.copyOf(m)));
+
+        // struct PAB { unsigned char OpCode; unsigned char Status; unsigned int VDPBuffer;
+        //     unsigned char RecordLength; unsigned char CharCount; unsigned int RecordNumber;
+        //     unsigned char ScreenOffset; unsigned char NameLength; char* pName; }
+        m = new LinkedHashMap<>();
+        m.put("OpCode", charTy);
+        m.put("Status", charTy);
+        m.put("VDPBuffer", uintTy);
+        m.put("RecordLength", charTy);
+        m.put("CharCount", charTy);
+        m.put("RecordNumber", uintTy);
+        m.put("ScreenOffset", charTy);
+        m.put("NameLength", charTy);
+        m.put("pName", charPtr);
+        aggregates.putIfAbsent(new AggregateKey(AggregateKind.STRUCT, "PAB"),
+            new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "PAB"), Map.copyOf(m)));
+
+        // struct AddInfo { unsigned int buffer; unsigned int first_sector; unsigned char flags;
+        //     unsigned char recs_per_sec; unsigned char eof_offset; unsigned char rec_length; unsigned int records; }
+        m = new LinkedHashMap<>();
+        m.put("buffer", uintTy);
+        m.put("first_sector", uintTy);
+        m.put("flags", charTy);
+        m.put("recs_per_sec", charTy);
+        m.put("eof_offset", charTy);
+        m.put("rec_length", charTy);
+        m.put("records", uintTy);
+        aggregates.putIfAbsent(new AggregateKey(AggregateKind.STRUCT, "AddInfo"),
+            new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "AddInfo"), Map.copyOf(m)));
+
+        // struct DirEntry { char[11] name; int type; int sectors; int reclen;
+        //     char ts_hour; char ts_min; char ts_second; int ts_year; char ts_month; char ts_day; }
+        m = new LinkedHashMap<>();
+        m.put("name", new SemanticType("char", null, 0, List.of(11), null));
+        m.put("type", intTy);
+        m.put("sectors", intTy);
+        m.put("reclen", intTy);
+        m.put("ts_hour", charTy);
+        m.put("ts_min", charTy);
+        m.put("ts_second", charTy);
+        m.put("ts_year", intTy);
+        m.put("ts_month", charTy);
+        m.put("ts_day", charTy);
+        aggregates.putIfAbsent(new AggregateKey(AggregateKind.STRUCT, "DirEntry"),
+            new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "DirEntry"), Map.copyOf(m)));
+
+        // struct VolInfo { char[11] volname; int total; int available;
+        //     char timestamps; struct DeviceServiceRoutine* dsr; }
+        m = new LinkedHashMap<>();
+        m.put("volname", new SemanticType("char", null, 0, List.of(11), null));
+        m.put("total", intTy);
+        m.put("available", intTy);
+        m.put("timestamps", charTy);
+        m.put("dsr", new SemanticType("DeviceServiceRoutine", AggregateKind.STRUCT, 1, List.of(), null));
+        aggregates.putIfAbsent(new AggregateKey(AggregateKind.STRUCT, "VolInfo"),
+            new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "VolInfo"), Map.copyOf(m)));
+
+        // struct DateTime { unsigned int year; unsigned char month; unsigned char day;
+        //     unsigned char hours; unsigned char minutes; unsigned char seconds; unsigned char pm; unsigned char dayOfWeek; }
+        m = new LinkedHashMap<>();
+        m.put("year", uintTy);
+        m.put("month", charTy);
+        m.put("day", charTy);
+        m.put("hours", charTy);
+        m.put("minutes", charTy);
+        m.put("seconds", charTy);
+        m.put("pm", charTy);
+        m.put("dayOfWeek", charTy);
+        aggregates.putIfAbsent(new AggregateKey(AggregateKind.STRUCT, "DateTime"),
+            new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "DateTime"), Map.copyOf(m)));
+
+        // struct LpcPlaybackCtx { char* addr; int remaining; }
+        m = new LinkedHashMap<>();
+        m.put("addr", charPtr);
+        m.put("remaining", intTy);
+        aggregates.putIfAbsent(new AggregateKey(AggregateKind.STRUCT, "LpcPlaybackCtx"),
+            new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "LpcPlaybackCtx"), Map.copyOf(m)));
+
+        // struct MouseData { char mx; char my; char buttons; int pointerx; int pointery; }
+        m = new LinkedHashMap<>();
+        m.put("mx", charTy);
+        m.put("my", charTy);
+        m.put("buttons", charTy);
+        m.put("pointerx", intTy);
+        m.put("pointery", intTy);
+        aggregates.putIfAbsent(new AggregateKey(AggregateKind.STRUCT, "MouseData"),
+            new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "MouseData"), Map.copyOf(m)));
+
+        // struct SocketBuffer { unsigned int socket_id; char[256] buffer; int available;
+        //     char[256] lastline; int loaded; int tls; }
+        m = new LinkedHashMap<>();
+        m.put("socket_id", uintTy);
+        m.put("buffer", new SemanticType("char", null, 0, List.of(256), null));
+        m.put("available", intTy);
+        m.put("lastline", new SemanticType("char", null, 0, List.of(256), null));
+        m.put("loaded", intTy);
+        m.put("tls", intTy);
+        aggregates.putIfAbsent(new AggregateKey(AggregateKind.STRUCT, "SocketBuffer"),
+            new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "SocketBuffer"), Map.copyOf(m)));
+
+        // struct List { char* addr; char* end; char* ceiling; }
+        m = new LinkedHashMap<>();
+        m.put("addr", charPtr);
+        m.put("end", charPtr);
+        m.put("ceiling", charPtr);
+        aggregates.putIfAbsent(new AggregateKey(AggregateKind.STRUCT, "List"),
+            new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "List"), Map.copyOf(m)));
+
+        // struct ListEntry { int length; }
+        m = new LinkedHashMap<>();
+        m.put("length", intTy);
+        aggregates.putIfAbsent(new AggregateKey(AggregateKind.STRUCT, "ListEntry"),
+            new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "ListEntry"), Map.copyOf(m)));
+    }
+
     private void declareFcApiFunctions() {
         for (ApiSymbol api : apiRegistry.symbols()) {
             if (api.unsupported()) {
@@ -110,14 +273,30 @@ public final class SemanticAnalyzer {
             }
             List<SemanticType> paramTypes = new ArrayList<>();
             for (String paramTypeString : api.parameterTypes()) {
-                paramTypes.add(parseApiType(paramTypeString));
+                SemanticType ty = parseApiType(paramTypeString);
+                paramTypes.add(ty);
+                forwardDeclareApiStructs(ty);
             }
             SemanticType returnType = parseApiType(api.returnType());
+            forwardDeclareApiStructs(returnType);
             FunctionType functionType = new FunctionType(returnType, List.copyOf(paramTypes));
             functions.put(api.name(), new FunctionSymbol(api.name(), functionType, false));
             if (!api.name().startsWith("fc_")) {
                 functions.put("fc_" + api.name(), new FunctionSymbol("fc_" + api.name(), functionType, false));
             }
+        }
+    }
+
+    private void forwardDeclareApiStructs(SemanticType type) {
+        if (type.funcptrReturnType() != null) {
+            forwardDeclareApiStructs(type.funcptrReturnType());
+        }
+        for (SemanticType pt : type.funcptrParamTypes()) {
+            forwardDeclareApiStructs(pt);
+        }
+        AggregateKey key = type.aggregateKey();
+        if (key != null && !aggregates.containsKey(key)) {
+            aggregates.put(key, new AggregateSymbol(key, new LinkedHashMap<>()));
         }
     }
 
@@ -357,7 +536,7 @@ public final class SemanticAnalyzer {
             if (angleClose < 0) {
                 throw new IllegalStateException("Invalid funcptr type in API signature: " + typeString);
             }
-            String inner = typeString.substring(7, angleClose);
+            String inner = typeString.substring(8, angleClose);
             int parenOpen = inner.indexOf('(');
             if (parenOpen < 0) {
                 throw new IllegalStateException("Missing parameter list in funcptr type: " + typeString);
