@@ -1,4 +1,4 @@
 int main(char* args) {
-    fc_tputs("Hello from Expanse\n");
+    fc_term_puts("Hello from Expanse\n");
     return 0;
 }

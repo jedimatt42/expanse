@@ -44,11 +44,11 @@ class ParserTest {
 
     @Test
     void parsesFunctionDeclarationAndGlobalVariableDeclaration() {
-        TranslationUnit unit = parse("int fc_tputs(char* msg); int counter = 1, total[4];");
+        TranslationUnit unit = parse("int fc_term_puts(char* msg); int counter = 1, total[4];");
 
         FunctionDeclaration function = assertInstanceOf(FunctionDeclaration.class, unit.declarations().get(0));
         assertEquals("int", function.returnType().name());
-        assertEquals("fc_tputs", function.name());
+        assertEquals("fc_term_puts", function.name());
         assertEquals(1, function.parameters().size());
         assertEquals("char", function.parameters().get(0).type().name());
         assertEquals(1, function.parameters().get(0).declarator().pointerDepth());

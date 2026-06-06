@@ -209,7 +209,7 @@ Both callback‑based APIs are unmarked with proper funcptr parameter types:
 
 ```
 25 int dsr_catalog(struct DeviceServiceRoutine*, char*, funcptr<void(struct VolInfo*)>, funcptr<void(struct DirEntry*)>)
-73 void set_identify_hook(funcptr<void(int)>)
+73 void term_set_identify_hook(funcptr<void(int)>)
 ```
 
 ### `ApiRegistry`
@@ -223,7 +223,7 @@ recursively.
 ## Callback Adapters (Not Yet Implemented)
 
 When an Expanse function's address is passed to an FC API that expects a
-callback (e.g. `fc_set_identify_hook(myCb)`), the FC API stores the 16‑bit
+callback (e.g. `fc_term_set_identify_hook(myCb)`), the FC API stores the 16‑bit
 address and calls it later. At call‑back time, the SAMS code window
 (`0xA000‑0xBFFF`) may show any bank — not necessarily the callback's bank.
 
@@ -339,7 +339,7 @@ When a user passes an Expanse function to an FC API that expects a callback:
 ```c
 void myCallback(int flag) { ... }
 int main(char* args) {
-    fc_set_identify_hook(myCallback);
+    fc_term_set_identify_hook(myCallback);
 }
 ```
 
@@ -549,5 +549,5 @@ private static final int SAMS_TOP_ADDR = 0x4016;   // 0xB000 window
   for the bank value so R1 remains available for the first argument.
 - Callback adapters for FC API calls deferred. Design is specified above
   under "Callback Adapters (Not Yet Implemented)".
-- `dsr_catalog` and `set_identify_hook` unmarked and added to
+- `dsr_catalog` and `term_set_identify_hook` unmarked and added to
   `fc_api_signatures.txt` with funcptr parameter types.

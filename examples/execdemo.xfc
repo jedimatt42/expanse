@@ -1,7 +1,7 @@
 int main(char* args) {
-    fc_tputs("Launching editor...\n");
+    fc_term_puts("Launching editor...\n");
     // command lists drives
-    fc_exec("drives");
-    fc_tputs("Back from editor\n");
+    fc_exec_cmd("drives");
+    fc_term_puts("Back from editor\n");
     return 0;
 }

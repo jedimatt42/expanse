@@ -24,7 +24,7 @@ class CompilerCliTest {
 
         Files.writeString(
             source,
-            "int main(char* args) { fc_tputs(\"hi\\n\"); return 0; }",
+            "int main(char* args) { fc_term_puts(\"hi\\n\"); return 0; }",
             StandardCharsets.UTF_8
         );
 
@@ -44,7 +44,7 @@ class CompilerCliTest {
         Path source = tempDir.resolve("hello.xfc");
         Files.writeString(
             source,
-            "int main(char* args) { fc_tputs(\"hi\\n\"); return 0; }",
+            "int main(char* args) { fc_term_puts(\"hi\\n\"); return 0; }",
             StandardCharsets.UTF_8
         );
 
@@ -60,7 +60,7 @@ class CompilerCliTest {
 
         String dump = output.toString(StandardCharsets.UTF_8);
         assertTrue(dump.contains("module entryOffset=0x0000"));
-        assertTrue(dump.contains("fc_tputs ordinal=1"));
+        assertTrue(dump.contains("fc_term_puts ordinal=1"));
         assertTrue(dump.contains("MOV @>2000, R9 ; fc_api dispatch pointer"));
         assertTrue(dump.contains("BL *R9 ; fc_api"));
         assertTrue(dump.contains("\"hi\\n\""));

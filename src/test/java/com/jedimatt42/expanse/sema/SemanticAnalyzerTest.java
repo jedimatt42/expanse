@@ -22,12 +22,12 @@ class SemanticAnalyzerTest {
     void analyzesValidProgramAndProducesModuleSummary() {
         ModuleIr module = analyze(
             "int counter; "
-                + "int main(char* args) { int i = 0; while (i < 2) { fc_tputs(args); i = i + 1; } return i; }"
+                + "int main(char* args) { int i = 0; while (i < 2) { fc_term_puts(args); i = i + 1; } return i; }"
         );
 
         assertEquals(2, module.functionNames().size());
         assertEquals("main", module.functionNames().get(0));
-        assertEquals("fc_tputs", module.functionNames().get(1));
+        assertEquals("fc_term_puts", module.functionNames().get(1));
         assertEquals(1, module.globalNames().size());
         assertEquals("counter", module.globalNames().get(0));
     }
@@ -66,10 +66,10 @@ class SemanticAnalyzerTest {
     void rejectsWrongArgumentCount() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("int main() { fc_tputs(); }")
+            () -> analyze("int main() { fc_term_puts(); }")
         );
 
-        assertEquals("function 'fc_tputs' expects 1 arguments but received 0", exception.getMessage());
+        assertEquals("function 'fc_term_puts' expects 1 arguments but received 0", exception.getMessage());
     }
 
     @Test
@@ -106,10 +106,10 @@ class SemanticAnalyzerTest {
     void rejectsFcApiRedeclaration() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("void fc_tputs(char* msg); int main(char* args) { fc_tputs(\"hi\"); return 0; }")
+            () -> analyze("void fc_term_puts(char* msg); int main(char* args) { fc_term_puts(\"hi\"); return 0; }")
         );
 
-        assertEquals("FC API 'fc_tputs' is already available; no declaration needed", exception.getMessage());
+        assertEquals("FC API 'fc_term_puts' is already available; no declaration needed", exception.getMessage());
     }
 
     @Test
@@ -121,13 +121,13 @@ class SemanticAnalyzerTest {
     @Test
     void acceptsFcApiCallsWithoutDeclaration() {
         ModuleIr module = analyze(
-            "int main(char* args) { fc_tputs(\"hi\"); return fc_strlen(args); }"
+            "int main(char* args) { fc_term_puts(\"hi\"); return fc_str_len(args); }"
         );
 
         assertEquals(3, module.functionNames().size());
         assertEquals("main", module.functionNames().get(0));
-        assertEquals(true, module.functionNames().contains("fc_strlen"));
-        assertEquals(true, module.functionNames().contains("fc_tputs"));
+        assertEquals(true, module.functionNames().contains("fc_str_len"));
+        assertEquals(true, module.functionNames().contains("fc_term_puts"));
     }
 
     @Test

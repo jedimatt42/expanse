@@ -1,11 +1,11 @@
 int main(char* args) {
     double r;
-    fc_tputs("double07_neg start\n");
+    fc_term_puts("double07_neg start\n");
     r = -1.5;
-    fc_tputs("double07_neg result: ");
-    fc_tputs(fc_float2str(r));
-    fc_tputs("\n");
-    if ((int)r == -1) { fc_tputs("PASS\n"); return 0; }
-    fc_tputs("FAIL\n");
+    fc_term_puts("double07_neg result: ");
+    fc_term_puts(fc_str_from_float(r));
+    fc_term_puts("\n");
+    if ((int)r == -1) { fc_term_puts("PASS\n"); return 0; }
+    fc_term_puts("FAIL\n");
     return 1;
 }

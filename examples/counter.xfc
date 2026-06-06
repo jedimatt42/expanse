@@ -4,6 +4,6 @@ int main(char* args) {
     while (i < 5) {
         i = i + 1;
     }
-    fc_tputs("done\n");
+    fc_term_puts("done\n");
     return i;
 }

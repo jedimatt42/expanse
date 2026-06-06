@@ -1,12 +1,12 @@
 int main(char* args) {
     double v;
     int i;
-    fc_tputs("double01_lit start\n");
+    fc_term_puts("double01_lit start\n");
     v = 1.5;
-    fc_tputs(fc_float2str(v));
+    fc_term_puts(fc_str_from_float(v));
     i = (int)v;
-    fc_tputs("\ndouble01_lit after op\n");
-    if (i == 1) { fc_tputs("PASS\n"); return 0; }
-    fc_tputs("FAIL\n");
+    fc_term_puts("\ndouble01_lit after op\n");
+    if (i == 1) { fc_term_puts("PASS\n"); return 0; }
+    fc_term_puts("FAIL\n");
     return 1;
 }

@@ -2,37 +2,37 @@ int failures;
 
 void ae(char* l, int e, int a) {
     if (e == a) { return; }
-    fc_tputs("FAIL: "); fc_tputs(l); fc_tputs("\n");
+    fc_term_puts("FAIL: "); fc_term_puts(l); fc_term_puts("\n");
     failures = failures + 1;
 }
 
 void at(char* l, int a) {
     if (a) { return; }
-    fc_tputs("FAIL: "); fc_tputs(l); fc_tputs("\n");
+    fc_term_puts("FAIL: "); fc_term_puts(l); fc_term_puts("\n");
     failures = failures + 1;
 }
 
 void af(char* l, int a) {
     if (!a) { return; }
-    fc_tputs("FAIL: "); fc_tputs(l); fc_tputs("\n");
+    fc_term_puts("FAIL: "); fc_term_puts(l); fc_term_puts("\n");
     failures = failures + 1;
 }
 
 void adi(char* l, int e, double a) {
     int ai = (int)a;
     if (e == ai) { return; }
-    fc_tputs("FAIL: "); fc_tputs(l); fc_tputs("\n");
+    fc_term_puts("FAIL: "); fc_term_puts(l); fc_term_puts("\n");
     failures = failures + 1;
 }
 
 void test_arith() {
     double r;
-    r = 1.5; if ((int)r != 1) { fc_tputs("FAIL: lit\n"); failures++; }
-    r = 1.5+2.5; if ((int)r != 4) { fc_tputs("FAIL: add\n"); failures++; }
-    r = 2.5-1.5; if ((int)r != 1) { fc_tputs("FAIL: sub\n"); failures++; }
-    r = 1.5*2.0; if ((int)r != 3) { fc_tputs("FAIL: mul\n"); failures++; }
-    r = 6.0/2.0; if ((int)r != 3) { fc_tputs("FAIL: div\n"); failures++; }
-    r = -1.5; if ((int)r != -1) { fc_tputs("FAIL: neg\n"); failures++; }
+    r = 1.5; if ((int)r != 1) { fc_term_puts("FAIL: lit\n"); failures++; }
+    r = 1.5+2.5; if ((int)r != 4) { fc_term_puts("FAIL: add\n"); failures++; }
+    r = 2.5-1.5; if ((int)r != 1) { fc_term_puts("FAIL: sub\n"); failures++; }
+    r = 1.5*2.0; if ((int)r != 3) { fc_term_puts("FAIL: mul\n"); failures++; }
+    r = 6.0/2.0; if ((int)r != 3) { fc_term_puts("FAIL: div\n"); failures++; }
+    r = -1.5; if ((int)r != -1) { fc_term_puts("FAIL: neg\n"); failures++; }
 }
 
 void test_cmp() {
@@ -50,8 +50,8 @@ void test_casts() {
 
 void test_funcs() {
     double s;
-    s = da(1.5, 2.5); if ((int)s != 4) { fc_tputs("FAIL: da\n"); failures++; }
-    s = ds(5.0, 3.0); if ((int)s != 2) { fc_tputs("FAIL: ds\n"); failures++; }
+    s = da(1.5, 2.5); if ((int)s != 4) { fc_term_puts("FAIL: da\n"); failures++; }
+    s = ds(5.0, 3.0); if ((int)s != 2) { fc_term_puts("FAIL: ds\n"); failures++; }
 }
 
 void test_mixed() {
@@ -62,17 +62,17 @@ void test_mixed() {
 
 int main(char* args) {
     failures = 0;
-    fc_tputs("--- arith ---\n");
+    fc_term_puts("--- arith ---\n");
     test_arith();
-    fc_tputs("--- cmp ---\n");
+    fc_term_puts("--- cmp ---\n");
     test_cmp();
-    fc_tputs("--- casts ---\n");
+    fc_term_puts("--- casts ---\n");
     test_casts();
-    fc_tputs("--- funcs ---\n");
+    fc_term_puts("--- funcs ---\n");
     test_funcs();
-    fc_tputs("--- mixed ---\n");
+    fc_term_puts("--- mixed ---\n");
     test_mixed();
-    fc_tputs("done\n");
+    fc_term_puts("done\n");
     return failures;
 }
 

@@ -1,6 +1,6 @@
 int main(char* args) {
-    fc_tputs("Args: ");
-    fc_tputs(args);
-    fc_tputs("\n");
+    fc_term_puts("Args: ");
+    fc_term_puts(args);
+    fc_term_puts("\n");
     return 0;
 }

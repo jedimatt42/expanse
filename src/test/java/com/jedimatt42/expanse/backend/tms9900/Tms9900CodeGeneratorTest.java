@@ -23,12 +23,12 @@ class Tms9900CodeGeneratorTest {
     @Test
     void generatesNativeEntryCallAndLiteralData() {
         Tms9900Module module = generate(
-            "int main(char* args) { int status = 0; fc_tputs(\"hi\\n\"); return status; }"
+            "int main(char* args) { int status = 0; fc_term_puts(\"hi\\n\"); return status; }"
         );
 
         assertEquals(0, module.entryOffset());
         assertEquals(1, module.imports().size());
-        assertEquals("fc_tputs", module.imports().get(0).name());
+        assertEquals("fc_term_puts", module.imports().get(0).name());
         assertTrue(module.functions().stream().anyMatch(function -> function.name().equals("fc_main")));
         assertTrue(module.functions().stream().anyMatch(function -> function.name().equals("main")));
         assertEquals(1, module.stringLiterals().size());
@@ -245,7 +245,7 @@ class Tms9900CodeGeneratorTest {
     @Test
     void emitsHandleDerefForHandleArgToApiCall() {
         var apiFunc = new ModuleIr.FunctionIr(
-            "fc_tputs",
+            "fc_term_puts",
             new ModuleIr.IrType("void", 0, List.of()),
             List.of(new ModuleIr.ParameterIr("msg", new ModuleIr.IrType("char", 1, List.of()))),
             List.of(), true, null
@@ -256,7 +256,7 @@ class Tms9900CodeGeneratorTest {
             List.of(new ModuleIr.LocalIr("h", new ModuleIr.IrType("handle", 0, List.of()))),
             false,
             new ModuleIr.BlockIr(List.of(
-                new ModuleIr.ExpressionStatementIr(new ModuleIr.CallIr("fc_tputs", List.of(
+                new ModuleIr.ExpressionStatementIr(new ModuleIr.CallIr("fc_term_puts", List.of(
                     new ModuleIr.ReferenceIr("h", ModuleIr.ReferenceKind.LOCAL, new ModuleIr.IrType("handle", 0, List.of()))
                 ))),
                 new ModuleIr.ReturnIr(new ModuleIr.IntegerLiteralIr("0"))
@@ -511,7 +511,7 @@ class Tms9900CodeGeneratorTest {
 
     @Test
     void placesDoubleLiteralsAfterStringLiteralsInData() {
-        Tms9900Module module = generate("int main() { fc_tputs(\"marker\\n\"); return (int)1.5; }");
+        Tms9900Module module = generate("int main() { fc_term_puts(\"marker\\n\"); return (int)1.5; }");
         byte[] data = module.dataBytes();
 
         assertEquals('m', data[0]);
@@ -593,7 +593,7 @@ class Tms9900CodeGeneratorTest {
         StringBuilder sb = new StringBuilder();
         sb.append("int main(char* args) {\n");
         for (int i = 0; i < 700; i++) {
-            sb.append("  fc_tputs(\"x\");\n");
+            sb.append("  fc_term_puts(\"x\");\n");
         }
         sb.append("  return 0;\n");
         sb.append("}\n");

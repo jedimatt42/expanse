@@ -12,7 +12,7 @@ unsigned, and pointers are 16‑bit CPU addresses.
 ## 1. `struct DeviceServiceRoutine`
 
 Describes a device service routine (DSR) in the TI‑99/4A peripheral ROM space.
-Returned by `fc_find_dsr()` and passed to all DSR‑related FC APIs.
+Returned by `fc_dsr_find()` and passed to all DSR‑related FC APIs.
 
 ```c
 struct DeviceServiceRoutine {
@@ -27,8 +27,8 @@ struct DeviceServiceRoutine {
 **Size:** 14 bytes, **Alignment:** 2
 
 **Used by:** `fc_dsr_open`, `fc_dsr_close`, `fc_dsr_read`, `fc_dsr_write`,
-`fc_dsr_status`, `fc_dsr_catalog`, `fc_dsr_ea5load`, `fc_find_dsr` (return),
-`fc_parse_path_param` (as `struct DeviceServiceRoutine**`)
+`fc_dsr_status`, `fc_dsr_catalog`, `fc_dsr_ea5_load`, `fc_dsr_find` (return),
+`fc_path_parse` (as `struct DeviceServiceRoutine**`)
 
 ---
 
@@ -53,7 +53,7 @@ struct SystemInformation {
 
 ## 3. `struct DisplayInformation`
 
-Video display information returned by `fc_display_info()`.
+Video display information returned by `fc_sys_display_info()`.
 
 ```c
 struct DisplayInformation {
@@ -70,13 +70,13 @@ struct DisplayInformation {
 
 **Size:** 16 bytes, **Alignment:** 2
 
-**Used by:** `fc_display_info`
+**Used by:** `fc_sys_display_info`
 
 ---
 
 ## 4. `struct SamsInformation`
 
-SAMS memory expansion information returned by `fc_sams_info()`.
+SAMS memory expansion information returned by `fc_sys_sams_info()`.
 
 ```c
 struct SamsInformation {
@@ -87,7 +87,7 @@ struct SamsInformation {
 
 **Size:** 4 bytes, **Alignment:** 2
 
-**Used by:** `fc_sams_info`
+**Used by:** `fc_sys_sams_info`
 
 ---
 
@@ -191,7 +191,7 @@ struct VolInfo {
 
 ## 9. `struct DateTime`
 
-Date and time information returned by `fc_datetime()`.
+Date and time information returned by `fc_time_get()`.
 
 ```c
 struct DateTime {
@@ -208,7 +208,7 @@ struct DateTime {
 
 **Size:** 10 bytes, **Alignment:** 2
 
-**Used by:** `fc_datetime`
+**Used by:** `fc_time_get`
 
 ---
 
@@ -246,7 +246,7 @@ struct MouseData {
 
 **Size:** 8 bytes, **Alignment:** 2
 
-**Used by:** `fc_tipi_mouse`, `fc_tipi_mouse_move`, `fc_tipi_mouse_enable`
+**Used by:** `fc_mouse_read`, `fc_mouse_move`, `fc_mouse_show`
 
 ---
 
@@ -267,7 +267,7 @@ struct SocketBuffer {
 
 **Size:** 524 bytes, **Alignment:** 2
 
-**Used by:** `fc_init_socket_buffer`, `fc_readline`, `fc_readstream`
+**Used by:** `fc_sockbuf_init`, `fc_sockbuf_readline`, `fc_sockbuf_readstream`
 
 ---
 
@@ -327,10 +327,10 @@ int fc_dsr_catalog(
 );
 ```
 
-### `fc_set_identify_hook`
+### `fc_term_set_identify_hook`
 
 ```c
-void fc_set_identify_hook(
+void fc_term_set_identify_hook(
     funcptr<void(int)> cb   // called with terminal identify code
 );
 ```

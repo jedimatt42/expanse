@@ -1,22 +1,22 @@
 int failures;
 
 void p(char* msg, int v) {
-    fc_tputs(msg);
-    fc_tputs(fc_uint2str(v));
-    fc_tputs("\n");
+    fc_term_puts(msg);
+    fc_term_puts(fc_str_from_uint(v));
+    fc_term_puts("\n");
 }
 
 void assert_eq(char* label, int expected, int actual) {
     if (expected == actual) {
         return;
     }
-    fc_tputs("FAIL: ");
-    fc_tputs(label);
-    fc_tputs(" exp=");
-    fc_tputs(fc_uint2str(expected));
-    fc_tputs(" got=");
-    fc_tputs(fc_uint2str(actual));
-    fc_tputs("\n");
+    fc_term_puts("FAIL: ");
+    fc_term_puts(label);
+    fc_term_puts(" exp=");
+    fc_term_puts(fc_str_from_uint(expected));
+    fc_term_puts(" got=");
+    fc_term_puts(fc_str_from_uint(actual));
+    fc_term_puts("\n");
     failures = failures + 1;
 }
 
@@ -55,7 +55,7 @@ funcptr<int(int)> choose(int which) {
 int main(char* args) {
     failures = 0;
 
-    fc_tputs("--- funcptr basics ---\n");
+    fc_term_puts("--- funcptr basics ---\n");
 
     // Typed funcptr declaration and function-to-pointer decay
     {
@@ -82,7 +82,7 @@ int main(char* args) {
         assert_eq("then 3", 9, f(3));
     }
 
-    fc_tputs("--- funcptr as parameter ---\n");
+    fc_term_puts("--- funcptr as parameter ---\n");
 
     // Passing funcptr to a function
     {
@@ -97,7 +97,7 @@ int main(char* args) {
         assert_eq("add_one(add_one(5))", 7, call_twice(add_one, 5));
     }
 
-    fc_tputs("--- funcptr returning funcptr ---\n");
+    fc_term_puts("--- funcptr returning funcptr ---\n");
 
     // Function returning a funcptr
     {
@@ -116,7 +116,7 @@ int main(char* args) {
         assert_eq("apply(choose(1), 3)", 9, apply(choose(1), 3));
     }
 
-    fc_tputs("--- bare funcptr ---\n");
+    fc_term_puts("--- bare funcptr ---\n");
 
     // Bare funcptr (untyped, like handle)
     {
@@ -131,6 +131,6 @@ int main(char* args) {
         assert_eq("sizeof(bare funcptr)", 4, sizeof(funcptr));
     }
 
-    fc_tputs("done\n");
+    fc_term_puts("done\n");
     return failures;
 }

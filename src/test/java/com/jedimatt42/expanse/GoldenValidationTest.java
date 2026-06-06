@@ -185,13 +185,13 @@ class GoldenValidationTest {
     void compilesArgsSampleEndToEnd() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
             "args.xfc",
-            "int main(char* args) { fc_tputs(\"Args: \"); fc_tputs(args); fc_tputs(\"\\n\"); return 0; }",
+            "int main(char* args) { fc_term_puts(\"Args: \"); fc_term_puts(args); fc_term_puts(\"\\n\"); return 0; }",
             "ARGS"
         );
 
         assertEquals(2, artifacts.nativeModule().functions().size());
         assertEquals(1, artifacts.nativeModule().imports().size());
-        assertEquals("fc_tputs", artifacts.nativeModule().imports().get(0).name());
+        assertEquals("fc_term_puts", artifacts.nativeModule().imports().get(0).name());
         assertEquals(0xFCFC, readBeWord(artifacts.executableImage().bytes(), 0));
         assertEquals(0x07, artifacts.tifilesProgram()[0] & 0xFF);
     }
@@ -200,7 +200,7 @@ class GoldenValidationTest {
     void compilesCounterSampleEndToEnd() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
             "counter.xfc",
-            "int main(char* args) { int i; i = 0; while (i < 5) { i = i + 1; } fc_tputs(\"done\\n\"); return i; }",
+            "int main(char* args) { int i; i = 0; while (i < 5) { i = i + 1; } fc_term_puts(\"done\\n\"); return i; }",
             "COUNTER"
         );
 
@@ -217,7 +217,7 @@ class GoldenValidationTest {
     void compilesGlobalsSampleEndToEnd() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
             "globals.xfc",
-            "int counter; char label[8] = \"count=\"; char buf[6]; int main(char* args) { counter = 42; fc_tputs(label); fc_tputs(fc_uint2str(counter)); fc_tputs(\"\\n\"); return counter; }",
+            "int counter; char label[8] = \"count=\"; char buf[6]; int main(char* args) { counter = 42; fc_term_puts(label); fc_term_puts(fc_str_from_uint(counter)); fc_term_puts(\"\\n\"); return counter; }",
             "GLOBALS"
         );
 
@@ -239,13 +239,13 @@ class GoldenValidationTest {
     void compilesExecdemoSampleEndToEnd() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
             "execdemo.xfc",
-            "int main(char* args) { fc_tputs(\"Launching\\n\"); fc_exec(\"DSK1.EDITOR\"); fc_tputs(\"Back\\n\"); return 0; }",
+            "int main(char* args) { fc_term_puts(\"Launching\\n\"); fc_exec_cmd(\"DSK1.EDITOR\"); fc_term_puts(\"Back\\n\"); return 0; }",
             "EXECDEMO"
         );
 
         assertEquals(2, artifacts.nativeModule().imports().size());
-        assertEquals("fc_tputs", artifacts.nativeModule().imports().get(0).name());
-        assertEquals("fc_exec", artifacts.nativeModule().imports().get(1).name());
+        assertEquals("fc_term_puts", artifacts.nativeModule().imports().get(0).name());
+        assertEquals("fc_exec_cmd", artifacts.nativeModule().imports().get(1).name());
     }
 
     @Test
@@ -321,7 +321,7 @@ class GoldenValidationTest {
     void externalCallSavesAndRestoresRegisters() {
         Tms9900Module module = pipeline.buildNativeModule(
             "extern.xfc",
-            "int main(char* args) { fc_tputs(\"hi\"); return 0; }"
+            "int main(char* args) { fc_term_puts(\"hi\"); return 0; }"
         );
 
         Tms9900Module.NativeFunction main = module.functions().stream()
@@ -343,7 +343,7 @@ class GoldenValidationTest {
     void stringLiteralsAreEncodedInDataSection() {
         Tms9900Module module = pipeline.buildNativeModule(
             "literal.xfc",
-            "int main(char* args) { fc_tputs(\"hello\"); return 0; }"
+            "int main(char* args) { fc_term_puts(\"hello\"); return 0; }"
         );
 
         assertEquals(1, module.stringLiterals().size());
