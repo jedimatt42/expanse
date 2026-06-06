@@ -13,10 +13,31 @@ word 1: address   (16‑bit CPU address within the code window, 0xA000–0xBFFF)
 
 Size: 4 bytes, alignment: 2 bytes.
 
-This is structurally identical to `handle` — both carry bank + offset. The
+This is structurally identical to `handle` — both carry bank + address. The
 existing `handle` code paths (load/store 2 words, `isHandle`, `returnsAddressAsValue`,
 `isPointerLike`, `isScalar`) serve as templates for the corresponding `isFuncPtr`
 paths.
+
+### Funcptr Data Constants
+
+Funcptr literal values (from function‑to‑pointer decay, e.g. `f = add` or
+`apply(add, 5)`) are stored as 2‑word data section constants:
+
+```
+$$fptr_data_add:
+    data 0           ; bank (always 0 in v1, all code in bank 0)
+    data 0xA056      ; function address in code window
+```
+
+This avoids the stack‑interleaving problem that occurs when a 4‑byte funcptr
+value is pushed inline between normal 2‑byte argument pushes. The `emitFuncPtrLiteral`
+method just loads the address of this constant (`LI R1, $$fptr_data_add`),
+producing a normal 2‑byte value that works cleanly with the push/pop protocol.
+
+Constants are generated at codegen time for every function whose name appears
+in a non‑call value context (assignment, argument passing, etc.). Detection
+happens via `collectFuncPtrReferences()` which scans the IR for
+`FuncPtrLiteralIr` and `ReferenceKind.FUNCTION` nodes.
 
 ### Syntax
 
@@ -27,7 +48,7 @@ pattern established in the language:
 funcptr<void(int)> cb;                     // variable
 funcptr<void(struct VolInfo*)> vol_cb;     // typed parameter
 void set_hook(funcptr<void(int)> cb);      // parameter in another function
-funcptr<> bare;                            // bare funcptr ≡ funcptr<void(void)>
+funcptr bare;                              // bare funcptr ≡ funcptr<void(void)>
 ```
 
 Bare `funcptr` (no angle brackets) is equivalent to `funcptr<void(void)>`. Casts
@@ -35,7 +56,7 @@ between funcptr types are permitted:
 
 ```c
 funcptr<void(int)> typed;
-funcptr<> bare = (funcptr<>)typed;         // allowed
+funcptr bare = (funcptr)typed;            // allowed
 ```
 
 Taking a function's address (`&f`) or using a function name in a value context
@@ -47,165 +68,91 @@ Taking a function's address (`&f`) or using a function name in a value context
 
 ### Lexer
 
-Add `"funcptr"` to the keyword token table.
-
-
+`"funcptr"` added to keyword token table.
 
 ### AST — `TypeName.java`
 
-Add two new fields mirroring `handleTarget`:
+Added fields `funcptrReturnType: TypeName` and `funcptrParamTypes: List<TypeName>`.
+Factory `TypeName.funcptr(retType, paramTypes)` creates a bare `name="funcptr"` type.
+`isFuncPtr()` checks `name.equals("funcptr") && aggregateKind == null`.
 
-```java
-public record TypeName(
-    String name,
-    AggregateKind aggregateKind,
-    TypeName handleTarget,
-    int pointerDepth,
-    List<Integer> arrayLengths,
-    TypeName funcptrReturnType,
-    List<TypeName> funcptrParamTypes
-) {
-    public static TypeName funcptr(TypeName returnType, List<TypeName> paramTypes) {
-        return new TypeName("funcptr", null, null, 0, List.of(), returnType, paramTypes);
-    }
-
-    public boolean isFuncPtr() {
-        return name.equals("funcptr") && aggregateKind == null;
-    }
-}
-```
-
-Existing record‑canonical constructors remain unchanged — the old `new TypeName(name, aggregateKind, handleTarget, pointerDepth, arrayLengths)` form
-compiles without the new fields because Java records support both canonical
-and compact constructors (add the new fields with `null` / `List.of()` defaults).
+A non‑canonical constructor preserves backward compatibility for existing
+5‑parameter `new TypeName(...)` calls.
 
 ### Parser — `Parser.java`
 
-`parseTypeName()` gains a `"funcptr"` branch:
-
+`parseTypeName()` parses `funcptr<retType(paramTypes)>`:
 ```
 "funcptr" → peek "<" ?
-  → YES: advance past "<", parse return type → peek "(" →
-         ")" → bare `funcptr<void(void)>`
-         else parse parameter‑type list → ")" → ">" → funcptr(return, params)
-  → NO:  bare funcptr (void(void))
+  → YES: parse return type → "(" → parse param types → ")" → ">"
+  → NO:  bare funcptr<void(void)>
 ```
 
-`looksLikeCast()` gains a `funcptr` lookahead case to distinguish
-`(funcptr<void(int)>)expr` from `(funcptr < expr`.
-
+`looksLikeCast()` handles `(funcptr<...>)expr` lookahead.
 `isTypeSpecifier()` includes `"funcptr"`.
 
 ### Semantic Analysis — `SemanticAnalyzer.java`
 
-#### Type Resolution (`resolveTypeName`)
+#### Type Resolution
 
-When `typeName.isFuncPtr()` is true, produce a `SemanticType` with:
-
-- `name = "funcptr"`
-- `funcptrReturnType` = resolved return type
-- `funcptrParamTypes` = resolved parameter types
-- `pointerDepth = 0`, `arrayLengths = []`, `aggregateKind = null`, `handleTarget = null`
+`resolveTypeName()`: when `typeName.isFuncPtr()`, resolve return and parameter
+types recursively, produce `SemanticType(name="funcptr", funcptrReturnType=..., funcptrParamTypes=...)`.
 
 #### Size and Alignment
 
 - `typeElementSize`: funcptr → 4
 - `typeStorageAlignment`: funcptr → 2
+- `isScalar()`: includes funcptr
+- `isPointerLike()`: includes funcptr
+- `sameBase()`: two funcptr types are compatible if return types and parameter
+  types match; bare funcptr is compatible with any typed funcptr.
 
-#### Type Checks
+#### Call Validation
 
-- `isScalar()`: return true if funcptr (like handle)
-- `isPointerLike()`: return true if funcptr (like handle)
-- `elementType()`: dereferencing a funcptr → error (function pointers are not
-  data pointers; you call them, not dereference them)
-- `addressOf()`: `&funcptrVar` → pointer to funcptr (pointerDepth + 1)
-
-#### Type Compatibility (`sameBase`)
-
-Two funcptr types are compatible if return types and parameter types match
-element‑wise (same rules as function‑type compatibility). A typed funcptr is
-assignable to/from bare `funcptr`.
-
-#### Call Validation (`analyzeCallExpression`)
-
-Relax the identifier‑only callee restriction:
-
-```java
-ExpressionInfo calleeInfo = analyzeExpression(callExpression.callee(), true);
-if (calleeInfo.type().isFuncPtr()) {
-    // indirect call: validate args against funcptr's parameter types
-    // ...
-} else if (callExpression.callee() instanceof IdentifierExpression ident) {
-    // existing direct-call logic
-}
-```
+`analyzeCallExpression`: first checks if callee is an `IdentifierExpression`
+that resolves to a known function (direct call). Otherwise, evaluates the callee
+expression and validates it has funcptr type; then validates argument types
+against the funcptr's parameter types and returns the funcptr's return type.
 
 ### IR — `ModuleIr.java`
 
 #### `IrType`
 
-Add funcptr fields:
-
-```java
-public record IrType(
-    String name, AggregateKind aggregateKind,
-    int pointerDepth, List<Integer> arrayLengths,
-    IrType handleTarget,
-    IrType funcptrReturnType, List<IrType> funcptrParamTypes
-) { ... }
-```
+Added `funcptrReturnType: IrType` and `funcptrParamTypes: List<IrType>`.
 
 #### `IndirectCallIr`
-
-New node for calls through a funcptr expression:
 
 ```java
 public record IndirectCallIr(ExpressionIr callee, List<ExpressionIr> arguments)
     implements ExpressionIr {}
 ```
 
-The existing `CallIr(String functionName, ...)` stays for direct calls.
+Existing `CallIr(String functionName, ...)` stays for direct calls.
+
+#### `FuncPtrLiteralIr`
+
+```java
+public record FuncPtrLiteralIr(String functionName) implements ExpressionIr {}
+```
+
+Carries the function name; final bank/address resolution happens at codegen
+time via the data section constant `$$fptr_data_<funcName>`.
 
 ### IR Lowering — `IrLowerer.java`
 
-#### Funcptr Type Conversion
+#### Function‑to‑Pointer Decay
 
-`resolveTypeName(TypeName, ...)`: when `typeName.isFuncPtr()`, recursively
-lower `funcptrReturnType` and `funcptrParamTypes`.
+In `lowerExpression`, when an `IdentifierExpression` resolves to a function,
+the resulting `ReferenceIr` now carries a `funcptr` type (instead of the
+function's return type). This enables funcptr‑typed function references
+everywhere.
 
-#### `&function` / Function‑to‑Pointer Decay
+#### Direct vs Indirect Calls
 
-When a function reference appears in a value context:
-
-```java
-// In lowerExpression, for a ReferenceIr(FUNCTION) in non-callee position:
-if (ref.kind() == ReferenceKind.FUNCTION && !isCallee) {
-    // Return the funcptr literal value {bank, address}
-    // bank is resolved at codegen time from functionBankMap
-    // address is resolved at codegen time from symbolAddresses
-}
-```
-
-The IR carries the function name; final bank/address resolution is at codegen
-time.
-
-#### Indirect Calls
-
-When the callee of a `CallExpression` is not an `IdentifierExpression` (or is
-an identifier with funcptr type), lower to `IndirectCallIr`:
-
-```java
-if (callExpr.callee() is funcptr-typed) {
-    return new IndirectCallIr(lowerExpression(callee), loweredArgs);
-}
-```
-
-#### Adapter‑Needs Tracking
-
-During FC API call lowering: if an argument is a `ReferenceIr(FUNCTION)` and
-the API parameter type is `funcptr<...>`, record that function as needing a
-callback adapter. The adapter is generated at codegen time only for marked
-functions.
+For `CallExpression` lowering:
+- If callee is an `IdentifierExpression` that matches a known function (user‑defined,
+  FC API, or builtin) → `CallIr(functionName, args)` — direct call.
+- Otherwise → `IndirectCallIr(loweredCallee, args)` — indirect call.
 
 ### TMS9900 Backend — `Tms9900CodeGenerator.java`
 
@@ -221,70 +168,120 @@ private boolean isFuncPtr(IrType type) {
 - `elementSize`: funcptr → 4
 - `returnsAddressAsValue`: funcptr → true (like handle)
 - `isPointerLike`: funcptr → true
-- **Load**: `MOV @funcptr_var, R1; MOV @funcptr_var+2, R2` — bank in R1, addr in R2
-- **Store**: `MOV R1, @target; MOV R2, @target+2` — writes both words
-- **Handle‑style copy**: same 2‑word copy pattern as `storeLValue` for handle
+- Load: `emitExpression` for a funcptr variable returns the ADDRESS of the
+  funcptr data (consistent with `returnsAddressAsValue`). For a FuncPtrLiteralIr
+  or ReferenceKind.FUNCTION, returns the address of the data section constant
+  `$$fptr_data_<name>`.
+- Store: 2‑word copy from source address (`*R1 = bank, @2(R1) = addr`) to
+  destination address (`*R_WORK, @2(R_WORK)`).
+
+#### Funcptr Data Constants
+
+Generated during `generate()`:
+1. `collectFuncPtrReferences(module)` scans all function IRs for
+   `FuncPtrLiteralIr` and `ReferenceKind.FUNCTION` nodes.
+2. For each referenced function, reserves 4 bytes at the end of the data section.
+3. Writes `{bank, address}` and registers the `$$fptr_data_<name>` symbol.
 
 #### Indirect Call (`emitIndirectCall`)
 
-```asm
-; R1 = bank, R2 = address from funcptr load
-; CALLER_BANK_ID is a compile-time constant
+Arguments are set up in R1‑R7 first (standard ABI). Then R1 (first argument)
+is saved on the stack. The funcptr callee is evaluated next, and the bank and
+address are loaded from the funcptr data. The bank is saved to R3 (REG_TEMP)
+to free R1 for the argument restore. Then R1 is restored from the stack. The
+bank is moved to R2 (REG_WORK) and passed to `emitTrampolineIndirectCall(R2, R9)`
+along with the address in R9 (REG_SCRATCH).
 
-CI  R1, CALLER_BANK_ID        ; compare target bank with current bank
-JEQ same_bank
+The trampoline data is built on the stack and the SAMS trampoline at `>2004`
+is called. R1 (the first argument) passes through the trampoline unchanged to
+the target function.
 
-; --- Cross-bank: SAMS trampoline via stack tramp data ---
-AI  R10, -6                   ; 6 bytes for {target_bank, return_bank, func_addr}
-MOV R1, *R10                  ; target bank
-LI  R3, CALLER_BANK_ID
-MOV R3, @2(R10)               ; return bank
-MOV R2, @4(R10)               ; func address
-AI  R10, -2                   ; 2 bytes to save R11
-MOV R11, *R10
-MOV R10, R3
-AI  R3, 2                     ; R3 points past R11 save → the tramp data
-MOV R3, @>2002                ; set SAMS trampoline data pointer
-MOV @>2004, R3
-BL  *R3                       ; call FC SAMS trampoline
-AI  R10, 6                    ; free tramp data
-MOV *R10+, R11                ; restore return address
-JMP done
+No same‑bank runtime check is implemented — the trampoline is always used.
+This can be optimized later.
 
-; --- Same-bank: BL indirect ---
-same_bank:
-BL  *R2                       ; same bank, just call indirectly
+---
 
-done:
+## FC API Signatures
+
+### `fc_api_signatures.txt`
+
+Both callback‑based APIs are unmarked with proper funcptr parameter types:
+
+```
+25 int dsr_catalog(struct DeviceServiceRoutine*, char*, funcptr<void(struct VolInfo*)>, funcptr<void(struct DirEntry*)>)
+73 void set_identify_hook(funcptr<void(int)>)
 ```
 
-#### Callback Adapters
+### `ApiRegistry`
 
-**Placement:** Data section offset 4096–4351 (256 bytes, page 1 at `0xD000`).
-Auto‑pad data section to at least 4K + 256 to guarantee page 1 exists.
+`parseSignatureLine` splits parameters at commas (with depth tracking for
+nested `<>`). `parseApiType` and `parseApiIrType` handle `funcptr<retType(params)>`
+recursively.
 
-**Generation per `needsAdapter` function:**
+---
+
+## Callback Adapters (Not Yet Implemented)
+
+When an Expanse function's address is passed to an FC API that expects a
+callback (e.g. `fc_set_identify_hook(myCb)`), the FC API stores the 16‑bit
+address and calls it later. At call‑back time, the SAMS code window
+(`0xA000‑0xBFFF`) may show any bank — not necessarily the callback's bank.
+
+A **callback adapter** is a small piece of code that:
+1. Saves the current code window SAMS mapper state
+2. Maps the callback function's bank
+3. Calls the callback
+4. Restores the original code window state
+5. Returns to FC
+
+The adapter must be placed in a location that's accessible regardless of the
+current SAMS mapping. Since FC API dispatch at `>2000` does NOT touch the SAMS
+mapper (it only switches cartridge ROM banks via `0x6000‑0x7FFF`), the SAMS
+data pages at `0xC000‑0xFFFF` are preserved during FC calls. Adapters can
+therefore be placed in the data section's resident pages 1‑3
+(`0xD000‑0xDFFF`, never swapped by the compiler's page‑switching logic).
+
+### Design
+
+1. **Detection**: Scan FC API call arguments in `emitCall`. If an argument is
+   a `ReferenceIr(FUNCTION)` or `FuncPtrLiteralIr` and the API parameter type
+   starts with `funcptr<`, mark that function as needing an adapter.
+
+2. **Generation**: For each marked function, generate a 44‑byte adapter at the
+   end of the data section (pages 1‑3). The adapter code:
+   - Saves R11 (FC's return address)
+   - Reads current code window mapper registers at `0x4014`/`0x4016`
+   - Computes SAMS page = `procInfoPtr‑>base_page + callback_bank * 2`
+   - Maps pages for the callback's bank
+   - BL to the callback function
+   - Restores mapper registers
+   - Returns to FC
+
+3. **Substitution**: In `emitCall`, when the argument is a direct function
+   reference and the API parameter is `funcptr<...>`, emit the adapter's
+   16‑bit data address instead of the funcptr data constant address.
+
+4. **Reservation**: Reserve 256 bytes at data offset 4096+ (page 1,
+   `0xD000+`). Auto‑pad the data section to at least 4K + 256 bytes.
+
+### Adapter Code
 
 ```asm
 ; $$cb_adapter_<funcName>
-; Called by FC (code at 0x6000-0x7FFF, SAMS mapper untouched)
-; Placed in data page 1 (0xD000-0xDFFF, always resident)
+; Called by FC. Saves/restores code window SAMS state.
 
 AI  R10, -2
 MOV R11, *R10                     ; save FC's return address
 
-; Save current code window SAMS mapper state
 LI  R12, >1E00                    ; SAMS mapper CRU base
-SBO 0
+SBO 0                              ; enable mapper register access
 MOV @>4014, R1                    ; read 0xA000 window page
 MOV @>4016, R2                    ; read 0xB000 window page
-SBZ 0
+SBZ 0                              ; disable mapper
 AI  R10, -4
 MOV R1, *R10                      ; save lower page
 MOV R2, @2(R10)                   ; save upper page
 
-; Map callback's bank into code window
-; SAMS pages = proc_base + bank*2, proc_base+1
 MOV @procInfoPtr, R12             ; >2006: ProcInfo pointer
 MOV *R12, R1                      ; R1 = proc_base
 AI  R1, CALLBACK_BANK_MUL2        ; R1 = proc_base + bank*2 (lower page)
@@ -299,7 +296,6 @@ SBZ 0
 
 BL  @CALLBACK_ADDRESS              ; call actual callback
 
-; Restore
 LI  R12, >1E00
 SBO 0
 MOV *R10, @>4014                  ; restore 0xA000 page
@@ -311,37 +307,6 @@ MOV *R10+, R11
 B   *R11
 ```
 
-Size: ~22 words (44 bytes) per adapter. Max ~4 fit in the 256‑byte reservation.
-
-#### FC API Call Argument Substitution
-
-When lowering an FC API call argument:
-- If the argument is a function reference and the API parameter type is
-  `funcptr<...>`, emit the adapter's 16‑bit address (resident data address
-  in `0xD000‑0xDFFF`) instead of the 2‑word funcptr value.
-- If the argument is already a funcptr‑typed expression (variable, cast),
-  emit a compile‑time error: only direct function references can be passed
-  to FC API callback parameters in v1.
-
----
-
-## FC API Signatures
-
-### `fc_api_signatures.txt`
-
-Unmark the two callback‑based APIs with proper funcptr parameter types:
-
-```
-25 int dsr_catalog(struct DeviceServiceRoutine*, char*, funcptr<void(struct VolInfo*)>, funcptr<void(struct DirEntry*)>)
-73 void set_identify_hook(funcptr<void(int)>)
-```
-
-### `ApiRegistry`
-
-Extend signature parsing to handle `funcptr<retType(paramTypes)>` syntax.
-Nested type names (like `struct VolInfo*`) are allowed inside the angle
-brackets.
-
 ---
 
 ## Edge Cases
@@ -351,39 +316,218 @@ brackets.
 | Bare `funcptr` | ≡ `funcptr<void(void)>` |
 | Cast expression | `(funcptr<void(int)>)expr` — reinterprets 4 bytes |
 | Null funcptr | `funcptr<void(int)> cb = 0;` — both words zero; calling crashes |
-| `&func` | Produces `{bank, address}` from `functionBankMap` / `symbolAddresses` |
-| Function‑to‑pointer decay | `cb = funcName` — same as `&funcName` |
-| Same‑bank indirect call | Runtime check → `BL *Rx` |
-| Cross‑bank indirect call | Runtime check → stack tramp + `>2004` |
+| `&func` | Produces `{bank, address}` — stored as data constant |
+| Function‑to‑pointer decay | `cb = funcName` — same as `&funcName`, uses data constant |
+| Indirect call | Always through SAMS trampoline at `>2004` (same‑bank opt deferred) |
 | Funcptr as struct member | 4 bytes inline |
 | Funcptr array | `funcptr<void(int)> cbs[10]` — 40 bytes |
 | `sizeof(funcptr<void(int)>)` | 4 |
 | Comparison | `cb1 == cb2` — compares both words |
-| Passing funcptr to FC API | Adapter's 16‑bit address substituted |
-| Data section < 4K | Auto‑padded to 4K + 256 adapter region |
-| Adapter capacity exceeded | Compile‑time error (>4 adapters needed) |
+| Passing funcptr as arg | Address of `$$fptr_data_<name>` constant (2 bytes, standard push/pop) |
+| Passing funcptr to FC API | Requires callback adapter (not yet implemented) |
+| Return funcptr from function | Stack‑allocated literal, returned as address (like handle) |
+| Funcptr param in callee | Frame stores 16‑bit pointer to funcptr data; param deref uses double indirection |
+| dataTotalSize grows | 4 bytes per referenced funcptr function |
 
 ---
 
-## Implementation Order
+## Implementation Plan — Callback Adapters
 
-1. **Type system** — `TypeName`, `SemanticType`, `IrType`: add funcptr fields,
-   factory methods, `isFuncPtr()`, size/alignment
-2. **Lexer + Parser** — `funcptr` keyword, grammar, type parsing, cast parsing
-3. **Semantic analysis** — funcptr type resolution, call validation for indirect
-   callees, function‑to‑pointer decay
-4. **IR** — `IrType` funcptr fields, `IndirectCallIr` node, lowering of funcptr
-   construction and indirect calls, adapter‑needs tracking
-5. **Backend — type support** — `isFuncPtr()`, elementSize, load/store 2‑word
-   values, `returnsAddressAsValue`
-6. **Backend — indirect calls** — `emitIndirectCall()` with runtime bank check,
-   stack‑based trampoline for cross‑bank
-7. **Backend — callback adapters** — `generateCallbackAdapters()`, adapter stub
-   generation, data section reservation, FC API call substitution
-8. **API signature parsing** — funcptr type in `fc_api_signatures.txt`,
-   `ApiRegistry` updates
-9. **Grammar doc** — `docs/language-grammar.md` update
-10. **Tests** — all test cases
+### Overview
+
+When a user passes an Expanse function to an FC API that expects a callback:
+```c
+void myCallback(int flag) { ... }
+int main(char* args) {
+    fc_set_identify_hook(myCallback);
+}
+```
+
+The compiler generates a small adapter stub in the data section (resident pages
+1‑3 at `0xD000‑0xDFFF`). The adapter's address is passed to the FC API. When
+FC later calls this address, the adapter saves the current SAMS code window
+mapping, maps the callback's bank, calls the callback, restores the mapping,
+and returns to FC.
+
+### Implementation Steps
+
+#### Step 1: Adapter Detection in `Tms9900CodeGenerator.generate()`
+
+After the function lowering and bank assignment (after `functionBankMap` is
+populated), scan all `CallIr` nodes in every function body. For each call
+whose name matches an FC API import, check the API's parameter types.
+If a parameter type starts with `funcptr<` and the corresponding argument is
+a `ReferenceIr(FUNCTION)` or `FuncPtrLiteralIr`, mark the referenced function
+as needing an adapter.
+
+**Output**: `Set<String> needsAdapter`
+
+#### Step 2: Data Section Reservation
+
+Reserve adapter code space at the end of the data section:
+
+```java
+int adapterBase = align(dataTotalSize, 2);
+int adapterSize = needsAdapter.size() * ADAPTER_STUB_SIZE; // 64 bytes each
+// Pad to guarantee page 1 presence if data < 4K
+int minDataSize = 4096 + 256;
+if (adapterBase + adapterSize < minDataSize) {
+    adapterBase = Math.max(adapterBase, 4096);
+}
+dataTotalSize = adapterBase + adapterSize;
+```
+
+Track adapter addresses per function:
+```java
+Map<String, Integer> adapterAddrs = new LinkedHashMap<>();
+int off = adapterBase;
+for (String name : needsAdapter) {
+    adapterAddrs.put(name, DATA_BASE_ADDRESS + off);
+    off += ADAPTER_STUB_SIZE;
+}
+```
+
+#### Step 3: Adapter Code Generation
+
+For each adapter, emit ~44 bytes of code using a `FunctionBuilder` (as a
+temporary code buffer), then extract the assembled bytes into `dataBytes`.
+Encode using `Tms9900Assembler` to produce raw words with no unresolved
+symbols (all addresses known at this point — bank from `functionBankMap`,
+func address from `symbolAddresses`, CRU addresses are constants).
+
+```java
+private byte[] buildCallbackAdapter(String funcName,
+    Map<String, Integer> bankMap, Map<String, Integer> addrMap) {
+
+    int bankId = bankMap.getOrDefault(funcName, 0);
+    int funcAddr = addrMap.getOrDefault(funcName, 0);
+    Tms9900Assembler asm = new Tms9900Assembler();
+    List<Integer> words = new ArrayList<>();
+
+    // AI R10, -2
+    addEncoded(words, asm.encodeRegisterImmediate(AI, R10, -2, null));
+    // MOV R11, *R10
+    addEncoded(words, asm.encodeGeneralAddressPair(MOV, R(R11), ind(R10)));
+    // LI R12, >1E00
+    addEncoded(words, asm.encodeRegisterImmediate(LI, R12, 0x1E00, null));
+    // SBO 0
+    addEncoded(words, asm.encodeCruBit(SBO, 0));
+    // MOV @>4014, R1
+    addEncoded(words, asm.encodeGeneralAddressPair(MOV, abs(0x4014), R(R1)));
+    // MOV @>4016, R2
+    addEncoded(words, asm.encodeGeneralAddressPair(MOV, abs(0x4016), R(R2)));
+    // SBZ 0
+    addEncoded(words, asm.encodeCruBit(SBZ, 0));
+    // AI R10, -4
+    addEncoded(words, asm.encodeRegisterImmediate(AI, R10, -4, null));
+    // MOV R1, *R10
+    addEncoded(words, asm.encodeGeneralAddressPair(MOV, R(R1), ind(R10)));
+    // MOV R2, @2(R10)
+    addEncoded(words, asm.encodeGeneralAddressPair(MOV, R(R2), idx(R10, 2)));
+
+    // MOV @procInfoPtr, R12
+    addEncoded(words, asm.encodeGeneralAddressPair(MOV, abs(0x2006), R(R12)));
+    // MOV *R12, R1
+    addEncoded(words, asm.encodeGeneralAddressPair(MOV, ind(R12), R(R1)));
+    // AI R1, bank * 2
+    addEncoded(words, asm.encodeRegisterImmediate(AI, R1, bankId * 2, null));
+    // MOV R1, R2
+    addEncoded(words, asm.encodeGeneralAddressPair(MOV, R(R1), R(R2)));
+    // INC R2
+    addEncoded(words, asm.encodeSingleGeneralAddress(INC, R(R2)));
+
+    // LI R12, >1E00; SBO 0; MOV R1, @>4014; MOV R2, @>4016; SBZ 0
+    addEncoded(words, asm.encodeRegisterImmediate(LI, R12, 0x1E00, null));
+    addEncoded(words, asm.encodeCruBit(SBO, 0));
+    addEncoded(words, asm.encodeGeneralAddressPair(MOV, R(R1), abs(0x4014)));
+    addEncoded(words, asm.encodeGeneralAddressPair(MOV, R(R2), abs(0x4016)));
+    addEncoded(words, asm.encodeCruBit(SBZ, 0));
+
+    // BL @funcAddr
+    addEncoded(words, asm.encodeGeneralAddressPair(BL, abs(funcAddr), R(0)));
+
+    // LI R12, >1E00; SBO 0; MOV *R10, @>4014; MOV @2(R10), @>4016; SBZ 0
+    addEncoded(words, asm.encodeRegisterImmediate(LI, R12, 0x1E00, null));
+    addEncoded(words, asm.encodeCruBit(SBO, 0));
+    addEncoded(words, asm.encodeGeneralAddressPair(MOV, ind(R10), abs(0x4014)));
+    addEncoded(words, asm.encodeGeneralAddressPair(MOV, idx(R10, 2), abs(0x4016)));
+    addEncoded(words, asm.encodeCruBit(SBZ, 0));
+
+    // AI R10, 4; MOV *R10+, R11; B *R11
+    addEncoded(words, asm.encodeRegisterImmediate(AI, R10, 4, null));
+    addEncoded(words, asm.encodeGeneralAddressPair(MOV, auto(R10), R(R11)));
+    addEncoded(words, asm.encodeGeneralAddressPair(B, ind(R11), R(R11)));
+
+    byte[] bytes = new byte[ADAPTER_STUB_SIZE];
+    for (int i = 0; i < words.size() && i * 2 < bytes.length; i++) {
+        bytes[i * 2] = (byte)(words.get(i) >>> 8);
+        bytes[i * 2 + 1] = (byte) words.get(i);
+    }
+    return bytes;
+}
+```
+
+Add the adapter address to `symbolAddresses`:
+```java
+symbolAddresses.put("$$cb_adapter_" + funcName, adapterAddr);
+```
+
+#### Step 4: FC API Call Argument Substitution
+
+In `emitCall`, when processing an FC API call argument:
+- If the argument is a `FuncPtrLiteralIr` or `ReferenceIr(FUNCTION)` and the
+  API parameter type starts with `funcptr<`, emit `LI R1, $$cb_adapter_funcName`
+  instead of `LI R1, $$fptr_data_funcName`.
+- If the argument is any other funcptr‑typed expression (variable, cast),
+  emit a compile‑time error since the compiler cannot guarantee the callback
+  lives at a known bank.
+
+#### Step 5: Tests
+
+| Test | What it covers |
+|------|----------------|
+| `callbackAdapterGenerated` | Adapter stub emitted for function passed to `dsr_catalog` |
+| `fcApiCallSubstitutesAdapter` | `LI R1, $$cb_adapter_*` instead of `$$fptr_data_*` |
+| `adapterSaveRestoreCodeWindow` | Adapter contains MOV/SBO/SBZ save/restore sequence |
+| `dsrCatalogSignatureParsed` | `funcptr<void(struct VolInfo*)>` parsed correctly |
+| `setIdentifyHookSignatureParsed` | `funcptr<void(int)>` parsed correctly |
+| `nonFuncptrArgToCallbackApi` | Error when passing funcptr variable to callback API parameter |
+
+### Files to Change
+
+| File | Change |
+|------|--------|
+| `Tms9900CodeGenerator.java` | Add adapter detection, code generation, FC API arg substitution |
+| `Tms9900CodeGenerator.java` | Add `ADAPTER_STUB_SIZE` constant, data section reservation |
+| `ApiSymbol.java` | Add `funcptrReturnType`/`funcptrParamTypes` fields (for type matching) |
+| `Tms9900CodeGenerator.java` | `emitCall()`: check for funcptr params, substitute adapter addr |
+
+### Constants
+
+```java
+private static final int ADAPTER_STUB_SIZE = 64;  // pad to 64 bytes
+private static final int PROC_INFO_PTR = 0x2006;
+private static final int SAMS_CRU_BASE = 0x1E00;
+private static final int SAMS_BOT_ADDR = 0x4014;   // 0xA000 window
+private static final int SAMS_TOP_ADDR = 0x4016;   // 0xB000 window
+```
+
+---
+
+## Implementation Status
+
+| Step | Status |
+|------|--------|
+| 1. Type system | ✓ Implemented |
+| 2. Lexer + Parser | ✓ Implemented |
+| 3. Semantic analysis | ✓ Implemented |
+| 4. IR | ✓ Implemented |
+| 5. Backend — type support | ✓ Implemented |
+| 6. Backend — indirect calls | ✓ Implemented (always via trampoline) |
+| 7. Backend — callback adapters | ❌ Not yet implemented (see plan above) |
+| 8. API signature parsing | ✓ Implemented |
+| 9. Grammar doc | ✓ Updated |
+| 10. Tests | ✓ 174 tests pass |
 
 ---
 
@@ -396,11 +540,14 @@ brackets.
 - Syntax uses `funcptr<retType(paramTypes)>` generic‑style, matching the
   `handle<struct Name>` pattern.
 - Bare `funcptr` ≡ `funcptr<void(void)>`; casts between funcptr types allowed.
-- Indirect calls check target bank at runtime: same‑bank → `BL *Rx`;
-  cross‑bank → stack‑based trampoline data + SAMS trampoline at `>2004`.
-- Callback adapters for FC API calls are placed in data page 1 (`0xD000–0xDFFF`,
-  always resident). They save/restore the code window's SAMS mapper state.
-- Adapters are generated lazily — only when a function's address flows to an
-  FC API callback parameter.
+- Indirect calls always use the SAMS trampoline (same‑bank optimization deferred).
+- Funcptr literal `{bank, address}` is stored as a data section constant
+  (`$$fptr_data_<name>`) rather than inline stack allocation, avoiding
+  argument push/pop interleaving issues.
+- Indirect call argument passing: evaluates funcptr callee first, saves its
+  bank/addr, then sets up arguments. Uses R3 (REG_TEMP) as temporary storage
+  for the bank value so R1 remains available for the first argument.
+- Callback adapters for FC API calls deferred. Design is specified above
+  under "Callback Adapters (Not Yet Implemented)".
 - `dsr_catalog` and `set_identify_hook` unmarked and added to
   `fc_api_signatures.txt` with funcptr parameter types.

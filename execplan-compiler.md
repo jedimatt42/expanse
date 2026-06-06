@@ -70,6 +70,14 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] `sizeof` operator.
 - [x] Explicit casts (`(type)expr`).
 - [x] Function pointer types and indirect calls.
+- [ ] FC API callback adapters: when an Expanse function is passed to an FC API
+      as a callback parameter (`dsr_catalog`, `set_identify_hook`), the compiler
+      generates a small adapter stub in the data section that saves/restores the
+      code window's SAMS mapper state, maps the callback's bank, calls the
+      callback, and restores. The adapter's 16-bit address is passed to the FC
+      API instead of the raw function address, ensuring the callback works
+      regardless of the current SAMS bank mapping. See `docs/funcptr.md`
+      "Callback Adapters" section.
 - [ ] Variadic function parameters (`...`).
 - [x] Friendlier FC API access: make supported Force Command APIs available without requiring users to write `extern` declarations in every source file.
 - [ ] Add better source-level names for FC API functions, using compiler-provided aliases or wrappers while preserving correct binding to the underlying Force Command symbols.
@@ -193,7 +201,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 ### 2026-06-03
 
-- **Phase 7 item 8 complete** — Function pointer types and indirect calls implemented across the full pipeline.
+  - **Phase 7 item 8 complete** — Function pointer types and indirect calls implemented across the full pipeline.
   - **Type system:** `funcptr<retType(params)>` syntax, following the `handle<struct>` generic-style pattern. `funcptr` is a 4-byte value `{bank, address}` (2 words). Bare `funcptr` ≡ `funcptr<void(void)>`. Added `isFuncPtr()`, size=4, alignment=2, `isPointerLike`, `returnsAddressAsValue`, `isScalar`, and `sameBase` comparison.
   - **Lexer:** `funcptr` keyword added.
   - **Parser:** `funcptr<retType(params)>` type parsing, cast lookahead, and type specifier recognition.
