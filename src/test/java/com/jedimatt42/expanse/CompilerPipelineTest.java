@@ -19,7 +19,7 @@ class CompilerPipelineTest {
             "HELLO"
         );
 
-        assertTrue(artifacts.nativeModule().functions().size() >= 2);
+        assertTrue(artifacts.nativeModule().functions().size() >= 1);
         assertEquals(1, artifacts.nativeModule().imports().size());
         assertEquals("fc_term_puts", artifacts.nativeModule().imports().get(0).name());
         assertEquals(0xFCFC, ((artifacts.executableImage().bytes()[0] & 0xFF) << 8) | (artifacts.executableImage().bytes()[1] & 0xFF));
@@ -59,14 +59,14 @@ class CompilerPipelineTest {
         assertEquals(4, module.samsPageCount(), "2 banks = 4 SAMS pages");
 
         long mainInBank0 = module.functions().stream()
-            .filter(f -> f.name().equals("main") || f.name().equals("fc_main"))
+            .filter(f -> f.name().equals("main"))
             .filter(f -> f.bankId() == 0)
             .count();
         long helperInBank1 = module.functions().stream()
             .filter(f -> f.name().equals("helper"))
             .filter(f -> f.bankId() == 1)
             .count();
-        assertEquals(2, mainInBank0, "main and fc_main in bank 0");
+        assertEquals(1, mainInBank0, "main in bank 0");
         assertEquals(1, helperInBank1, "helper in bank 1");
 
         long stubCount = module.functions().stream()
@@ -117,9 +117,9 @@ class CompilerPipelineTest {
         assertEquals(1, module.functions().stream()
             .filter(f -> f.name().equals("main") && f.bankId() == 0)
             .count(), "main forced to bank 0");
-        assertEquals(1, module.functions().stream()
-            .filter(f -> f.name().equals("fc_main") && f.bankId() == 0)
-            .count(), "fc_main in bank 0");
+        assertEquals(0, module.functions().stream()
+            .filter(f -> f.name().equals("fc_main"))
+            .count(), "no fc_main wrapper");
     }
 
     @Test

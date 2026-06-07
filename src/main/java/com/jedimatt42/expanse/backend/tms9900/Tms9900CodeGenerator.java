@@ -104,18 +104,6 @@ public final class Tms9900CodeGenerator {
         14,
         15
     };
-    private static final int[] ENTRY_SAVED_REGISTERS = {
-        REG_RETURN,
-        REG_SCRATCH,
-        REG_FRAME,
-        7,
-        6,
-        5,
-        4,
-        3,
-        REG_WORK
-    };
-
     private final ApiRegistry apiRegistry = new ApiRegistry();
     private final Map<AggregateKey, AggregateLayoutInfo> aggregateLayouts = new HashMap<>();
     private final Set<AggregateKey> aggregateLayoutInProgress = new HashSet<>();
@@ -252,12 +240,7 @@ public final class Tms9900CodeGenerator {
                 new FunctionDataPageInfo(referencedPages, primaryPage, false));
         }
 
-        String mainTarget = internalFunctions.containsKey("main")
-            ? "main"
-            : internalFunctions.keySet().stream().findFirst().orElse(null);
-
         List<FunctionBuilder> allBuilders = new ArrayList<>();
-        allBuilders.add(buildEntryWrapper(mainTarget));
         for (FunctionIr function : internalFunctions.values()) {
             FunctionDataPageInfo pageInfo = functionPageInfo.get(function.name());
             allBuilders.add(lowerFunction(function, importsByName, functionsByName, globalsByName, symbolDataPages, pageInfo, adapterAddrs));
@@ -543,8 +526,16 @@ public final class Tms9900CodeGenerator {
             }
         }
 
+        int entryOffset = 0;
+        for (FunctionBuilder builder : allBuilders) {
+            if (builder.name.equals("main")) {
+                entryOffset = builder.entryOffset;
+                break;
+            }
+        }
+
         return new Tms9900Module(
-            0,
+            entryOffset,
             codePageCount,
             nativeFunctions,
             List.copyOf(importsByName.values()),
@@ -733,9 +724,6 @@ public final class Tms9900CodeGenerator {
             if (targetBank < 0) {
                 throw new IllegalArgumentException("Bank ID must be non-negative");
             }
-            if (name.equals("fc_main") && targetBank != 0) {
-                throw new IllegalArgumentException("fc_main entry wrapper must be in bank 0");
-            }
             FunctionBuilder builder = builders.stream()
                 .filter(b -> b.name.equals(name))
                 .findFirst().orElse(null);
@@ -760,21 +748,24 @@ public final class Tms9900CodeGenerator {
             }
         }
 
-        // Always place fc_main in bank 0 first (it must be there)
-        SizeEntry fcMainEntry = null;
+        // Place main first in bank 0 so it's the entry point at offset 0xA008.
+        // Use the full bank 0 code capacity (without trampoline reserve) since
+        // splitOversizedFunctions already limits each piece to fit, and the
+        // trampoline data fit is validated separately.
+        SizeEntry mainEntry = null;
         for (int i = 0; i < entries.size(); i++) {
-            if (entries.get(i).name.equals("fc_main")) {
-                fcMainEntry = entries.remove(i);
+            if (entries.get(i).name.equals("main")) {
+                mainEntry = entries.remove(i);
                 break;
             }
         }
-        if (fcMainEntry != null) {
-            int limit = SAMS_BANK_SIZE - FC_HEADER_SIZE - BANK0_TRAMPOLINE_RESERVE;
-            if (bankSizes.get(0) + fcMainEntry.size > limit) {
-                throw new IllegalStateException("Entry wrapper too large for bank 0");
+        if (mainEntry != null) {
+            int limit = SAMS_BANK_SIZE - FC_HEADER_SIZE;
+            if (bankSizes.get(0) + mainEntry.size > limit) {
+                throw new IllegalStateException("main function too large for bank 0");
             }
-            bankSizes.set(0, bankSizes.get(0) + fcMainEntry.size);
-            result.put(fcMainEntry.name, 0);
+            bankSizes.set(0, bankSizes.get(0) + mainEntry.size);
+            result.put(mainEntry.name, 0);
         }
 
         entries.sort(Comparator.comparingInt((SizeEntry e) -> e.size).reversed());
@@ -784,9 +775,6 @@ public final class Tms9900CodeGenerator {
             for (int i = 0; i < bankSizes.size(); i++) {
                 int limit = i == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE - BANK0_TRAMPOLINE_RESERVE : SAMS_BANK_SIZE;
                 if (bankSizes.get(i) + entry.size <= limit) {
-                    if (i > 0 && entry.name.equals("fc_main")) {
-                        continue;
-                    }
                     bankSizes.set(i, bankSizes.get(i) + entry.size);
                     result.put(entry.name, i);
                     placed = true;
@@ -794,9 +782,6 @@ public final class Tms9900CodeGenerator {
                 }
             }
             if (!placed) {
-                if (entry.name.equals("fc_main")) {
-                    throw new IllegalStateException("Entry wrapper too large for bank 0");
-                }
                 bankSizes.add(entry.size);
                 result.put(entry.name, bankSizes.size() - 1);
             }
@@ -960,24 +945,6 @@ public final class Tms9900CodeGenerator {
         }
         throw new IllegalStateException("Cannot find valid split point in function " + builder.name
             + " (size=" + builder.byteLength() + " bytes)");
-    }
-
-    private FunctionBuilder buildEntryWrapper(String mainTarget) {
-        FunctionBuilder builder = new FunctionBuilder("fc_main", 1, 0);
-        for (int register : ENTRY_SAVED_REGISTERS) {
-            builder.emit(Asm.ai(REG_STACK, -2), null);
-            builder.emit(Asm.mov(Asm.r(register), Asm.ind(REG_STACK)), null);
-        }
-        if (mainTarget != null) {
-            builder.emit(Asm.bl(Asm.sym(mainTarget)), null);
-        } else {
-            builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
-        }
-        for (int i = ENTRY_SAVED_REGISTERS.length - 1; i >= 0; i--) {
-            builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(ENTRY_SAVED_REGISTERS[i])), null);
-        }
-        builder.emit(Asm.b(Asm.ind(REG_RETURN)), null);
-        return builder;
     }
 
     private FunctionBuilder lowerFunction(
@@ -1835,10 +1802,11 @@ public final class Tms9900CodeGenerator {
                 builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.absAddr(SAMS_MAPPER_BOT)), null);
                 builder.emit(Asm.sbz(0), "disable_sams_mapper");
             }
-            builder.emit(Asm.mov(Asm.idx(0, REG_FRAME), Asm.r(REG_SCRATCH)), null);
             builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.r(REG_STACK)), null);
-            builder.emit(Asm.ai(REG_STACK, frameSize), null);
-            builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.r(REG_FRAME)), null);
+            builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(REG_FRAME)), null);
+            if (frameSize > 2) {
+                builder.emit(Asm.ai(REG_STACK, frameSize - 2), null);
+            }
             builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(REG_RETURN)), null);
             builder.emit(Asm.b(Asm.ind(REG_RETURN)), null);
         }

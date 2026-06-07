@@ -31,7 +31,7 @@ class GoldenValidationTest {
     }
 
     @Test
-    void fcHeaderEntryPointsAtStartupStub() {
+    void fcHeaderEntryPointsAtMain() {
         CompilerPipeline.CompilationArtifacts artifacts = pipeline.compile(
             "golden.xfc",
             "int main(char* args) { return 0; }",
@@ -40,7 +40,7 @@ class GoldenValidationTest {
 
         int entry = readBeWord(artifacts.executableImage().bytes(), 6);
         Tms9900Module.NativeFunction entryFn = artifacts.nativeModule().functions().stream()
-            .filter(f -> f.name().equals("fc_main"))
+            .filter(f -> f.name().equals("main"))
             .findFirst()
             .orElseThrow();
         assertEquals(0xA008 + entryFn.entryOffset(), entry);
@@ -95,59 +95,6 @@ class GoldenValidationTest {
     }
 
     @Test
-    void startupStubSavesRegistersInDocumentedOrder() {
-        Tms9900Module module = pipeline.buildNativeModule("golden.xfc", "int main(char* args) { return 0; }");
-
-        Tms9900Module.NativeFunction entry = module.functions().stream()
-            .filter(f -> f.name().equals("fc_main"))
-            .findFirst()
-            .orElseThrow();
-
-        List<String> prologue = entry.instructions().stream()
-            .limit(ENTRY_SAVED_REGISTERS.length * 2)
-            .map(i -> i.mnemonic() + " " + String.join(",", i.operands()))
-            .toList();
-
-        for (int i = 0; i < ENTRY_SAVED_REGISTERS.length; i++) {
-            int reg = ENTRY_SAVED_REGISTERS[i];
-            assertEquals("AI R10,>FFFE", prologue.get(i * 2));
-            assertEquals("MOV R" + reg + ",*R10", prologue.get(i * 2 + 1));
-        }
-    }
-
-    @Test
-    void startupStubCallsMainAndRestoresRegisters() {
-        Tms9900Module module = pipeline.buildNativeModule("golden.xfc", "int main(char* args) { return 0; }");
-
-        Tms9900Module.NativeFunction entry = module.functions().stream()
-            .filter(f -> f.name().equals("fc_main"))
-            .findFirst()
-            .orElseThrow();
-
-        int callIndex = -1;
-        for (int i = 0; i < entry.instructions().size(); i++) {
-            if (entry.instructions().get(i).mnemonic().equals("BL")) {
-                callIndex = i;
-                break;
-            }
-        }
-        assertTrue(callIndex >= 0, "should have a BL instruction");
-        assertEquals(List.of("@main"), entry.instructions().get(callIndex).operands());
-
-        int restoreStart = callIndex + 1;
-        for (int i = 0; i < ENTRY_SAVED_REGISTERS.length; i++) {
-            int reg = ENTRY_SAVED_REGISTERS[ENTRY_SAVED_REGISTERS.length - 1 - i];
-            Tms9900Module.NativeInstruction inst = entry.instructions().get(restoreStart + i);
-            assertEquals("MOV", inst.mnemonic());
-            assertEquals(List.of("*R10+", "R" + reg), inst.operands());
-        }
-
-        Tms9900Module.NativeInstruction finalInst = entry.instructions().get(entry.instructions().size() - 1);
-        assertEquals("B", finalInst.mnemonic());
-        assertEquals(List.of("*R11"), finalInst.operands());
-    }
-
-    @Test
     void mainPrologueSetsUpFrameAndSavesLinkRegister() {
         Tms9900Module module = pipeline.buildNativeModule("golden.xfc", "int main(char* args) { return 0; }");
 
@@ -172,9 +119,12 @@ class GoldenValidationTest {
             .orElseThrow();
 
         int size = main.instructions().size();
-        assertEquals("AI", main.instructions().get(size - 4).mnemonic());
-        assertEquals("MOV", main.instructions().get(size - 3).mnemonic());
-        assertEquals(List.of("R9", "R8"), main.instructions().get(size - 3).operands());
+        assertEquals("MOV", main.instructions().get(size - 5).mnemonic());
+        assertEquals(List.of("R8", "R10"), main.instructions().get(size - 5).operands());
+        assertEquals("MOV", main.instructions().get(size - 4).mnemonic());
+        assertEquals(List.of("*R10+", "R8"), main.instructions().get(size - 4).operands());
+        assertEquals("AI", main.instructions().get(size - 3).mnemonic());
+        assertEquals(List.of("R10", ">0002"), main.instructions().get(size - 3).operands());
         assertEquals("MOV", main.instructions().get(size - 2).mnemonic());
         assertEquals(List.of("*R10+", "R11"), main.instructions().get(size - 2).operands());
         assertEquals("B", main.instructions().get(size - 1).mnemonic());
@@ -189,7 +139,7 @@ class GoldenValidationTest {
             "ARGS"
         );
 
-        assertEquals(2, artifacts.nativeModule().functions().size());
+        assertEquals(1, artifacts.nativeModule().functions().size());
         assertEquals(1, artifacts.nativeModule().imports().size());
         assertEquals("fc_term_puts", artifacts.nativeModule().imports().get(0).name());
         assertEquals(0xFCFC, readBeWord(artifacts.executableImage().bytes(), 0));
@@ -397,5 +347,4 @@ class GoldenValidationTest {
         return ((bytes[offset] & 0xFF) << 8) | (bytes[offset + 1] & 0xFF);
     }
 
-    private static final int[] ENTRY_SAVED_REGISTERS = {11, 9, 8, 7, 6, 5, 4, 3, 2};
 }

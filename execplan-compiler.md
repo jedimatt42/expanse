@@ -78,7 +78,6 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
       API instead of the raw function address, ensuring the callback works
       regardless of the current SAMS bank mapping. See `docs/funcptr.md`
       "Callback Adapters" section.
-- [ ] Variadic function parameters (`...`).
 - [x] Friendlier FC API access: make supported Force Command APIs available without requiring users to write `extern` declarations in every source file.
 - [X] Add better source-level names for FC API functions, using compiler-provided aliases or wrappers while preserving correct binding to the underlying Force Command symbols.
 - [X] Expand FC API coverage by importing/supporting the remaining usable API surface from `../fcmd/fcsdk`, including metadata for signatures, aliases, unsupported cases, and tests.
@@ -106,14 +105,20 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] CRU built-ins for the TMS9900's separate 4096-bit CRU address space: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB`, `cru_write(bit, count, value)` → `LDCR`, and `cru_read(bit, count)` → `STCR`. Multi-bit `count` arguments should be compile-time constants from 1 to 16.
 - [x] Floating-point support via FCMD support routines and TMS9900 ROM routines.
 
-### Phase 8: Optimization Layer
+### Phase 8: Optional Language Features
+
+- [ ] Variadic function parameters (`...`).
+- [ ] `goto` and labels.
+- [ ] `union` as a standalone type (member access is implemented; full type-system support deferred).
+
+### Phase 9: Optimization Layer
 
 - [ ] Survey generated TMS9900 output for inefficient recurring patterns and rank the highest-impact optimization candidates.
 - [ ] Add an optimization layer at the backend boundary that can rewrite native instruction sequences before final assembly/packing.
 - [ ] Optimize function prologues by precomputing register-save stack space, adjusting `R10` once up front, and saving registers into the reserved stack frame with efficient `MOV` addressing modes instead of repeated push-style updates.
 - [ ] Optimize function epilogues with the matching precomputed restore layout, restoring registers from fixed stack offsets before releasing the saved stack space.
 - [ ] Add golden/backend tests that lock down optimized prologue/epilogue output and preserve ABI behavior for normal returns, early returns, page-save functions, and split/banked functions.
-- [ ] Eliminate the redundant `fc_main` wrapper distinction from the compiled source `main`: emit the user `main` as the FCMD entry path, relying on normal generated callee-save handling for any manipulated `R2-R9`/`R11` registers instead of saving/restoring them unconditionally in a wrapper.
+- [x] Eliminate the redundant `fc_main` wrapper distinction from the compiled source `main`: emit the user `main` as the FCMD entry path, relying on normal generated callee-save handling for any manipulated `R2-R9`/`R11` registers instead of saving/restoring them unconditional
 - [ ] Rewrite indexed addressing with zero displacement, such as `>0000(R10)`, to register-indirect addressing, such as `*R10`, so emitted code avoids unnecessary displacement words.
 - [ ] Identify and implement follow-up peephole optimizations such as redundant move elimination, adjacent stack adjustment folding, constant-load simplification, and avoidable branch cleanup.
 - [ ] Re-run examples and emulator validation after optimizations to confirm generated PROGRAM files still behave correctly.

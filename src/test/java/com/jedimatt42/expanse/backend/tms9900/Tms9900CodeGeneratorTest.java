@@ -29,31 +29,16 @@ class Tms9900CodeGeneratorTest {
         assertEquals(0, module.entryOffset());
         assertEquals(1, module.imports().size());
         assertEquals("fc_term_puts", module.imports().get(0).name());
-        assertTrue(module.functions().stream().anyMatch(function -> function.name().equals("fc_main")));
         assertTrue(module.functions().stream().anyMatch(function -> function.name().equals("main")));
         assertEquals(1, module.stringLiterals().size());
         assertEquals("hi\n", module.stringLiterals().get(0).decoded());
         assertTrue(module.textBytes().length > 0);
         assertTrue(module.dataBytes().length >= 4);
 
-        Tms9900Module.NativeFunction entry = function(module, "fc_main");
         Tms9900Module.NativeFunction main = module.functions().stream()
             .filter(function -> function.name().equals("main"))
             .findFirst()
             .orElseThrow();
-        assertStartsWith(entry, List.of(
-            instruction("AI", "R10", ">FFFE"),
-            instruction("MOV", "R11", "*R10"),
-            instruction("AI", "R10", ">FFFE"),
-            instruction("MOV", "R9", "*R10")
-        ));
-        assertTrue(entry.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("BL") && instruction.operands().equals(List.of("@main"))));
-        assertEndsWith(entry, List.of(
-            instruction("MOV", "*R10+", "R8"),
-            instruction("MOV", "*R10+", "R9"),
-            instruction("MOV", "*R10+", "R11"),
-            instruction("B", "*R11")
-        ));
         assertStartsWith(main, List.of(
             instruction("AI", "R10", ">FFFE"),
             instruction("MOV", "R11", "*R10"),
@@ -80,8 +65,9 @@ class Tms9900CodeGeneratorTest {
             instruction("MOV", "*R10+", "R8")
         ));
         assertEndsWith(main, List.of(
-            instruction("AI", "R10", ">0006"),
-            instruction("MOV", "R9", "R8"),
+            instruction("MOV", "R8", "R10"),
+            instruction("MOV", "*R10+", "R8"),
+            instruction("AI", "R10", ">0004"),
             instruction("MOV", "*R10+", "R11"),
             instruction("B", "*R11")
         ));
@@ -161,13 +147,16 @@ class Tms9900CodeGeneratorTest {
             instruction("MOV", "R11", "*R10")
         ));
         assertEndsWith(helper, List.of(
-            instruction("MOV", "R9", "R8"),
+            instruction("MOV", "R8", "R10"),
+            instruction("MOV", "*R10+", "R8"),
             instruction("MOV", "*R10+", "R11"),
             instruction("B", "*R11")
         ));
         assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("BL") && instruction.operands().equals(List.of("@helper"))));
         assertEndsWith(main, List.of(
-            instruction("MOV", "R9", "R8"),
+            instruction("MOV", "R8", "R10"),
+            instruction("MOV", "*R10+", "R8"),
+            instruction("AI", "R10", ">0002"),
             instruction("MOV", "*R10+", "R11"),
             instruction("B", "*R11")
         ));
