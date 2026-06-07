@@ -87,7 +87,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Long-branch expansion: when JMP/Jxx displacement exceeds ±128 bytes, the compiler expands to B @target (JMP) or inverted-conditional +2 / B @target (Jxx) instead of throwing "Branch target out of range". Handles large loops, nested control flow, and complex expressions.
 - [x] Bank 0 trampoline reserve: assignBanks reserves 96 bytes in bank 0 for trampoline stubs/data added after function assignment, preventing bank overflow on cross-bank calls.
 - [x] FC API per-section test files: `examples/str.xfc` (30 string API tests), `examples/sams.xfc` (5 SAMS API tests), `examples/term.xfc` (7 terminal API tests) are written and compile.
-- [ ] `examples/dsr.xfc` — DSR file API tests. Deferred: requires source-level struct type declarations for PAB/DSR metadata not yet available.
+- [ ] `examples/dsr.xfc` — DSR file API tests.
 - [ ] `examples/var.xfc` — FC environment variable API tests (`var_get`, `var_set`).
 - [ ] `examples/exec.xfc` — FC command execution API tests (`exec_cmd`).
 - [ ] `examples/audio.xfc` — FC audio API tests (`audio_beep`, `audio_honk`).
@@ -130,7 +130,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [ ] Precise callee-save analysis: compute per-function register usage and save/restore only the actually clobbered `R2-R9`/`R11` registers.
 - [ ] Constant folding: fold compile-time expressions such as `2 + 3`, `4 * 8`, `x + 0`, `x * 1`, and `x && 0` before code generation.
 - [ ] Constant propagation: propagate simple known local values, such as `int x = 5; return x + 1;`, into later expressions.
-- [ ] Dead code elimination: remove unreachable statements after `return`, `break`, and `continue`, and remove unused pure expression results.
+- [ ] Unreachable code detection: emit a compile-time error for unreachable statements after `return`, `break`, and `continue` instead of silently removing them.
 - [ ] Branch cleanup: remove branches to the immediately following label, collapse jump-to-jump chains, and invert conditions where that removes unnecessary unconditional branches.
 - [x] Instruction-selection peepholes: `DECT Rn` emitted instead of `AI Rn, >FFFE`. Remaining: `CLR Rn` (instead of `LI Rn, >0000`), `INC`/`DEC`/`INCT` (instead of `AI Rn, 1`, `AI Rn, -1`, `AI Rn, 2`).
 - [ ] Redundant move removal: remove `MOV Rn, Rn` and eliminate back-to-back moves that cancel each other or are overwritten before use.
@@ -141,6 +141,14 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [ ] Local copy propagation: after copies such as `MOV R1, R2`, reuse the available register directly when safe instead of emitting extra shuffles.
 - [ ] Common literal/global address reuse: keep frequently reused literal or global addresses in a scratch register within a function when profitable.
 - [ ] Cross-bank call cleanup: avoid trampoline setup when final bank assignment shows the caller and callee are in the same bank, and verify whether the current backend already does this.
+
+### Phase 10: Extending built-ins and the FC API
+
+- [ ] Add built-in functions to work with the Video Display Processor (VDP). There are useful macros in the C support code for the FCMD fcsdk/ioports.h. They should look like fc_vdp_<name> functions, but be built in and effectively inlined in generated code.
+- [ ] Rename the cru operations to follow the naming convention of the FC API, fc_cru_<name>
+- [ ] Add built-in enums for the sets of constants in fcsdk/kscan.h.
+- [ ] Add built-in enum for the Vocab constants in fcsdk/vocab.h
+
 
 ## Confirmed Decisions
 
