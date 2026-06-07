@@ -57,15 +57,10 @@ class Tms9900CodeGeneratorTest {
         assertStartsWith(main, List.of(
             instruction("AI", "R10", ">FFFE"),
             instruction("MOV", "R11", "*R10"),
-            instruction("AI", "R10", ">FFF8"),
+            instruction("AI", "R10", ">FFFA"),
             instruction("MOV", "R8", "@>0000(R10)"),
             instruction("MOV", "R10", "R8"),
-            instruction("MOV", "R1", "@>0002(R8)"),
-            instruction("LI", "R12", ">4014"),
-            instruction("STCR", "R1", "8"),
-            instruction("MOV", "R1", "@>0006(R8)"),
-            instruction("LI", "R1", "$$samsPage_0"),
-            instruction("LDCR", "R1", "8")
+            instruction("MOV", "R1", "@>0002(R8)")
         ));
         assertContainsSequence(main, List.of(
             instruction("AI", "R10", ">FFFE"),
@@ -85,7 +80,7 @@ class Tms9900CodeGeneratorTest {
             instruction("MOV", "*R10+", "R8")
         ));
         assertEndsWith(main, List.of(
-            instruction("AI", "R10", ">0008"),
+            instruction("AI", "R10", ">0006"),
             instruction("MOV", "R9", "R8"),
             instruction("MOV", "*R10+", "R11"),
             instruction("B", "*R11")
@@ -139,12 +134,13 @@ class Tms9900CodeGeneratorTest {
         );
 
         Tms9900Module.NativeFunction main = function(module, "main");
-        // Prologue switches to primary page (4), inline switch to page 6, epilogue restore
-        List<String> ldcrOperands = main.instructions().stream()
-            .filter(i -> i.mnemonic().equals("LDCR"))
-            .map(i -> i.operands().get(0))
-            .toList();
-        assertTrue(ldcrOperands.size() >= 3, "3+ LDCR: prologue switch, inline switch, epilogue restore");
+        // Prologue uses SBO/SBZ, inline switch to page 6, epilogue restore
+        assertTrue(main.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("SBO")),
+            "prologue should enable SAMS mapper via SBO");
+        assertTrue(main.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("SBZ")),
+            "epilogue should disable SAMS mapper via SBZ");
         boolean hasPage6Switch = main.instructions().stream()
             .filter(i -> i.mnemonic().equals("LI") && i.operands().size() >= 2)
             .anyMatch(i -> i.operands().get(1).equals("$$samsPage_6"));
@@ -314,11 +310,11 @@ class Tms9900CodeGeneratorTest {
         );
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream()
-            .anyMatch(i -> i.mnemonic().equals("STCR")),
-            "main should save current page with STCR");
+            .anyMatch(i -> i.mnemonic().equals("SBO")),
+            "main should enable SAMS mapper with SBO");
         assertTrue(main.instructions().stream()
-            .anyMatch(i -> i.mnemonic().equals("LDCR")),
-            "main should switch page with LDCR");
+            .anyMatch(i -> i.mnemonic().equals("SBZ")),
+            "main should disable SAMS mapper with SBZ");
     }
 
     @Test

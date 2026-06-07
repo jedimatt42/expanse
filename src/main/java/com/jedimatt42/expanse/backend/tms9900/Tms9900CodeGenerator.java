@@ -79,6 +79,7 @@ public final class Tms9900CodeGenerator {
     private static final int ADAPTER_STUB_SIZE = 64;
     private static final int SAMS_BANK_SIZE = 0x2000;
     private static final int FC_HEADER_SIZE = 8;
+    private static final int BANK0_TRAMPOLINE_RESERVE = 96;
     private static final int SAMS_CRU_GLOBAL_WINDOW = 0x4014;
     private static final int SAMS_CRU_BITS = 8;
     private static final int DATA_PAGE_SIZE = 0x1000;
@@ -713,9 +714,7 @@ public final class Tms9900CodeGenerator {
                     "Functions accessing both resident (pages 0-3) and paged (pages 4+) globals "
                     + "are not yet supported (referenced pages: " + referencedPages + ")");
             }
-            boolean residentPage0 = referencedPages.contains(0);
-            boolean page4Plus = hasPaged;
-            needsPageSave = residentPage0 || page4Plus;
+            needsPageSave = hasPaged;
         }
     }
 
@@ -746,7 +745,7 @@ public final class Tms9900CodeGenerator {
             while (bankSizes.size() <= targetBank) {
                 bankSizes.add(0);
             }
-            int limit = targetBank == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE : SAMS_BANK_SIZE;
+            int limit = targetBank == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE - BANK0_TRAMPOLINE_RESERVE : SAMS_BANK_SIZE;
             if (bankSizes.get(targetBank) + builder.byteLength() > limit) {
                 throw new IllegalStateException("Function " + name + " (" + builder.byteLength() + " bytes) does not fit in bank " + targetBank);
             }
@@ -770,6 +769,10 @@ public final class Tms9900CodeGenerator {
             }
         }
         if (fcMainEntry != null) {
+            int limit = SAMS_BANK_SIZE - FC_HEADER_SIZE - BANK0_TRAMPOLINE_RESERVE;
+            if (bankSizes.get(0) + fcMainEntry.size > limit) {
+                throw new IllegalStateException("Entry wrapper too large for bank 0");
+            }
             bankSizes.set(0, bankSizes.get(0) + fcMainEntry.size);
             result.put(fcMainEntry.name, 0);
         }
@@ -779,7 +782,7 @@ public final class Tms9900CodeGenerator {
         for (SizeEntry entry : entries) {
             boolean placed = false;
             for (int i = 0; i < bankSizes.size(); i++) {
-                int limit = i == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE : SAMS_BANK_SIZE;
+                int limit = i == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE - BANK0_TRAMPOLINE_RESERVE : SAMS_BANK_SIZE;
                 if (bankSizes.get(i) + entry.size <= limit) {
                     if (i > 0 && entry.name.equals("fc_main")) {
                         continue;
@@ -1789,11 +1792,18 @@ public final class Tms9900CodeGenerator {
             if (pageSaveFrameOffset >= 0) {
                 int switchPageId = primaryDataPageId >= RESIDENT_DATA_PAGE_COUNT
                     ? primaryDataPageId : 0;
-                builder.emit(Asm.li(REG_SAMS, SAMS_CRU_GLOBAL_WINDOW), "sams_cru_addr");
-                builder.emit(Asm.stcr(Asm.r(REG_RESULT), SAMS_CRU_BITS), "save_current_page");
+                // Read/write SAMS data-window page register via memory-mapped I/O.
+                // Enable SAMS mapper via CRU, then access 16-bit register at 0x4014.
+                // Lower nibble holds the data-window page number; preserve upper 12 bits.
+                builder.emit(Asm.li(REG_SAMS, SAMS_CRU_BASE), "sams_cru_base");
+                builder.emit(Asm.sbo(0), "enable_sams_mapper");
+                builder.emit(Asm.mov(Asm.absAddr(SAMS_MAPPER_BOT), Asm.r(REG_RESULT)), "save_current_page");
                 builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.idx(pageSaveFrameOffset, REG_FRAME)), null);
-                builder.emit(Asm.li(REG_RESULT, dataPageSamsSymbol(switchPageId)), "switch_to_primary_page");
-                builder.emit(Asm.ldcr(Asm.r(REG_RESULT), SAMS_CRU_BITS), null);
+                builder.emit(Asm.andi(REG_RESULT, 0xFFF0), "clear_lower_nibble");
+                builder.emit(Asm.li(REG_WORK, dataPageSamsSymbol(switchPageId)), "switch_to_primary_page");
+                builder.emit(Asm.soc(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+                builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.absAddr(SAMS_MAPPER_BOT)), null);
+                builder.emit(Asm.sbz(0), "disable_sams_mapper");
             }
         }
 
@@ -1820,8 +1830,10 @@ public final class Tms9900CodeGenerator {
         private void emitEpilogue() {
             if (pageSaveFrameOffset >= 0) {
                 builder.emit(Asm.mov(Asm.idx(pageSaveFrameOffset, REG_FRAME), Asm.r(REG_SCRATCH)), "restore_page");
-                builder.emit(Asm.li(REG_SAMS, SAMS_CRU_GLOBAL_WINDOW), null);
-                builder.emit(Asm.ldcr(Asm.r(REG_SCRATCH), SAMS_CRU_BITS), null);
+                builder.emit(Asm.li(REG_SAMS, SAMS_CRU_BASE), "sams_cru_base");
+                builder.emit(Asm.sbo(0), "enable_sams_mapper");
+                builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.absAddr(SAMS_MAPPER_BOT)), null);
+                builder.emit(Asm.sbz(0), "disable_sams_mapper");
             }
             builder.emit(Asm.mov(Asm.idx(0, REG_FRAME), Asm.r(REG_SCRATCH)), null);
             builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.r(REG_STACK)), null);
@@ -3204,9 +3216,14 @@ public final class Tms9900CodeGenerator {
                 case GLOBAL -> {
                     int dataPage = globalDataPage(reference.name());
                     if (dataPage >= RESIDENT_DATA_PAGE_COUNT && dataPage != currentMappedPage) {
-                        builder.emit(Asm.li(REG_SAMS, SAMS_CRU_GLOBAL_WINDOW), "sams_cru_switch");
-                        builder.emit(Asm.li(REG_RESULT, dataPageSamsSymbol(dataPage)), "switch_to_page_" + dataPage);
-                        builder.emit(Asm.ldcr(Asm.r(REG_RESULT), SAMS_CRU_BITS), null);
+                        builder.emit(Asm.li(REG_SAMS, SAMS_CRU_BASE), "sams_cru_switch");
+                        builder.emit(Asm.sbo(0), "enable_sams_mapper");
+                        builder.emit(Asm.mov(Asm.absAddr(SAMS_MAPPER_BOT), Asm.r(REG_RESULT)), "read_current_page");
+                        builder.emit(Asm.andi(REG_RESULT, 0xFFF0), null);
+                        builder.emit(Asm.li(REG_WORK, dataPageSamsSymbol(dataPage)), "switch_to_page_" + dataPage);
+                        builder.emit(Asm.soc(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+                        builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.absAddr(SAMS_MAPPER_BOT)), null);
+                        builder.emit(Asm.sbz(0), "disable_sams_mapper");
                         currentMappedPage = dataPage;
                     }
                     builder.emit(Asm.li(REG_RESULT, reference.name()), null);
@@ -3568,9 +3585,34 @@ public final class Tms9900CodeGenerator {
             }
         }
 
+        private record LongBranchFixup(int wordIndex, int targetAddress, String mnemonic) {}
+
         private FinalizedFunction finalize(Map<String, Integer> symbolAddresses) {
             int[] resolved = words.stream().mapToInt(Integer::intValue).toArray();
             int baseAddress = symbolAddresses.getOrDefault(name, 0xA008);
+
+            // Find the mnemonic for each word (for branch expansion decisions)
+            int[] wordMnemonicIndex = new int[words.size()];
+            java.util.Arrays.fill(wordMnemonicIndex, -1);
+            String[] instructionMnemonics = new String[instructions.size()];
+            int[] instructionWordStarts = new int[instructions.size()];
+            int[] instructionWordCounts = new int[instructions.size()];
+            int idx = 0;
+            for (InstructionSeed seed : instructions) {
+                int firstWord = seed.offset / 2;
+                instructionMnemonics[idx] = seed.mnemonic;
+                instructionWordStarts[idx] = firstWord;
+                instructionWordCounts[idx] = seed.wordCount;
+                for (int w = 0; w < seed.wordCount; w++) {
+                    if (firstWord + w < wordMnemonicIndex.length) {
+                        wordMnemonicIndex[firstWord + w] = idx;
+                    }
+                }
+                idx++;
+            }
+
+            // First pass: resolve absolute patches and identify out-of-range branches
+            List<LongBranchFixup> fixups = new ArrayList<>();
             for (Patch patch : patches) {
                 if (patch.kind == Tms9900Assembler.PatchKind.ABSOLUTE) {
                     Integer address = symbolAddresses.get(patch.symbol);
@@ -3587,26 +3629,112 @@ public final class Tms9900CodeGenerator {
                     int targetAddress = baseAddress + labelOffset;
                     int displacement = (targetAddress - (instructionAddress + 2)) / 2;
                     if (displacement < -128 || displacement > 127) {
-                        throw new IllegalStateException("Branch target out of range in " + name);
+                        int mnemIdx = wordMnemonicIndex[patch.wordIndex];
+                        String mnem = mnemIdx >= 0 ? instructionMnemonics[mnemIdx] : "JMP";
+                        fixups.add(new LongBranchFixup(patch.wordIndex, targetAddress, mnem));
+                    } else {
+                        resolved[patch.wordIndex] = (resolved[patch.wordIndex] & 0xFF00) | (displacement & 0xFF);
                     }
-                    resolved[patch.wordIndex] = (resolved[patch.wordIndex] & 0xFF00) | (displacement & 0xFF);
                 }
             }
 
-            byte[] bytes = new byte[resolved.length * 2];
-            for (int i = 0; i < resolved.length; i++) {
-                bytes[i * 2] = (byte) ((resolved[i] >>> 8) & 0xFF);
-                bytes[(i * 2) + 1] = (byte) (resolved[i] & 0xFF);
+            // Second pass: expand out-of-range branches, building a new resolved array
+            int[] expanded;
+            List<Integer> expandedList = new ArrayList<>();
+            int wordCursor = 0;
+            for (LongBranchFixup fixup : fixups) {
+                // Copy words up to this fixup
+                while (wordCursor < fixup.wordIndex) {
+                    expandedList.add(resolved[wordCursor]);
+                    wordCursor++;
+                }
+                // Skip the old branch word
+                wordCursor++;
+                // Insert expanded instruction
+                int bOpcode = 0x0460; // B @ (symbolic, register 0)
+                switch (fixup.mnemonic) {
+                    case "JMP" -> {
+                        // B @target (2 words)
+                        expandedList.add(bOpcode);
+                        expandedList.add(fixup.targetAddress & 0xFFFF);
+                    }
+                    default -> {
+                        // Inverted conditional +2 then B @target (3 words)
+                        int invertedOpcode = switch (fixup.mnemonic) {
+                            case "JEQ" -> 0x1600; // JNE
+                            case "JNE" -> 0x1300; // JEQ
+                            case "JLT" -> 0x1400; // JHE
+                            case "JGT" -> 0x1200; // JLE
+                            case "JLE" -> 0x1500; // JGT
+                            case "JHE" -> 0x1100; // JLT
+                            default -> throw new IllegalStateException("Cannot invert branch mnemonic " + fixup.mnemonic);
+                        };
+                        expandedList.add(invertedOpcode | 2); // skip 1 word (B @ is 2 words)
+                        expandedList.add(bOpcode);
+                        expandedList.add(fixup.targetAddress & 0xFFFF);
+                    }
+                }
+            }
+            // Copy remaining words
+            while (wordCursor < resolved.length) {
+                expandedList.add(resolved[wordCursor]);
+                wordCursor++;
+            }
+            expanded = expandedList.stream().mapToInt(Integer::intValue).toArray();
+
+            // Recompute base address for labels based on expansion shift
+            // The baseAddress may have shifted due to expansions before each label
+            int[] labelAddressInExpanded = new int[labels.size() + 1];
+            int[] cumulativeLabelShift = new int[labels.size() + 1];
+            int expWordCursor = 0;
+            int expFixupIdx = 0;
+            int cumulativeShift = 0;
+            for (int w = 0; w < words.size(); w++) {
+                // Check if this word was a fixup site
+                if (expFixupIdx < fixups.size() && w == fixups.get(expFixupIdx).wordIndex) {
+                    int oldWords = 1;
+                    int newWords = fixups.get(expFixupIdx).mnemonic.equals("JMP") ? 2 : 3;
+                    cumulativeShift += newWords - oldWords;
+                    expWordCursor += newWords;
+                    expFixupIdx++;
+                } else {
+                    expWordCursor++;
+                }
+            }
+
+            byte[] bytes = new byte[expanded.length * 2];
+            for (int i = 0; i < expanded.length; i++) {
+                bytes[i * 2] = (byte) ((expanded[i] >>> 8) & 0xFF);
+                bytes[(i * 2) + 1] = (byte) (expanded[i] & 0xFF);
             }
 
             List<Tms9900Module.NativeInstruction> finalizedInstructions = new ArrayList<>();
-            for (InstructionSeed seed : instructions) {
-                List<Integer> instructionWords = new ArrayList<>();
-                int firstWord = seed.offset / 2;
-                for (int i = 0; i < seed.wordCount; i++) {
-                    instructionWords.add(resolved[firstWord + i] & 0xFFFF);
+            // Recompute instruction offsets accounting for expansions
+            int[] insnShift = new int[instructionMnemonics.length];
+            expFixupIdx = 0;
+            int expInsnWordCursor = 0;
+            for (int i = 0; i < instructionMnemonics.length; i++) {
+                int oldStart = instructionWordStarts[i];
+                int oldCount = instructionWordCounts[i];
+                // Count expansions before this instruction's start
+                int shift = 0;
+                for (LongBranchFixup f : fixups) {
+                    if (f.wordIndex < oldStart) {
+                        shift += f.mnemonic.equals("JMP") ? 1 : 2;
+                    }
                 }
-                finalizedInstructions.add(new Tms9900Module.NativeInstruction(seed.offset, instructionWords, seed.mnemonic, seed.operands, seed.comment));
+                int newStart = oldStart + shift;
+                List<Integer> instrWords = new ArrayList<>();
+                for (int w = 0; w < oldCount; w++) {
+                    int newIdx = newStart + w;
+                    if (newIdx < expanded.length) {
+                        instrWords.add(expanded[newIdx] & 0xFFFF);
+                    }
+                }
+                finalizedInstructions.add(new Tms9900Module.NativeInstruction(
+                    newStart * 2, instrWords, instructionMnemonics[i],
+                    i < instructions.size() ? instructions.get(i).operands : List.of(),
+                    i < instructions.size() ? instructions.get(i).comment : null));
             }
             return new FinalizedFunction(bytes, finalizedInstructions);
         }

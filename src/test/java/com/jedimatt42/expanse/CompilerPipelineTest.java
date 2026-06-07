@@ -163,11 +163,11 @@ class CompilerPipelineTest {
             .filter(f -> f.name().equals("main"))
             .findFirst().orElseThrow();
         assertTrue(mainFunc.instructions().stream()
-            .anyMatch(i -> i.mnemonic().equals("STCR")),
-            "main should save current page via STCR");
+            .anyMatch(i -> i.mnemonic().equals("SBO")),
+            "main should enable SAMS mapper via SBO");
         assertTrue(mainFunc.instructions().stream()
-            .anyMatch(i -> i.mnemonic().equals("LDCR")),
-            "main should switch page via LDCR");
+            .anyMatch(i -> i.mnemonic().equals("SBZ")),
+            "main should disable SAMS mapper via SBZ");
     }
 
     @Test
@@ -182,17 +182,17 @@ class CompilerPipelineTest {
         assertEquals(1, module.dataPages().size(), "1 data page for small data");
         assertEquals(0, module.globals().get(0).dataPageId(), "global on page 0");
 
-        // Page 0 globals need page-save prologue because caller may have
-        // left a paged page mapped at 0xC000
+        // Page 0 globals do NOT need page-save prologue;
+        // only paged (4+) globals trigger SAMS save/restore.
         var mainFunc = module.functions().stream()
             .filter(f -> f.name().equals("main"))
             .findFirst().orElseThrow();
         assertTrue(mainFunc.instructions().stream()
-            .anyMatch(i -> i.mnemonic().equals("STCR")),
-            "should save SAMS page via STCR for page 0 globals");
+            .noneMatch(i -> i.mnemonic().equals("SBO")),
+            "page 0 globals should not trigger SAMS mapper save");
         assertTrue(mainFunc.instructions().stream()
-            .anyMatch(i -> i.mnemonic().equals("LDCR")),
-            "should restore SAMS page via LDCR for page 0 globals");
+            .noneMatch(i -> i.mnemonic().equals("SBZ")),
+            "page 0 globals should not trigger SAMS mapper restore");
     }
 
     @Test
