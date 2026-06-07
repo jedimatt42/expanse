@@ -82,8 +82,27 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Friendlier FC API access: make supported Force Command APIs available without requiring users to write `extern` declarations in every source file.
 - [X] Add better source-level names for FC API functions, using compiler-provided aliases or wrappers while preserving correct binding to the underlying Force Command symbols.
 - [X] Expand FC API coverage by importing/supporting the remaining usable API surface from `../fcmd/fcsdk`, including metadata for signatures, aliases, unsupported cases, and tests.
-- [x] Example-based language test suite: `examples/langtest.xfc` replaces the 29 ad-hoc examples with 76 numbered language-feature tests (arithmetic, comparisons, logical ops, control flow, arrays, pointers, sizeof, casts, function calls, globals/locals). Each test prints test number + title + FAIL on mismatch; passing tests are silent. Summary printed at end. Return value = failure count.
-- [ ] FC API per-section test files: `examples/str.xfc` (30 string API tests), `examples/sams.xfc` (5 SAMS API tests), `examples/term.xfc` (7 terminal API tests) are written and compile. `examples/dsr.xfc` (DSR file API tests) is deferred — requires struct type declarations for PAB/DSR metadata that aren't yet available at source level.
+- [x] Example-based language test suite: `examples/langtest.xfc` replaces the 29 ad-hoc examples with 85 language-feature tests (arithmetic, comparisons, logical ops, short-circuit, precedence, inc/dec, compound assignment, if/else/else-if, for/while loops, break/continue, nested loops, arrays, pointers, sizeof, casts, char literals, function calls, globals, locals). Verified under MAME emulation — all tests pass, returns cleanly to Force Command.
+- [x] SAMS page save/restore: replaced incorrect STCR/LDCR at CRU 0x4014 with memory-mapped I/O (LI R12,>1E00; SBO 0; MOV @0x4014; SBZ 0) — the 0x4014 address is a CPU memory-mapped register requiring the SAMS mapper be enabled via CRU 0x1E00 first.
+- [x] `needsPageSave` narrowed: only triggers for paged globals (page 4+), not resident page 0. Eliminates unnecessary SAMS churn for the common case.
+- [x] Long-branch expansion: when JMP/Jxx displacement exceeds ±128 bytes, the compiler expands to B @target (JMP) or inverted-conditional +2 / B @target (Jxx) instead of throwing "Branch target out of range". Handles large loops, nested control flow, and complex expressions.
+- [x] Bank 0 trampoline reserve: assignBanks reserves 96 bytes in bank 0 for trampoline stubs/data added after function assignment, preventing bank overflow on cross-bank calls.
+- [x] FC API per-section test files: `examples/str.xfc` (30 string API tests), `examples/sams.xfc` (5 SAMS API tests), `examples/term.xfc` (7 terminal API tests) are written and compile.
+- [ ] `examples/dsr.xfc` — DSR file API tests. Deferred: requires source-level struct type declarations for PAB/DSR metadata not yet available.
+- [ ] `examples/var.xfc` — FC environment variable API tests (`var_get`, `var_set`).
+- [ ] `examples/exec.xfc` — FC command execution API tests (`exec_cmd`).
+- [ ] `examples/audio.xfc` — FC audio API tests (`audio_beep`, `audio_honk`).
+- [ ] `examples/vdp.xfc` — FC video/display API tests (`vdp_setchar`, `vdp_cursor_addr`, `ui_gotoxy`).
+- [ ] `examples/time.xfc` — FC time API tests (`time_get`).
+- [ ] `examples/sys.xfc` — FC system info API tests (`sys_info`, `sys_display_info`, `sys_sams_info`).
+- [ ] `examples/tcp.xfc` — FC TCP networking API tests (`tcp_connect`, `tcp_close`, `tcp_read_socket`, `tcp_send_chars`). Requires network hardware.
+- [ ] `examples/tipi.xfc` — FC TIPI interface API tests (`tipi_on`, `tipi_off`, `tipi_sendmsg`, `tipi_recvmsg`, `tipi_log`). Requires TIPI hardware.
+- [ ] `examples/tls.xfc` — FC TLS networking API tests (`tls_connect`, `tls_close`, `tls_read_socket`, `tls_send_chars`). Requires network hardware.
+- [ ] `examples/sockbuf.xfc` — FC socket buffer API tests (`sockbuf_init`, `sockbuf_readline`, `sockbuf_readstream`).
+- [ ] `examples/mouse.xfc` — FC mouse API tests (`mouse_read`, `mouse_move`, `mouse_show`, `mouse_hide`). Requires mouse hardware.
+- [ ] `examples/speech.xfc` — FC speech synthesis API tests (`speech_reset`, `speech_detect`, `speech_say_vocab`, `speech_say_data`, `speech_start`, `speech_continue`, `speech_wait`). Requires speech hardware.
+- [ ] `examples/lvl2.xfc` — FC level-2 device I/O API tests (`lvl2_input`, `lvl2_output`, `lvl2_protect`, `lvl2_rename`, `lvl2_setdir`, `lvl2_mkdir`, `lvl2_rmdir`, `lvl2_sector_read`, `lvl2_sector_write`, `lvl2_format`).
+- [ ] `examples/list.xfc` — FC linked-list API tests (`list_init`, `list_push`, `list_pop`, `list_get`).
 - [x] CRU built-ins for the TMS9900's separate 4096-bit CRU address space: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB`, `cru_write(bit, count, value)` → `LDCR`, and `cru_read(bit, count)` → `STCR`. Multi-bit `count` arguments should be compile-time constants from 1 to 16.
 - [x] Floating-point support via FCMD support routines and TMS9900 ROM routines.
 
