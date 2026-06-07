@@ -81,7 +81,9 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [ ] Variadic function parameters (`...`).
 - [x] Friendlier FC API access: make supported Force Command APIs available without requiring users to write `extern` declarations in every source file.
 - [X] Add better source-level names for FC API functions, using compiler-provided aliases or wrappers while preserving correct binding to the underlying Force Command symbols.
-- [ ] Expand FC API coverage by importing/supporting the remaining usable API surface from `../fcmd/fcsdk`, including metadata for signatures, aliases, unsupported cases, and tests.
+- [X] Expand FC API coverage by importing/supporting the remaining usable API surface from `../fcmd/fcsdk`, including metadata for signatures, aliases, unsupported cases, and tests.
+- [x] Example-based language test suite: `examples/langtest.xfc` replaces the 29 ad-hoc examples with 76 numbered language-feature tests (arithmetic, comparisons, logical ops, control flow, arrays, pointers, sizeof, casts, function calls, globals/locals). Each test prints test number + title + FAIL on mismatch; passing tests are silent. Summary printed at end. Return value = failure count.
+- [ ] FC API per-section test files: `examples/str.xfc` (30 string API tests), `examples/sams.xfc` (5 SAMS API tests), `examples/term.xfc` (7 terminal API tests) are written and compile. `examples/dsr.xfc` (DSR file API tests) is deferred — requires struct type declarations for PAB/DSR metadata that aren't yet available at source level.
 - [x] CRU built-ins for the TMS9900's separate 4096-bit CRU address space: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB`, `cru_write(bit, count, value)` → `LDCR`, and `cru_read(bit, count)` → `STCR`. Multi-bit `count` arguments should be compile-time constants from 1 to 16.
 - [x] Floating-point support via FCMD support routines and TMS9900 ROM routines.
 
@@ -145,10 +147,9 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - `docs/architecture.md` now describes the direct TMS9900 code-generation architecture.
 - `docs/tms9900-abi.md` now records the native ABI baseline, including register-save policy, frame layout, startup wrapper preservation, `R10` as stack pointer, `R1-R7` internal argument passing, and `R1` 16-bit return values.
 - The native backend now supports indexed array access, pointer arithmetic, `*`, `/`, `%`, logical `&&` and `||`, compound assignments, and non-scalar global initializers for arrays and `char` strings.
-- A minimal sample source still exists under `examples/hello.xfc` and remains the first end-to-end smoke target.
-- Phase 4 samples (`args`, `counter`, `globals`, `execdemo`) are implemented and compile end-to-end.
+- `examples/langtest.xfc` replaces the 29 ad-hoc example files with a comprehensive 76-test language feature suite. Each test prints a test number and title, with PASS/FAIL state. Tests cover arithmetic, comparisons, logical operators (including short-circuit), precedence, inc/dec, compound assignment, if/else/else-if, while/for loops, break/continue, nested loops, arrays, pointers, sizeof, casts, char, function calls, globals, and locals.
+- Per-API-section test files: `examples/str.xfc` (30 string API tests), `examples/sams.xfc` (5 SAMS memory API tests), `examples/term.xfc` (7 terminal/display API tests).
 - Golden validation tests cover FC header structure, TIFILES metadata, startup stub register discipline, main prologue/epilogue, control flow branching, logical short-circuit operators, external call register preservation, and global data initializers.
-- Phase 4 is complete: all five samples have been validated under Force Command in MAME emulation.
 - Phase 5 is complete. SAMS-aware native layout is the default output mode. The compiler produces SAMS-native executables with banked code in 8K banks at `0xA000-0xBFFF` and data at `0xC000+`. Cross-bank calls use the FC SAMS trampoline (`>2004`). Forced function-to-bank assignment via `--bank <function>:<bankId>` CLI flag enables testing of cross-bank trampolines. Functions exceeding 8 KB are automatically split at instruction boundaries into continuation pieces that span multiple banks, linked by `LI R9, <cont>; B *R9`.
 - `++`/`--` (pre/post increment and decrement) are now implemented across the full pipeline: lexer, parser, AST, sema, IR, and TMS9900 code generation. Prefix uses `UnaryIr` (existing node), postfix uses a new `PostfixIr` node. The backend emits `INC`/`DEC` instructions and handles postfix value preservation via stack save/restore.
 - `struct`/`union` definitions and member access are now implemented across the full pipeline. The parser accepts file-scope aggregate definitions, `.` and `->`, aggregate-typed locals/globals, and typed heap handles via `handle<struct Name>` / `handle<union Name>`. Semantic analysis validates aggregate references and member names, allows member access through aggregate lvalues, pointers, and typed handles, and still rejects aggregate pass/return-by-value. `ModuleIr` now carries aggregate definitions and member-access expressions, and the TMS9900 backend computes aggregate size, alignment, and member offsets for pointer and handle-based field access.
@@ -198,6 +199,17 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-06-06
+
+  - **Example files replaced with test suite.** All 29 ad-hoc example `.xfc` files removed and replaced with:
+    - `examples/langtest.xfc` — 76 numbered language-feature tests (TMS9900 branch-range limited to ~80 tests per 8K bank). Each test prints `T<num> <title> FAIL (exp=X got=Y)` on failure; passing tests are silent. Summary at end. Returns failure count.
+    - `examples/str.xfc` — 30 FC string API tests (`str_from_uint`, `hex_from_uint`, `str_to_int`, `hex_to_int`, `str_len`, `str_cmp`, `str_cmp_icase`, `str_copy`, `str_ncopy`, `str_cat`, `str_index_of`, `str_startswith`, `str_endswith`, `str_set`).
+    - `examples/sams.xfc` — 5 FC SAMS memory API tests (`sams_alloc_pages`, `sams_map_page`, `sams_free_pages`).
+    - `examples/term.xfc` — 7 FC terminal/display API tests (`term_puts`, `term_putc`, `ui_gotoxy`, `vdp_cursor_addr`, `vdp_setchar`, `audio_beep`, `color_text`).
+  - Removed `compileExampleCrossbankForce` Gradle task (crossbank.xfc no longer exists).
+  - Updated `CompilerPipelineTest.splitContinuationRestoresTrampolineStackFrame` → `compilesLangtestExample` (reads `langtest.xfc` instead of `operators.xfc`).
+  - All 174 tests pass. Test helper functions use early-return-on-success pattern to keep per-function code size within TMS9900 short-branch range.
 
 ### 2026-06-03
 
@@ -792,17 +804,19 @@ Success criteria:
 
 Deliverables:
 
-- `hello`
-- `args`
-- `counter`
-- `globals`
-- `execdemo`
+- `hello`, `args`, `counter`, `globals`, `execdemo` (original smoke tests)
+- `langtest.xfc` — comprehensive language feature test with 76 numbered test cases
+- `str.xfc` — FC string API tests
+- `sams.xfc` — FC SAMS memory API tests
+- `term.xfc` — FC terminal/display API tests
+- `dsr.xfc` — FC DSR file API tests (deferred — needs source-level struct declarations for PAB/DSR metadata)
 
 Success criteria:
 
 - the examples load under Force Command
 - they produce expected output under emulator or hardware testing
 - disassembly and map output are stable enough to debug regressions quickly
+- each API test file exercises its section's FC entry points and validates return values or side effects
 
 ## Validation Plan
 
