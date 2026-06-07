@@ -1,9 +1,0 @@
-int main(char* args) {
-    int v;
-    fc_term_puts("double08_cmp start\n");
-    v = 1.5 < 2.5;
-    fc_term_puts("double08_cmp after op\n");
-    if (v == 1) { fc_term_puts("PASS\n"); return 0; }
-    fc_term_puts("FAIL\n");
-    return 1;
-}

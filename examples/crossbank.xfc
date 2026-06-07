@@ -1,9 +1,0 @@
-void helper(char* args) {
-    fc_term_puts("from helper");
-}
-
-int main(char* args) {
-    fc_term_puts("from main");
-    helper("");
-    return 0;
-}

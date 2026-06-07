@@ -1,9 +1,0 @@
-int add(int x) {
-    return x + 1;
-}
-
-int main(char* args) {
-    funcptr<int(int)> f;
-    f = add;
-    return f(5);
-}

@@ -1,4 +1,0 @@
-int main(char* args) {
-    fc_term_puts("Hello from Expanse\n");
-    return 0;
-}

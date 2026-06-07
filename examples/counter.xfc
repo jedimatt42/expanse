@@ -1,9 +1,0 @@
-int main(char* args) {
-    int i;
-    i = 0;
-    while (i < 5) {
-        i = i + 1;
-    }
-    fc_term_puts("done\n");
-    return i;
-}

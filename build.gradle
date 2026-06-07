@@ -79,30 +79,10 @@ def exampleCompileTasks = exampleSources.files.collect { source ->
 }
 
 
-tasks.register('compileExampleCrossbankForce', JavaExec) {
-    group = 'build'
-    description = 'Compiles examples/crossbank.xfc with helper forced to bank 1.'
-    dependsOn tasks.named('classes')
-    classpath = sourceSets.main.runtimeClasspath
-    mainClass = application.mainClass
-    def outDir = layout.buildDirectory.dir('examples')
-    outputs.files(
-        outDir.map { it.file('CROSSBNKF') },
-        outDir.map { it.file('CROSSBNKF.bin') },
-        outDir.map { it.file('CROSSBNKF.dump') }
-    )
-    args 'compile', 'examples/crossbank.xfc', outDir.map { it.file('CROSSBNKF') }.get(),
-         outDir.map { it.file('CROSSBNKF.bin') }.get(), outDir.map { it.file('CROSSBNKF.dump') }.get(),
-         '--bank', 'helper:1'
-    doFirst {
-        outDir.get().asFile.mkdirs()
-    }
-}
-
 tasks.register('compileExamples') {
     group = 'build'
     description = 'Compiles example source files into PROGRAM and raw images.'
     inputs.files(exampleSources)
     outputs.dir(layout.buildDirectory.dir('examples'))
-    dependsOn exampleCompileTasks, compileExampleCrossbankForce
+    dependsOn exampleCompileTasks
 }

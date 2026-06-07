@@ -70,7 +70,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] `sizeof` operator.
 - [x] Explicit casts (`(type)expr`).
 - [x] Function pointer types and indirect calls.
-- [ ] FC API callback adapters: when an Expanse function is passed to an FC API
+- [X] FC API callback adapters: when an Expanse function is passed to an FC API
       as a callback parameter (`dsr_catalog`, `set_identify_hook`), the compiler
       generates a small adapter stub in the data section that saves/restores the
       code window's SAMS mapper state, maps the callback's bank, calls the
@@ -80,7 +80,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
       "Callback Adapters" section.
 - [ ] Variadic function parameters (`...`).
 - [x] Friendlier FC API access: make supported Force Command APIs available without requiring users to write `extern` declarations in every source file.
-- [ ] Add better source-level names for FC API functions, using compiler-provided aliases or wrappers while preserving correct binding to the underlying Force Command symbols.
+- [X] Add better source-level names for FC API functions, using compiler-provided aliases or wrappers while preserving correct binding to the underlying Force Command symbols.
 - [ ] Expand FC API coverage by importing/supporting the remaining usable API surface from `../fcmd/fcsdk`, including metadata for signatures, aliases, unsupported cases, and tests.
 - [x] CRU built-ins for the TMS9900's separate 4096-bit CRU address space: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB`, `cru_write(bit, count, value)` → `LDCR`, and `cru_read(bit, count)` → `STCR`. Multi-bit `count` arguments should be compile-time constants from 1 to 16.
 - [x] Floating-point support via FCMD support routines and TMS9900 ROM routines.
