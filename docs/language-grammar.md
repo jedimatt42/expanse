@@ -464,7 +464,6 @@ primary-expression =
 
 ## Not In Version 1
 
-- `goto`
 - variadic functions
 - floating point
 - preprocessor macros

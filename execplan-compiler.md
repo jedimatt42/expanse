@@ -108,7 +108,6 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 ### Phase 8: Optional Language Features
 
 - [ ] Variadic function parameters (`...`).
-- [ ] `goto` and labels.
 - [ ] `union` as a standalone type (member access is implemented; full type-system support deferred).
 
 ### Phase 9: Optimization Layer
@@ -566,7 +565,6 @@ Version 1 should avoid a full register allocator. Start with:
 - floating point, likely via Force Command high-speed ROM routines
 - bitfields
 - `switch`
-- `goto`
 - non-constant file-scope initializers that require startup code execution
   (Note: far/heap pointers via 32-bit handles are no longer deferred — see Phase 6)
 - full C compatibility
