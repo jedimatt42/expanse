@@ -318,6 +318,38 @@ class AsmTest {
         assertAsm(Asm.lwpi(0x1234), "LWPI", List.of(">1234"), 0x02E0, 0x1234);
     }
 
+    @Test
+    void aiMinus2BecomesDect() {
+        assertAsm(Asm.ai(1, -2), "DECT", List.of("R1"), 0x0641);
+    }
+
+    @Test
+    void aiFFFEBecomesDect() {
+        assertAsm(Asm.ai(1, 0xFFFE), "DECT", List.of("R1"), 0x0641);
+    }
+
+    @Test
+    void aiOtherValuesStayAi() {
+        assertAsm(Asm.ai(1, 0x1234), "AI", List.of("R1", ">1234"), 0x0221, 0x1234);
+        assertAsm(Asm.ai(1, 2), "AI", List.of("R1", ">0002"), 0x0221, 0x0002);
+    }
+
+    @Test
+    void movZeroOffsetIndexedBecomesIndirect() {
+        assertAsm(Asm.mov(Asm.r(8), Asm.idx(0, 10)), "MOV", List.of("R8", "*R10"), 0xC688);
+        assertAsm(Asm.mov(Asm.idx(0, 10), Asm.r(8)), "MOV", List.of("*R10", "R8"), 0xC21A);
+    }
+
+    @Test
+    void singleZeroOffsetIndexedBecomesIndirect() {
+        assertAsm(Asm.bl(Asm.idx(0, 8)), "BL", List.of("*R8"), 0x0698);
+    }
+
+    @Test
+    void movNonZeroOffsetIndexedStaysIndexed() {
+        assertAsm(Asm.mov(Asm.idx(0x1000, 3), Asm.idx(0x2000, 4)), "MOV", List.of("@>1000(R3)", "@>2000(R4)"), 0xC923, 0x1000, 0x2000);
+    }
+
     private static void assertBranch(Asm.Statement statement, String mnemonic, int expectedWord, int labelId) {
         assertEquals(mnemonic, statement.mnemonic());
         assertEquals(List.of("L" + labelId), statement.operands());

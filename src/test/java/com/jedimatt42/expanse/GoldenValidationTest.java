@@ -103,8 +103,8 @@ class GoldenValidationTest {
             .findFirst()
             .orElseThrow();
 
-        assertEquals("AI", main.instructions().get(0).mnemonic());
-        assertEquals(List.of("R10", ">FFFE"), main.instructions().get(0).operands());
+        assertEquals("DECT", main.instructions().get(0).mnemonic());
+        assertEquals(List.of("R10"), main.instructions().get(0).operands());
         assertEquals("MOV", main.instructions().get(1).mnemonic());
         assertEquals(List.of("R11", "*R10"), main.instructions().get(1).operands());
     }
@@ -280,7 +280,7 @@ class GoldenValidationTest {
             .orElseThrow();
 
         long pushCount = main.instructions().stream()
-            .filter(i -> i.mnemonic().equals("AI") && i.operands().contains(">FFFE"))
+            .filter(i -> i.mnemonic().equals("DECT"))
             .count();
         long popCount = main.instructions().stream()
             .filter(i -> i.mnemonic().equals("MOV") && i.operands().contains("*R10+"))

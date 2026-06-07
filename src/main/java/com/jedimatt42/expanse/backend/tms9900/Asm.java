@@ -237,6 +237,9 @@ public final class Asm {
     }
 
     public static Statement ai(int register, int value) {
+        if ((value & 0xFFFF) == 0xFFFE) {
+            return dect(Tms9900Assembler.register(register));
+        }
         return registerImmediate(Tms9900Assembler.Mnemonic.AI, register, value, null);
     }
 
@@ -313,10 +316,13 @@ public final class Asm {
     }
 
     private static Statement dual(Tms9900Assembler.Mnemonic mnemonic, Tms9900Assembler.Operand source, Tms9900Assembler.Operand destination) {
+        source = optimizeOperand(source);
+        destination = optimizeOperand(destination);
         return new Statement(mnemonic.name(), List.of(source.render(), destination.render()), ASSEMBLER.encodeGeneralAddressPair(mnemonic, source, destination));
     }
 
     private static Statement single(Tms9900Assembler.Mnemonic mnemonic, Tms9900Assembler.Operand operand) {
+        operand = optimizeOperand(operand);
         return new Statement(mnemonic.name(), List.of(operand.render()), ASSEMBLER.encodeSingleGeneralAddress(mnemonic, operand));
     }
 
@@ -329,15 +335,24 @@ public final class Asm {
     }
 
     private static Statement sourceRegister(Tms9900Assembler.Mnemonic mnemonic, Tms9900Assembler.Operand source, int register) {
+        source = optimizeOperand(source);
         return new Statement(mnemonic.name(), List.of(source.render(), "R" + register), ASSEMBLER.encodeSourceRegister(mnemonic, source, register));
     }
 
     private static Statement cruCount(Tms9900Assembler.Mnemonic mnemonic, Tms9900Assembler.Operand source, int count) {
+        source = optimizeOperand(source);
         return new Statement(mnemonic.name(), List.of(source.render(), Integer.toString(count)), ASSEMBLER.encodeCruCount(mnemonic, source, count));
     }
 
     private static Statement shift(Tms9900Assembler.Mnemonic mnemonic, int register, int count) {
         return new Statement(mnemonic.name(), List.of("R" + register, Integer.toString(count)), ASSEMBLER.encodeShift(mnemonic, register, count));
+    }
+
+    private static Tms9900Assembler.Operand optimizeOperand(Tms9900Assembler.Operand operand) {
+        if (operand instanceof Tms9900Assembler.IndexedOperand idx && idx.offset() == 0) {
+            return Tms9900Assembler.indirect(idx.register());
+        }
+        return operand;
     }
 
     private static Statement registerImmediate(Tms9900Assembler.Mnemonic mnemonic, int register, int value, String symbol) {

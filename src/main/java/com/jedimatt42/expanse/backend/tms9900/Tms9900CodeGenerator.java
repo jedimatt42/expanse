@@ -3938,7 +3938,7 @@ public final class Tms9900CodeGenerator {
         Tms9900Assembler asm = new Tms9900Assembler();
         List<Integer> words = new ArrayList<>();
 
-        addEncoded(words, asm.encodeRegisterImmediate(Tms9900Assembler.Mnemonic.AI, REG_STACK, -2, null));
+        addEncoded(words, asm.encodeSingleGeneralAddress(Tms9900Assembler.Mnemonic.DECT, Asm.r(REG_STACK)));
         addEncoded(words, asm.encodeGeneralAddressPair(Tms9900Assembler.Mnemonic.MOV,
             Asm.r(REG_RETURN), Asm.ind(REG_STACK)));
 
