@@ -61,6 +61,7 @@ Because `assemble` depends on `nativeCompile`, a full assemble build also requir
 | `src/test/java/com/jedimatt42/expanse/` | Unit and pipeline tests across the compiler stages. |
 | `build.gradle` | Gradle build definition, native-image configuration, and example compile tasks. |
 | `execplan-compiler.md` | Working implementation plan and decision log for the project. |
+| `editors/vscode/` | [VS Code extension](editors/vscode/README.md) for syntax highlighting, snippets, and language configuration. |
 
 ## Documentation Inventory
 
@@ -72,3 +73,4 @@ Because `assemble` depends on `nativeCompile`, a full assemble build also requir
 ## Related Project Notes
 
 - [`execplan-compiler.md`](execplan-compiler.md): Ongoing design notes, decisions, and change history.
+- [`editors/vscode/README.md`](editors/vscode/README.md): VS Code extension for Expanse language support.

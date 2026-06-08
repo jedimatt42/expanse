@@ -1,0 +1,41 @@
+{
+  "name": "expanse-language",
+  "displayName": "Expanse Language Support",
+  "description": "Syntax highlighting, language configuration, and snippets for Expanse (.xfc) — a C-like language that compiles to TMS9900 for the TI-99/4A Force Command environment",
+  "version": "0.1.0",
+  "publisher": "jedimatt42",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jedimatt42/expanse"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "expanse",
+        "aliases": ["Expanse", "expanse"],
+        "extensions": [".xfc"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "expanse",
+        "scopeName": "source.expanse",
+        "path": "./syntaxes/expanse.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "expanse",
+        "path": "./snippets/expanse.code-snippets"
+      }
+    ]
+  }
+}

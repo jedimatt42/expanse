@@ -1,0 +1,527 @@
+{
+  "fc_term_putc": {
+    "prefix": "fc_term_putc",
+    "body": "fc_term_putc(${1:int});",
+    "description": "void fc_term_putc(int)"
+  },
+  "fc_term_puts": {
+    "prefix": "fc_term_puts",
+    "body": "fc_term_puts(${1:char*});",
+    "description": "void fc_term_puts(char*)"
+  },
+  "fc_term_gets": {
+    "prefix": "fc_term_gets",
+    "body": "fc_term_gets(${1:char*}, ${2:int}, ${3:int});",
+    "description": "void fc_term_gets(char*, int, int)"
+  },
+  "fc_term_kscan": {
+    "prefix": "fc_term_kscan",
+    "body": "fc_term_kscan(${1:int});",
+    "description": "int fc_term_kscan(int)"
+  },
+  "fc_sams_map_page": {
+    "prefix": "fc_sams_map_page",
+    "body": "fc_sams_map_page(${1:int}, ${2:int});",
+    "description": "void fc_sams_map_page(int, int)"
+  },
+  "fc_sams_alloc_pages": {
+    "prefix": "fc_sams_alloc_pages",
+    "body": "fc_sams_alloc_pages(${1:int});",
+    "description": "int fc_sams_alloc_pages(int)"
+  },
+  "fc_sams_free_pages": {
+    "prefix": "fc_sams_free_pages",
+    "body": "fc_sams_free_pages(${1:int});",
+    "description": "int fc_sams_free_pages(int)"
+  },
+  "fc_sys_info": {
+    "prefix": "fc_sys_info",
+    "body": "fc_sys_info(${1:struct SystemInformation*});",
+    "description": "void fc_sys_info(struct SystemInformation*)"
+  },
+  "fc_sys_display_info": {
+    "prefix": "fc_sys_display_info",
+    "body": "fc_sys_display_info(${1:struct DisplayInformation*});",
+    "description": "void fc_sys_display_info(struct DisplayInformation*)"
+  },
+  "fc_sys_sams_info": {
+    "prefix": "fc_sys_sams_info",
+    "body": "fc_sys_sams_info(${1:struct SamsInformation*});",
+    "description": "void fc_sys_sams_info(struct SamsInformation*)"
+  },
+  "fc_var_get": {
+    "prefix": "fc_var_get",
+    "body": "fc_var_get(${1:char*});",
+    "description": "char* fc_var_get(char*)"
+  },
+  "fc_var_set": {
+    "prefix": "fc_var_set",
+    "body": "fc_var_set(${1:char*}, ${2:char*});",
+    "description": "void fc_var_set(char*, char*)"
+  },
+  "fc_exec_cmd": {
+    "prefix": "fc_exec_cmd",
+    "body": "fc_exec_cmd(${1:char*});",
+    "description": "int fc_exec_cmd(char*)"
+  },
+  "fc_dsr_ea5_load": {
+    "prefix": "fc_dsr_ea5_load",
+    "body": "fc_dsr_ea5_load(${1:struct DeviceServiceRoutine*}, ${2:char*});",
+    "description": "void fc_dsr_ea5_load(struct DeviceServiceRoutine*, char*)"
+  },
+  "fc_dsr_open": {
+    "prefix": "fc_dsr_open",
+    "body": "fc_dsr_open(${1:struct DeviceServiceRoutine*}, ${2:struct PAB*}, ${3:char*}, ${4:int}, ${5:int});",
+    "description": "int fc_dsr_open(struct DeviceServiceRoutine*, struct PAB*, char*, int, int)"
+  },
+  "fc_dsr_close": {
+    "prefix": "fc_dsr_close",
+    "body": "fc_dsr_close(${1:struct DeviceServiceRoutine*}, ${2:struct PAB*});",
+    "description": "int fc_dsr_close(struct DeviceServiceRoutine*, struct PAB*)"
+  },
+  "fc_dsr_read": {
+    "prefix": "fc_dsr_read",
+    "body": "fc_dsr_read(${1:struct DeviceServiceRoutine*}, ${2:struct PAB*}, ${3:int});",
+    "description": "int fc_dsr_read(struct DeviceServiceRoutine*, struct PAB*, int)"
+  },
+  "fc_dsr_read_cpu": {
+    "prefix": "fc_dsr_read_cpu",
+    "body": "fc_dsr_read_cpu(${1:struct DeviceServiceRoutine*}, ${2:struct PAB*}, ${3:int}, ${4:char*});",
+    "description": "int fc_dsr_read_cpu(struct DeviceServiceRoutine*, struct PAB*, int, char*)"
+  },
+  "fc_dsr_write": {
+    "prefix": "fc_dsr_write",
+    "body": "fc_dsr_write(${1:struct DeviceServiceRoutine*}, ${2:struct PAB*}, ${3:char*}, ${4:int});",
+    "description": "int fc_dsr_write(struct DeviceServiceRoutine*, struct PAB*, char*, int)"
+  },
+  "fc_dsr_status": {
+    "prefix": "fc_dsr_status",
+    "body": "fc_dsr_status(${1:struct DeviceServiceRoutine*}, ${2:struct PAB*});",
+    "description": "int fc_dsr_status(struct DeviceServiceRoutine*, struct PAB*)"
+  },
+  "fc_dsr_reset": {
+    "prefix": "fc_dsr_reset",
+    "body": "fc_dsr_reset(${1:struct DeviceServiceRoutine*}, ${2:struct PAB*}, ${3:int});",
+    "description": "int fc_dsr_reset(struct DeviceServiceRoutine*, struct PAB*, int)"
+  },
+  "fc_dsr_delete": {
+    "prefix": "fc_dsr_delete",
+    "body": "fc_dsr_delete(${1:struct DeviceServiceRoutine*}, ${2:struct PAB*});",
+    "description": "int fc_dsr_delete(struct DeviceServiceRoutine*, struct PAB*)"
+  },
+  "fc_dsr_prg_load": {
+    "prefix": "fc_dsr_prg_load",
+    "body": "fc_dsr_prg_load(${1:struct DeviceServiceRoutine*}, ${2:struct PAB*}, ${3:char*}, ${4:int}, ${5:int});",
+    "description": "int fc_dsr_prg_load(struct DeviceServiceRoutine*, struct PAB*, char*, int, int)"
+  },
+  "fc_dsr_prg_save": {
+    "prefix": "fc_dsr_prg_save",
+    "body": "fc_dsr_prg_save(${1:struct DeviceServiceRoutine*}, ${2:struct PAB*}, ${3:char*}, ${4:int}, ${5:int});",
+    "description": "int fc_dsr_prg_save(struct DeviceServiceRoutine*, struct PAB*, char*, int, int)"
+  },
+  "fc_dsr_scratch": {
+    "prefix": "fc_dsr_scratch",
+    "body": "fc_dsr_scratch(${1:struct DeviceServiceRoutine*}, ${2:struct PAB*}, ${3:int});",
+    "description": "int fc_dsr_scratch(struct DeviceServiceRoutine*, struct PAB*, int)"
+  },
+  "fc_dsr_catalog": {
+    "prefix": "fc_dsr_catalog",
+    "body": "fc_dsr_catalog(${1:struct DeviceServiceRoutine*}, ${2:char*}, ${3:funcptr<void(struct VolInfo*)>}, ${4:funcptr<void(struct DirEntry*)>});",
+    "description": "int fc_dsr_catalog(struct DeviceServiceRoutine*, char*, funcptr<void(struct VolInfo*)>, funcptr<void(struct DirEntry*)>)"
+  },
+  "fc_path_to_iocode": {
+    "prefix": "fc_path_to_iocode",
+    "body": "fc_path_to_iocode(${1:char*});",
+    "description": "int fc_path_to_iocode(char*)"
+  },
+  "fc_lvl2_input": {
+    "prefix": "fc_lvl2_input",
+    "body": "fc_lvl2_input(${1:int}, ${2:int}, ${3:char*}, ${4:int}, ${5:struct AddInfo*});",
+    "description": "int fc_lvl2_input(int, int, char*, int, struct AddInfo*)"
+  },
+  "fc_lvl2_input_cpu": {
+    "prefix": "fc_lvl2_input_cpu",
+    "body": "fc_lvl2_input_cpu(${1:int}, ${2:int}, ${3:char*}, ${4:int}, ${5:struct AddInfo*});",
+    "description": "int fc_lvl2_input_cpu(int, int, char*, int, struct AddInfo*)"
+  },
+  "fc_lvl2_output": {
+    "prefix": "fc_lvl2_output",
+    "body": "fc_lvl2_output(${1:int}, ${2:int}, ${3:char*}, ${4:int}, ${5:struct AddInfo*});",
+    "description": "int fc_lvl2_output(int, int, char*, int, struct AddInfo*)"
+  },
+  "fc_lvl2_output_cpu": {
+    "prefix": "fc_lvl2_output_cpu",
+    "body": "fc_lvl2_output_cpu(${1:int}, ${2:int}, ${3:char*}, ${4:int}, ${5:struct AddInfo*});",
+    "description": "int fc_lvl2_output_cpu(int, int, char*, int, struct AddInfo*)"
+  },
+  "fc_lvl2_protect": {
+    "prefix": "fc_lvl2_protect",
+    "body": "fc_lvl2_protect(${1:int}, ${2:int}, ${3:char*}, ${4:int});",
+    "description": "int fc_lvl2_protect(int, int, char*, int)"
+  },
+  "fc_lvl2_rename": {
+    "prefix": "fc_lvl2_rename",
+    "body": "fc_lvl2_rename(${1:int}, ${2:int}, ${3:char*}, ${4:char*});",
+    "description": "int fc_lvl2_rename(int, int, char*, char*)"
+  },
+  "fc_lvl2_setdir": {
+    "prefix": "fc_lvl2_setdir",
+    "body": "fc_lvl2_setdir(${1:int}, ${2:int}, ${3:char*});",
+    "description": "int fc_lvl2_setdir(int, int, char*)"
+  },
+  "fc_lvl2_mkdir": {
+    "prefix": "fc_lvl2_mkdir",
+    "body": "fc_lvl2_mkdir(${1:int}, ${2:int}, ${3:char*});",
+    "description": "int fc_lvl2_mkdir(int, int, char*)"
+  },
+  "fc_lvl2_rmdir": {
+    "prefix": "fc_lvl2_rmdir",
+    "body": "fc_lvl2_rmdir(${1:int}, ${2:int}, ${3:char*});",
+    "description": "int fc_lvl2_rmdir(int, int, char*)"
+  },
+  "fc_lvl2_rendir": {
+    "prefix": "fc_lvl2_rendir",
+    "body": "fc_lvl2_rendir(${1:int}, ${2:int}, ${3:char*}, ${4:char*});",
+    "description": "int fc_lvl2_rendir(int, int, char*, char*)"
+  },
+  "fc_lvl2_sector_read": {
+    "prefix": "fc_lvl2_sector_read",
+    "body": "fc_lvl2_sector_read(${1:int}, ${2:int}, ${3:int}, ${4:char*});",
+    "description": "int fc_lvl2_sector_read(int, int, int, char*)"
+  },
+  "fc_lvl2_sector_write": {
+    "prefix": "fc_lvl2_sector_write",
+    "body": "fc_lvl2_sector_write(${1:int}, ${2:int}, ${3:int}, ${4:char*});",
+    "description": "int fc_lvl2_sector_write(int, int, int, char*)"
+  },
+  "fc_lvl2_format": {
+    "prefix": "fc_lvl2_format",
+    "body": "fc_lvl2_format(${1:int}, ${2:int}, ${3:int}, ${4:int}, ${5:int}, ${6:int});",
+    "description": "int fc_lvl2_format(int, int, int, int, int, int)"
+  },
+  "fc_tcp_connect": {
+    "prefix": "fc_tcp_connect",
+    "body": "fc_tcp_connect(${1:int}, ${2:char*}, ${3:char*});",
+    "description": "int fc_tcp_connect(int, char*, char*)"
+  },
+  "fc_tcp_close": {
+    "prefix": "fc_tcp_close",
+    "body": "fc_tcp_close(${1:int});",
+    "description": "int fc_tcp_close(int)"
+  },
+  "fc_tcp_read_socket": {
+    "prefix": "fc_tcp_read_socket",
+    "body": "fc_tcp_read_socket(${1:int}, ${2:char*}, ${3:int});",
+    "description": "int fc_tcp_read_socket(int, char*, int)"
+  },
+  "fc_tcp_send_chars": {
+    "prefix": "fc_tcp_send_chars",
+    "body": "fc_tcp_send_chars(${1:int}, ${2:char*}, ${3:int});",
+    "description": "int fc_tcp_send_chars(int, char*, int)"
+  },
+  "fc_tipi_on": {
+    "prefix": "fc_tipi_on",
+    "body": "fc_tipi_on();",
+    "description": "int fc_tipi_on()"
+  },
+  "fc_tipi_off": {
+    "prefix": "fc_tipi_off",
+    "body": "fc_tipi_off();",
+    "description": "void fc_tipi_off()"
+  },
+  "fc_tipi_sendmsg": {
+    "prefix": "fc_tipi_sendmsg",
+    "body": "fc_tipi_sendmsg(${1:int}, ${2:char*});",
+    "description": "void fc_tipi_sendmsg(int, char*)"
+  },
+  "fc_tipi_recvmsg": {
+    "prefix": "fc_tipi_recvmsg",
+    "body": "fc_tipi_recvmsg(${1:int*}, ${2:char*});",
+    "description": "void fc_tipi_recvmsg(int*, char*)"
+  },
+  "fc_time_get": {
+    "prefix": "fc_time_get",
+    "body": "fc_time_get(${1:struct DateTime*});",
+    "description": "void fc_time_get(struct DateTime*)"
+  },
+  "fc_dsr_find": {
+    "prefix": "fc_dsr_find",
+    "body": "fc_dsr_find(${1:char*}, ${2:int});",
+    "description": "struct DeviceServiceRoutine* fc_dsr_find(char*, int)"
+  },
+  "fc_path_parse": {
+    "prefix": "fc_path_parse",
+    "body": "fc_path_parse(${1:char*}, ${2:struct DeviceServiceRoutine**}, ${3:char*}, ${4:int});",
+    "description": "void fc_path_parse(char*, struct DeviceServiceRoutine**, char*, int)"
+  },
+  "fc_str_from_uint": {
+    "prefix": "fc_str_from_uint",
+    "body": "fc_str_from_uint(${1:int});",
+    "description": "char* fc_str_from_uint(int)"
+  },
+  "fc_hex_from_uint": {
+    "prefix": "fc_hex_from_uint",
+    "body": "fc_hex_from_uint(${1:int});",
+    "description": "char* fc_hex_from_uint(int)"
+  },
+  "fc_str_to_int": {
+    "prefix": "fc_str_to_int",
+    "body": "fc_str_to_int(${1:char*});",
+    "description": "int fc_str_to_int(char*)"
+  },
+  "fc_hex_to_int": {
+    "prefix": "fc_hex_to_int",
+    "body": "fc_hex_to_int(${1:char*});",
+    "description": "int fc_hex_to_int(char*)"
+  },
+  "fc_str_from_float": {
+    "prefix": "fc_str_from_float",
+    "body": "fc_str_from_float(${1:double});",
+    "description": "char* fc_str_from_float(double)"
+  },
+  "fc_str_copy": {
+    "prefix": "fc_str_copy",
+    "body": "fc_str_copy(${1:char*}, ${2:char*});",
+    "description": "char* fc_str_copy(char*, char*)"
+  },
+  "fc_str_ncopy": {
+    "prefix": "fc_str_ncopy",
+    "body": "fc_str_ncopy(${1:char*}, ${2:char*}, ${3:int});",
+    "description": "char* fc_str_ncopy(char*, char*, int)"
+  },
+  "fc_str_cat": {
+    "prefix": "fc_str_cat",
+    "body": "fc_str_cat(${1:char*}, ${2:char*});",
+    "description": "char* fc_str_cat(char*, char*)"
+  },
+  "fc_str_token": {
+    "prefix": "fc_str_token",
+    "body": "fc_str_token(${1:char*}, ${2:int});",
+    "description": "char* fc_str_token(char*, int)"
+  },
+  "fc_str_token_peek": {
+    "prefix": "fc_str_token_peek",
+    "body": "fc_str_token_peek(${1:char*}, ${2:int});",
+    "description": "char* fc_str_token_peek(char*, int)"
+  },
+  "fc_str_len": {
+    "prefix": "fc_str_len",
+    "body": "fc_str_len(${1:char*});",
+    "description": "int fc_str_len(char*)"
+  },
+  "fc_str_cmp": {
+    "prefix": "fc_str_cmp",
+    "body": "fc_str_cmp(${1:char*}, ${2:char*});",
+    "description": "int fc_str_cmp(char*, char*)"
+  },
+  "fc_str_cmp_icase": {
+    "prefix": "fc_str_cmp_icase",
+    "body": "fc_str_cmp_icase(${1:char*}, ${2:char*});",
+    "description": "int fc_str_cmp_icase(char*, char*)"
+  },
+  "fc_str_index_of": {
+    "prefix": "fc_str_index_of",
+    "body": "fc_str_index_of(${1:char*}, ${2:int});",
+    "description": "int fc_str_index_of(char*, int)"
+  },
+  "fc_str_last_index_of": {
+    "prefix": "fc_str_last_index_of",
+    "body": "fc_str_last_index_of(${1:char*}, ${2:int}, ${3:int});",
+    "description": "int fc_str_last_index_of(char*, int, int)"
+  },
+  "fc_str_startswith": {
+    "prefix": "fc_str_startswith",
+    "body": "fc_str_startswith(${1:char*}, ${2:char*});",
+    "description": "int fc_str_startswith(char*, char*)"
+  },
+  "fc_str_endswith": {
+    "prefix": "fc_str_endswith",
+    "body": "fc_str_endswith(${1:char*}, ${2:char*});",
+    "description": "int fc_str_endswith(char*, char*)"
+  },
+  "fc_str_from_basic": {
+    "prefix": "fc_str_from_basic",
+    "body": "fc_str_from_basic(${1:char*}, ${2:char*});",
+    "description": "int fc_str_from_basic(char*, char*)"
+  },
+  "fc_str_set": {
+    "prefix": "fc_str_set",
+    "body": "fc_str_set(${1:char*}, ${2:int}, ${3:int});",
+    "description": "void fc_str_set(char*, int, int)"
+  },
+  "fc_str_token_next": {
+    "prefix": "fc_str_token_next",
+    "body": "fc_str_token_next(${1:char*}, ${2:char*}, ${3:int});",
+    "description": "char* fc_str_token_next(char*, char*, int)"
+  },
+  "fc_audio_beep": {
+    "prefix": "fc_audio_beep",
+    "body": "fc_audio_beep();",
+    "description": "void fc_audio_beep()"
+  },
+  "fc_audio_honk": {
+    "prefix": "fc_audio_honk",
+    "body": "fc_audio_honk();",
+    "description": "void fc_audio_honk()"
+  },
+  "fc_term_set_identify_hook": {
+    "prefix": "fc_term_set_identify_hook",
+    "body": "fc_term_set_identify_hook(${1:funcptr<void(int)>});",
+    "description": "void fc_term_set_identify_hook(funcptr<void(int)>)"
+  },
+  "fc_vdp_setchar": {
+    "prefix": "fc_vdp_setchar",
+    "body": "fc_vdp_setchar(${1:int}, ${2:int});",
+    "description": "void fc_vdp_setchar(int, int)"
+  },
+  "fc_vdp_cursor_addr": {
+    "prefix": "fc_vdp_cursor_addr",
+    "body": "fc_vdp_cursor_addr();",
+    "description": "int fc_vdp_cursor_addr()"
+  },
+  "fc_ui_drop_down": {
+    "prefix": "fc_ui_drop_down",
+    "body": "fc_ui_drop_down(${1:int});",
+    "description": "void fc_ui_drop_down(int)"
+  },
+  "fc_ui_gotoxy": {
+    "prefix": "fc_ui_gotoxy",
+    "body": "fc_ui_gotoxy(${1:int}, ${2:int});",
+    "description": "void fc_ui_gotoxy(int, int)"
+  },
+  "fc_speech_reset": {
+    "prefix": "fc_speech_reset",
+    "body": "fc_speech_reset();",
+    "description": "void fc_speech_reset()"
+  },
+  "fc_speech_detect": {
+    "prefix": "fc_speech_detect",
+    "body": "fc_speech_detect();",
+    "description": "int fc_speech_detect()"
+  },
+  "fc_speech_say_vocab": {
+    "prefix": "fc_speech_say_vocab",
+    "body": "fc_speech_say_vocab(${1:int});",
+    "description": "void fc_speech_say_vocab(int)"
+  },
+  "fc_speech_say_data": {
+    "prefix": "fc_speech_say_data",
+    "body": "fc_speech_say_data(${1:char*}, ${2:int});",
+    "description": "void fc_speech_say_data(char*, int)"
+  },
+  "fc_speech_start": {
+    "prefix": "fc_speech_start",
+    "body": "fc_speech_start(${1:struct LpcPlaybackCtx*});",
+    "description": "void fc_speech_start(struct LpcPlaybackCtx*)"
+  },
+  "fc_speech_continue": {
+    "prefix": "fc_speech_continue",
+    "body": "fc_speech_continue(${1:struct LpcPlaybackCtx*});",
+    "description": "void fc_speech_continue(struct LpcPlaybackCtx*)"
+  },
+  "fc_speech_wait": {
+    "prefix": "fc_speech_wait",
+    "body": "fc_speech_wait();",
+    "description": "void fc_speech_wait()"
+  },
+  "fc_mouse_read": {
+    "prefix": "fc_mouse_read",
+    "body": "fc_mouse_read(${1:struct MouseData*});",
+    "description": "void fc_mouse_read(struct MouseData*)"
+  },
+  "fc_mouse_move": {
+    "prefix": "fc_mouse_move",
+    "body": "fc_mouse_move(${1:struct MouseData*});",
+    "description": "void fc_mouse_move(struct MouseData*)"
+  },
+  "fc_mouse_show": {
+    "prefix": "fc_mouse_show",
+    "body": "fc_mouse_show(${1:struct MouseData*});",
+    "description": "void fc_mouse_show(struct MouseData*)"
+  },
+  "fc_mouse_hide": {
+    "prefix": "fc_mouse_hide",
+    "body": "fc_mouse_hide();",
+    "description": "void fc_mouse_hide()"
+  },
+  "fc_tls_connect": {
+    "prefix": "fc_tls_connect",
+    "body": "fc_tls_connect(${1:int}, ${2:char*}, ${3:char*});",
+    "description": "int fc_tls_connect(int, char*, char*)"
+  },
+  "fc_tls_close": {
+    "prefix": "fc_tls_close",
+    "body": "fc_tls_close(${1:int});",
+    "description": "int fc_tls_close(int)"
+  },
+  "fc_tls_read_socket": {
+    "prefix": "fc_tls_read_socket",
+    "body": "fc_tls_read_socket(${1:int}, ${2:char*}, ${3:int});",
+    "description": "int fc_tls_read_socket(int, char*, int)"
+  },
+  "fc_tls_send_chars": {
+    "prefix": "fc_tls_send_chars",
+    "body": "fc_tls_send_chars(${1:int}, ${2:char*}, ${3:int});",
+    "description": "int fc_tls_send_chars(int, char*, int)"
+  },
+  "fc_sockbuf_init": {
+    "prefix": "fc_sockbuf_init",
+    "body": "fc_sockbuf_init(${1:struct SocketBuffer*}, ${2:int}, ${3:int});",
+    "description": "void fc_sockbuf_init(struct SocketBuffer*, int, int)"
+  },
+  "fc_sockbuf_readline": {
+    "prefix": "fc_sockbuf_readline",
+    "body": "fc_sockbuf_readline(${1:struct SocketBuffer*});",
+    "description": "char* fc_sockbuf_readline(struct SocketBuffer*)"
+  },
+  "fc_sockbuf_readstream": {
+    "prefix": "fc_sockbuf_readstream",
+    "body": "fc_sockbuf_readstream(${1:struct SocketBuffer*}, ${2:char*}, ${3:int});",
+    "description": "int fc_sockbuf_readstream(struct SocketBuffer*, char*, int)"
+  },
+  "fc_list_init": {
+    "prefix": "fc_list_init",
+    "body": "fc_list_init(${1:struct List*}, ${2:void*}, ${3:void*});",
+    "description": "void fc_list_init(struct List*, void*, void*)"
+  },
+  "fc_list_push": {
+    "prefix": "fc_list_push",
+    "body": "fc_list_push(${1:struct List*}, ${2:char*}, ${3:int});",
+    "description": "void fc_list_push(struct List*, char*, int)"
+  },
+  "fc_list_pop": {
+    "prefix": "fc_list_pop",
+    "body": "fc_list_pop(${1:struct List*}, ${2:char*}, ${3:int});",
+    "description": "void fc_list_pop(struct List*, char*, int)"
+  },
+  "fc_list_get": {
+    "prefix": "fc_list_get",
+    "body": "fc_list_get(${1:struct List*}, ${2:int});",
+    "description": "struct ListEntry* fc_list_get(struct List*, int)"
+  },
+  "fc_color_text": {
+    "prefix": "fc_color_text",
+    "body": "fc_color_text(${1:int});",
+    "description": "int fc_color_text(int)"
+  },
+  "fc_color_bg": {
+    "prefix": "fc_color_bg",
+    "body": "fc_color_bg(${1:int});",
+    "description": "int fc_color_bg(int)"
+  },
+  "fc_color_border": {
+    "prefix": "fc_color_border",
+    "body": "fc_color_border(${1:int});",
+    "description": "int fc_color_border(int)"
+  },
+  "fc_tipi_log": {
+    "prefix": "fc_tipi_log",
+    "body": "fc_tipi_log(${1:char*});",
+    "description": "void fc_tipi_log(char*)"
+  },
+  "fc_eight_args": {
+    "prefix": "fc_eight_args",
+    "body": "fc_eight_args(${1:int}, ${2:int}, ${3:int}, ${4:int}, ${5:int}, ${6:int}, ${7:int}, ${8:int});",
+    "description": "int fc_eight_args(int, int, int, int, int, int, int, int)"
+  }
+}
