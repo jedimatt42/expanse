@@ -73,8 +73,8 @@ int main(char* args) {
     check_str("from_uint(42)", "42", fc_str_from_uint(42));
     check_str("from_uint(65535)", "65535", fc_str_from_uint(65535));
 
-    check_str("hex_from_uint(0)", "0", fc_hex_from_uint(0));
-    check_str("hex_from_uint(255)", "FF", fc_hex_from_uint(255));
+    check_str("hex_from_uint(0)", "0000", fc_hex_from_uint(0));
+    check_str("hex_from_uint(255)", "00FF", fc_hex_from_uint(255));
     check_str("hex_from_uint(4660)", "1234", fc_hex_from_uint(4660));
 
     check_int("str_to_int(0)", 0, fc_str_to_int("0"));
@@ -116,7 +116,7 @@ int main(char* args) {
     check_false("str_endswith x", fc_str_endswith("hello", "x"));
 
     fc_str_copy(buf1, "hello");
-    fc_str_set(buf1, 0, 'H');
+    fc_str_set(buf1, 'H', 0);
     check_str("str_set first", "Hello", buf1);
 
     print_summary();
