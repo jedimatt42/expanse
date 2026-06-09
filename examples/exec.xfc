@@ -1,0 +1,38 @@
+int test_failures;
+int test_count;
+
+void check_int(char* title, int expected, int actual) {
+    test_count = test_count + 1;
+    if (expected == actual) { return; }
+    fc_term_puts("T");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" ");
+    fc_term_puts(title);
+    fc_term_puts(" FAIL exp=");
+    fc_term_puts(fc_str_from_uint(expected));
+    fc_term_puts(" got=");
+    fc_term_puts(fc_str_from_uint(actual));
+    fc_term_puts("\n");
+    test_failures = test_failures + 1;
+}
+
+void print_summary() {
+    fc_term_puts("\n");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" tests, ");
+    fc_term_puts(fc_str_from_uint(test_count - test_failures));
+    fc_term_puts(" passed, ");
+    fc_term_puts(fc_str_from_uint(test_failures));
+    fc_term_puts(" failed\n");
+}
+
+int main(char* args) {
+    test_failures = 0;
+    test_count = 0;
+
+    check_int("echo hello", 0, fc_exec_cmd("echo hello"));
+    check_int("fail program", 1, fc_exec_cmd("FAIL"));
+
+    print_summary();
+    return test_failures;
+}

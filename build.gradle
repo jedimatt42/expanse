@@ -86,3 +86,121 @@ tasks.register('compileExamples') {
     outputs.dir(layout.buildDirectory.dir('examples'))
     dependsOn exampleCompileTasks
 }
+
+// ---- Documentation via pandoc ----
+
+def docSources = fileTree(dir: 'docs', include: '*.md')
+
+static def titleFromFilename(String name) {
+    name.replaceAll(/[-]/, ' ').split(' ').collect { it.capitalize() }.join(' ')
+}
+
+def toTaskSuffix(name) {
+    name.replaceAll(/[^A-Za-z0-9]/, '_').capitalize()
+}
+
+def htmlOutputDir = layout.buildDirectory.dir('docs/html')
+
+// Per-file pandoc HTML conversion tasks
+def htmlDocTasks = docSources.files.collect { source ->
+    def baseName = source.name - '.md'
+    def title = titleFromFilename(baseName)
+    def taskName = "renderDocHtml${toTaskSuffix(baseName)}"
+
+    tasks.register(taskName, Exec) {
+        group = 'documentation'
+        description = "Converts ${source.name} to HTML."
+        commandLine 'pandoc',
+            source.path,
+            '--to', 'html5',
+            '--standalone',
+            '--metadata', "title=$title",
+            '--output', htmlOutputDir.map { it.file("${baseName}.html").asFile.path }.get()
+        inputs.file(source)
+        outputs.file(htmlOutputDir.map { it.file("${baseName}.html") })
+        doFirst {
+            htmlOutputDir.get().asFile.mkdirs()
+        }
+    }
+}
+
+// Index page generation
+tasks.register('renderDocIndex') {
+    group = 'documentation'
+    description = 'Generates build/docs/index.html linking to all doc pages.'
+    dependsOn htmlDocTasks
+    outputs.file(layout.buildDirectory.file('docs/index.html'))
+
+    doLast {
+        def outputDir = layout.buildDirectory.dir('docs').get().asFile
+        def pages = docSources.files.collect { source ->
+            def baseName = source.name - '.md'
+            def title = titleFromFilename(baseName)
+            [name: baseName, title: title]
+        }.sort { it.name }
+
+        def indexFile = new File(outputDir, 'index.html')
+        indexFile.withWriter { w ->
+            w.writeLine('<!DOCTYPE html>')
+            w.writeLine('<html lang="en">')
+            w.writeLine('<head>')
+            w.writeLine('<meta charset="UTF-8">')
+            w.writeLine('<meta name="viewport" content="width=device-width, initial-scale=1">')
+            w.writeLine('<title>Expanse Documentation</title>')
+            w.writeLine('<style>')
+            w.writeLine('body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }')
+            w.writeLine('a { color: #2563eb; text-decoration: none; }')
+            w.writeLine('a:hover { text-decoration: underline; }')
+            w.writeLine('</style>')
+            w.writeLine('</head>')
+            w.writeLine('<body>')
+            w.writeLine('<h1>Expanse Documentation</h1>')
+            w.writeLine('<ul>')
+            pages.each { page ->
+                w.writeLine("<li><a href=\"html/${page.name}.html\">${page.title}</a></li>")
+            }
+            w.writeLine('</ul>')
+            w.writeLine('</body>')
+            w.writeLine('</html>')
+        }
+
+        logger.lifecycle "Generated index at ${indexFile}"
+    }
+}
+
+// Aggregate HTML doc task
+tasks.register('renderDocsHtml') {
+    group = 'documentation'
+    description = 'Converts all docs/*.md to standalone HTML and generates index.'
+    dependsOn htmlDocTasks + tasks.named('renderDocIndex')
+}
+
+// PDF generation (single Exec task)
+tasks.register('renderDocsPdf', Exec) {
+    group = 'documentation'
+    description = 'Converts docs/*.md to a single PDF using pandoc.'
+    dependsOn htmlDocTasks
+    inputs.files(docSources)
+    outputs.file(layout.buildDirectory.file('docs/expanse-docs.pdf'))
+
+    def outputFile = layout.buildDirectory.file('docs/expanse-docs.pdf').get().asFile
+    def sources = docSources.files.sort { it.name }.collect { it.path }
+
+    commandLine 'pandoc',
+        *sources,
+        '--pdf-engine=xelatex',
+        '--metadata', 'title=Expanse Documentation',
+        '--toc',
+        '--output', outputFile.path
+
+    doFirst {
+        outputFile.parentFile.mkdirs()
+    }
+}
+
+// Build all doc formats
+tasks.register('renderDocsAll') {
+    group = 'documentation'
+    description = 'Builds all documentation formats (HTML + PDF).'
+    dependsOn tasks.named('renderDocsHtml'), tasks.named('renderDocsPdf')
+}

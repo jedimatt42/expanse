@@ -88,8 +88,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Bank 0 trampoline reserve: assignBanks reserves 96 bytes in bank 0 for trampoline stubs/data added after function assignment, preventing bank overflow on cross-bank calls.
 - [x] FC API per-section test files: `examples/str.xfc` (30 string API tests), `examples/sams.xfc` (5 SAMS API tests), `examples/term.xfc` (7 terminal API tests) are written and compile.
 - [ ] `examples/dsr.xfc` — DSR file API tests.
-- [ ] `examples/var.xfc` — FC environment variable API tests (`var_get`, `var_set`).
-- [ ] `examples/exec.xfc` — FC command execution API tests (`exec_cmd`).
+- [x] `examples/var.xfc` — FC environment variable API tests (`var_get`, `var_set`).
+- [X] `examples/exec.xfc` — FC command execution API tests (`exec_cmd`).
 - [ ] `examples/audio.xfc` — FC audio API tests (`audio_beep`, `audio_honk`).
 - [ ] `examples/vdp.xfc` — FC video/display API tests (`vdp_setchar`, `vdp_cursor_addr`, `ui_gotoxy`).
 - [ ] `examples/time.xfc` — FC time API tests (`time_get`).

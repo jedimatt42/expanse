@@ -1,0 +1,55 @@
+int test_failures;
+int test_count;
+char buf[128];
+
+void check_str(char* title, char* expected, char* actual) {
+    test_count = test_count + 1;
+    if (fc_str_cmp(expected, actual) == 0) { return; }
+    fc_term_puts("T");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" ");
+    fc_term_puts(title);
+    fc_term_puts(" FAIL exp=");
+    fc_term_puts(expected);
+    fc_term_puts(" got=");
+    fc_term_puts(actual);
+    fc_term_puts("\n");
+    test_failures = test_failures + 1;
+}
+
+void print_summary() {
+    fc_term_puts("\n");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" tests, ");
+    fc_term_puts(fc_str_from_uint(test_count - test_failures));
+    fc_term_puts(" passed, ");
+    fc_term_puts(fc_str_from_uint(test_failures));
+    fc_term_puts(" failed\n");
+}
+
+int main(char* args) {
+    test_failures = 0;
+    test_count = 0;
+
+    fc_var_set("MYVAR", "hello");
+    fc_str_copy(buf, fc_var_get("MYVAR"));
+    check_str("var_get after set", "hello", buf);
+
+    fc_var_set("MYVAR", "world");
+    fc_str_copy(buf, fc_var_get("MYVAR"));
+    check_str("var_get overwrite", "world", buf);
+
+    fc_var_set("VAR_A", "first");
+    fc_var_set("VAR_B", "second");
+    fc_str_copy(buf, fc_var_get("VAR_A"));
+    check_str("multi var A", "first", buf);
+    fc_str_copy(buf, fc_var_get("VAR_B"));
+    check_str("multi var B", "second", buf);
+
+    fc_var_set("MYVAR", "hello world");
+    fc_str_copy(buf, fc_var_get("MYVAR"));
+    check_str("var_get spaced", "hello world", buf);
+
+    print_summary();
+    return test_failures;
+}
