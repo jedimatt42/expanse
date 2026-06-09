@@ -90,6 +90,7 @@ public final class SemanticAnalyzer {
 
         collectAggregateHeaders(translationUnit);
         collectTypedefSymbols(translationUnit);
+        declareBuiltinEnumConstants();
         collectEnumConstants(translationUnit);
         populateAggregateSymbols(translationUnit);
         declareFcApiAggregates();
@@ -352,6 +353,22 @@ public final class SemanticAnalyzer {
                 AggregateDefinition aggregateDefinition = typedefDeclaration.aggregateDefinition();
                 populateAggregateSymbol(aggregateDefinition.kind(), effectiveAggregateName(typedefDeclaration), aggregateDefinition.members());
             }
+        }
+    }
+
+    private void declareBuiltinEnumConstants() {
+        for (Map.Entry<String, Integer> entry : VocabConstants.getConstants().entrySet()) {
+            String name = entry.getKey();
+            if (enumConstants.containsKey(name)) {
+                continue;
+            }
+            if (globals.containsKey(name)) {
+                throw error("built-in enum constant '" + name + "' conflicts with global variable");
+            }
+            if (functions.containsKey(name)) {
+                throw error("built-in enum constant '" + name + "' conflicts with function");
+            }
+            enumConstants.put(name, entry.getValue());
         }
     }
 

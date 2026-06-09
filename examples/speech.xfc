@@ -1,0 +1,99 @@
+int test_failures;
+int test_count;
+
+void check_true(char* title, int actual) {
+    test_count = test_count + 1;
+    if (actual) { return; }
+    fc_term_puts("T");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" ");
+    fc_term_puts(title);
+    fc_term_puts(" FAIL\n");
+    test_failures = test_failures + 1;
+}
+
+void print_summary() {
+    fc_term_puts("\n");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" tests, ");
+    fc_term_puts(fc_str_from_uint(test_count - test_failures));
+    fc_term_puts(" passed, ");
+    fc_term_puts(fc_str_from_uint(test_failures));
+    fc_term_puts(" failed\n");
+}
+
+int main(char* args) {
+    int hasSpeech;
+
+    test_failures = 0;
+    test_count = 0;
+
+    hasSpeech = speech_detect();
+    check_true("detect", hasSpeech != 0);
+    if (hasSpeech == 0) {
+        print_summary();
+        return test_failures;
+    }
+
+    speech_say_vocab(VOCAB_HELLO);
+    speech_wait();
+    check_true("say hello", 1);
+
+    speech_say_vocab(VOCAB_GOODBYE);
+    speech_wait();
+    check_true("say goodbye", 1);
+
+    speech_say_vocab(VOCAB_YES);
+    speech_wait();
+    check_true("say yes", 1);
+
+    speech_say_vocab(VOCAB_NO);
+    speech_wait();
+    check_true("say no", 1);
+
+    speech_say_vocab(VOCAB_HELP);
+    speech_wait();
+    check_true("say help", 1);
+
+    speech_say_vocab(VOCAB_GOOD_WORK);
+    speech_wait();
+    check_true("say good work", 1);
+
+    speech_say_vocab(VOCAB_ZERO);
+    speech_wait();
+    check_true("say zero", 1);
+
+    speech_say_vocab(VOCAB_ONE);
+    speech_wait();
+    check_true("say one", 1);
+
+    speech_say_vocab(VOCAB_TWO);
+    speech_wait();
+    check_true("say two", 1);
+
+    speech_say_vocab(VOCAB_THREE);
+    speech_wait();
+    check_true("say three", 1);
+
+    speech_say_vocab(VOCAB_FOUR);
+    speech_wait();
+    check_true("say four", 1);
+
+    speech_say_vocab(VOCAB_FIVE);
+    speech_wait();
+    check_true("say five", 1);
+
+    speech_say_vocab(VOCAB_COMPUTER);
+    speech_wait();
+    check_true("say computer", 1);
+
+    speech_say_vocab(VOCAB_TEXAS_INSTRUMENTS);
+    speech_wait();
+    check_true("say Texas Instruments", 1);
+
+    speech_reset();
+    check_true("reset", 1);
+
+    print_summary();
+    return test_failures;
+}

@@ -86,6 +86,7 @@ public final class IrLowerer {
         scopes.clear();
 
         collectTypeAliases(translationUnit);
+        populateBuiltinEnumConstants();
         collectEnumConstants(translationUnit);
         collectTopLevelNames(translationUnit);
         Set<String> calledFunctions = collectCalledFunctions(translationUnit);
@@ -683,6 +684,10 @@ public final class IrLowerer {
                 typeAliases.put(typedefDeclaration.name(), resolveTypeName(type, new HashSet<>()));
             }
         }
+    }
+
+    private void populateBuiltinEnumConstants() {
+        enumConstants.putAll(com.jedimatt42.expanse.sema.VocabConstants.getConstants());
     }
 
     private void collectEnumConstants(TranslationUnit translationUnit) {
