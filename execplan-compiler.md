@@ -99,7 +99,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [ ] `examples/tls.xfc` — FC TLS networking API tests (`tls_connect`, `tls_close`, `tls_read_socket`, `tls_send_chars`). Requires network hardware.
 - [ ] `examples/sockbuf.xfc` — FC socket buffer API tests (`sockbuf_init`, `sockbuf_readline`, `sockbuf_readstream`).
 - [ ] `examples/mouse.xfc` — FC mouse API tests (`mouse_read`, `mouse_move`, `mouse_show`, `mouse_hide`). Requires mouse hardware.
-- [ ] `examples/speech.xfc` — FC speech synthesis API tests (`speech_reset`, `speech_detect`, `speech_say_vocab`, `speech_say_data`, `speech_start`, `speech_continue`, `speech_wait`). Requires speech hardware.
+- [X] `examples/speech.xfc` — FC speech synthesis API tests (`speech_reset`, `speech_detect`, `speech_say_vocab`, `speech_say_data`, `speech_start`, `speech_continue`, `speech_wait`). Requires speech hardware.
 - [ ] `examples/lvl2.xfc` — FC level-2 device I/O API tests (`lvl2_input`, `lvl2_output`, `lvl2_protect`, `lvl2_rename`, `lvl2_setdir`, `lvl2_mkdir`, `lvl2_rmdir`, `lvl2_sector_read`, `lvl2_sector_write`, `lvl2_format`).
 - [ ] `examples/list.xfc` — FC linked-list API tests (`list_init`, `list_push`, `list_pop`, `list_get`).
 - [x] CRU built-ins for the TMS9900's separate 4096-bit CRU address space: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB`, `cru_write(bit, count, value)` → `LDCR`, and `cru_read(bit, count)` → `STCR`. Multi-bit `count` arguments should be compile-time constants from 1 to 16.
