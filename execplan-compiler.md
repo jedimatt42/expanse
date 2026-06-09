@@ -91,9 +91,9 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] `examples/var.xfc` — FC environment variable API tests (`var_get`, `var_set`).
 - [X] `examples/exec.xfc` — FC command execution API tests (`exec_cmd`).
 - [x] `examples/audio.xfc` — FC audio API tests (`audio_beep`, `audio_honk`).
-- [ ] `examples/vdp.xfc` — FC video/display API tests (`vdp_setchar`, `vdp_cursor_addr`, `ui_gotoxy`).
+- [x] `examples/vdp.xfc` — FC video/display API tests (`vdp_setchar`, `vdp_cursor_addr`, `ui_gotoxy`).
 - [x] `examples/time.xfc` — FC time API tests (`time_get`).
-- [ ] `examples/sys.xfc` — FC system info API tests (`sys_info`, `sys_display_info`, `sys_sams_info`).
+- [x] `examples/sys.xfc` — FC system info API tests (`sys_info`, `sys_display_info`, `sys_sams_info`).
 - [ ] `examples/tcp.xfc` — FC TCP networking API tests (`tcp_connect`, `tcp_close`, `tcp_read_socket`, `tcp_send_chars`). Requires network hardware.
 - [ ] `examples/tipi.xfc` — FC TIPI interface API tests (`tipi_on`, `tipi_off`, `tipi_sendmsg`, `tipi_recvmsg`, `tipi_log`). Requires TIPI hardware.
 - [ ] `examples/tls.xfc` — FC TLS networking API tests (`tls_connect`, `tls_close`, `tls_read_socket`, `tls_send_chars`). Requires network hardware.

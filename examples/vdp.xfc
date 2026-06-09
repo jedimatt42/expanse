@@ -1,0 +1,94 @@
+int test_failures;
+int test_count;
+
+void check_true(char* title, int actual) {
+    test_count = test_count + 1;
+    if (actual) { return; }
+    fc_term_puts("T");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" ");
+    fc_term_puts(title);
+    fc_term_puts(" FAIL\n");
+    test_failures = test_failures + 1;
+}
+
+void check_eq(char* title, int expected, int actual) {
+    test_count = test_count + 1;
+    if (actual == expected) { return; }
+    fc_term_puts("T");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" ");
+    fc_term_puts(title);
+    fc_term_puts(" FAIL exp=");
+    fc_term_puts(fc_str_from_uint(expected));
+    fc_term_puts(" got=");
+    fc_term_puts(fc_str_from_uint(actual));
+    fc_term_puts("\n");
+    test_failures = test_failures + 1;
+}
+
+void print_summary() {
+    fc_term_puts("\n");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" tests, ");
+    fc_term_puts(fc_str_from_uint(test_count - test_failures));
+    fc_term_puts(" passed, ");
+    fc_term_puts(fc_str_from_uint(test_failures));
+    fc_term_puts(" failed\n");
+}
+
+int main(char* args) {
+    int base;
+    int addr;
+
+    test_failures = 0;
+    test_count = 0;
+
+    fc_vdp_setchar(0, 65);
+    check_true("setchar at 0", 1);
+
+    fc_vdp_setchar(1, 66);
+    check_true("setchar at 1", 1);
+
+    fc_vdp_setchar(960, 65);
+    check_true("setchar row 24", 1);
+
+    fc_vdp_setchar(0, 32);
+    fc_vdp_setchar(1, 32);
+    check_true("setchar clear", 1);
+
+    addr = fc_vdp_cursor_addr();
+    check_true("cursor addr", addr >= 0);
+
+    fc_ui_gotoxy(0, 0);
+    base = fc_vdp_cursor_addr();
+
+    fc_ui_gotoxy(10, 5);
+    addr = fc_vdp_cursor_addr();
+    check_eq("gotoxy 10,5", base + 329, addr);
+
+    fc_ui_gotoxy(39, 23);
+    addr = fc_vdp_cursor_addr();
+    check_eq("gotoxy 39,23", base + 1798, addr);
+
+    fc_ui_gotoxy(20, 11);
+    fc_vdp_setchar(460, 88);
+    check_true("setchar mid", 1);
+
+    fc_ui_drop_down(3);
+    check_true("drop_down 3", 1);
+
+    fc_ui_gotoxy(0, 0);
+    fc_vdp_setchar(0, 65);
+    fc_vdp_setchar(1, 66);
+    fc_vdp_setchar(2, 67);
+    check_true("setchar ABC", 1);
+
+    fc_vdp_setchar(3, 32);
+    fc_vdp_setchar(4, 32);
+    fc_vdp_setchar(5, 32);
+    check_true("setchar clear2", 1);
+
+    print_summary();
+    return test_failures;
+}

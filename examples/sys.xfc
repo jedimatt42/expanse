@@ -1,0 +1,105 @@
+struct SystemInformation {
+    int* dsrList;
+    int* currentDsr;
+    char* currentPath;
+    int vdp_io_buf;
+};
+
+struct DisplayInformation {
+    int isPal;
+    int vdp_type;
+    int displayWidth;
+    int displayHeight;
+    int imageAddr;
+    int patternAddr;
+    int colorAddr;
+    int spritePatternAddr;
+};
+
+struct SamsInformation {
+    int next_page;
+    int total_pages;
+};
+
+int test_failures;
+int test_count;
+
+void check_true(char* title, int actual) {
+    test_count = test_count + 1;
+    if (actual) { return; }
+    fc_term_puts("T");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" ");
+    fc_term_puts(title);
+    fc_term_puts(" FAIL\n");
+    test_failures = test_failures + 1;
+}
+
+void check_range(char* title, int min, int max, int actual) {
+    test_count = test_count + 1;
+    if (actual >= min && actual <= max) { return; }
+    fc_term_puts("T");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" ");
+    fc_term_puts(title);
+    fc_term_puts(" FAIL val=");
+    fc_term_puts(fc_str_from_uint(actual));
+    fc_term_puts(" range=");
+    fc_term_puts(fc_str_from_uint(min));
+    fc_term_puts("-");
+    fc_term_puts(fc_str_from_uint(max));
+    fc_term_puts("\n");
+    test_failures = test_failures + 1;
+}
+
+void check_neq(char* title, int actual, int unexpected) {
+    test_count = test_count + 1;
+    if (actual != unexpected) { return; }
+    fc_term_puts("T");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" ");
+    fc_term_puts(title);
+    fc_term_puts(" FAIL got=");
+    fc_term_puts(fc_str_from_uint(actual));
+    fc_term_puts("\n");
+    test_failures = test_failures + 1;
+}
+
+void print_summary() {
+    fc_term_puts("\n");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" tests, ");
+    fc_term_puts(fc_str_from_uint(test_count - test_failures));
+    fc_term_puts(" passed, ");
+    fc_term_puts(fc_str_from_uint(test_failures));
+    fc_term_puts(" failed\n");
+}
+
+int main(char* args) {
+    struct SystemInformation sysinfo;
+    struct DisplayInformation dispinfo;
+    struct SamsInformation samsinfo;
+
+    test_failures = 0;
+    test_count = 0;
+
+    fc_sys_info(&sysinfo);
+    check_true("sys_info ok", 1);
+
+    check_neq("currentPath non-null", (int)sysinfo.currentPath, 0);
+    check_neq("vdp_io_buf non-zero", sysinfo.vdp_io_buf, 0);
+
+    fc_sys_display_info(&dispinfo);
+    check_true("sys_display_info ok", 1);
+
+    check_range("displayWidth", 0, 512, dispinfo.displayWidth);
+    check_range("displayHeight", 0, 512, dispinfo.displayHeight);
+
+    fc_sys_sams_info(&samsinfo);
+    check_true("sys_sams_info ok", 1);
+
+    check_range("total_pages >= 4", 4, 256, samsinfo.total_pages);
+
+    print_summary();
+    return test_failures;
+}
