@@ -3218,8 +3218,8 @@ public final class Tms9900CodeGenerator {
 
         private void emitLoadFromAddress(IrType type, int addressRegister, int destinationRegister) {
             if (isByteSized(type)) {
-                builder.emit(Asm.clr(Asm.r(destinationRegister)), null);
                 builder.emit(Asm.movb(Asm.ind(addressRegister), Asm.r(destinationRegister)), null);
+                builder.emit(Asm.srl(destinationRegister, 8), null);
                 return;
             }
             if (isDouble(type)) {
@@ -3234,7 +3234,9 @@ public final class Tms9900CodeGenerator {
 
         private void emitStoreToAddress(IrType type, int addressRegister, int sourceRegister) {
             if (isByteSized(type)) {
+                builder.emit(Asm.swpb(Asm.r(sourceRegister)), null);
                 builder.emit(Asm.movb(Asm.r(sourceRegister), Asm.ind(addressRegister)), null);
+                builder.emit(Asm.swpb(Asm.r(sourceRegister)), null);
                 return;
             }
             if (isDouble(type)) {

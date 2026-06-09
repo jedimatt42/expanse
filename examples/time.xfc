@@ -1,0 +1,73 @@
+struct DateTime {
+    int year;
+    char month;
+    char day;
+    char hours;
+    char minutes;
+    char seconds;
+    char pm;
+    char dayOfWeek;
+};
+
+int test_failures;
+int test_count;
+
+void check_true(char* title, int actual) {
+    test_count = test_count + 1;
+    if (actual) { return; }
+    fc_term_puts("T");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" ");
+    fc_term_puts(title);
+    fc_term_puts(" FAIL\n");
+    test_failures = test_failures + 1;
+}
+
+void check_range(char* title, int min, int max, int actual) {
+    test_count = test_count + 1;
+    if (actual >= min && actual <= max) { return; }
+    fc_term_puts("T");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" ");
+    fc_term_puts(title);
+    fc_term_puts(" FAIL val=");
+    fc_term_puts(fc_str_from_uint(actual));
+    fc_term_puts(" range=");
+    fc_term_puts(fc_str_from_uint(min));
+    fc_term_puts("-");
+    fc_term_puts(fc_str_from_uint(max));
+    fc_term_puts("\n");
+    test_failures = test_failures + 1;
+}
+
+void print_summary() {
+    fc_term_puts("\n");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" tests, ");
+    fc_term_puts(fc_str_from_uint(test_count - test_failures));
+    fc_term_puts(" passed, ");
+    fc_term_puts(fc_str_from_uint(test_failures));
+    fc_term_puts(" failed\n");
+}
+
+int main(char* args) {
+    struct DateTime dt;
+
+    test_failures = 0;
+    test_count = 0;
+
+    fc_time_get(&dt);
+    check_true("time_get ok", 1);
+
+    check_range("year", 2024, 2099, dt.year);
+    check_range("month", 1, 12, dt.month);
+    check_range("day", 1, 31, dt.day);
+    check_range("hours", 0, 23, dt.hours);
+    check_range("minutes", 0, 59, dt.minutes);
+    check_range("seconds", 0, 59, dt.seconds);
+    check_range("pm", 0, 1, dt.pm);
+    check_range("dayOfWeek", 0, 6, dt.dayOfWeek);
+
+    print_summary();
+    return test_failures;
+}

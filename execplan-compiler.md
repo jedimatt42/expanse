@@ -92,7 +92,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [X] `examples/exec.xfc` — FC command execution API tests (`exec_cmd`).
 - [x] `examples/audio.xfc` — FC audio API tests (`audio_beep`, `audio_honk`).
 - [ ] `examples/vdp.xfc` — FC video/display API tests (`vdp_setchar`, `vdp_cursor_addr`, `ui_gotoxy`).
-- [ ] `examples/time.xfc` — FC time API tests (`time_get`).
+- [x] `examples/time.xfc` — FC time API tests (`time_get`).
 - [ ] `examples/sys.xfc` — FC system info API tests (`sys_info`, `sys_display_info`, `sys_sams_info`).
 - [ ] `examples/tcp.xfc` — FC TCP networking API tests (`tcp_connect`, `tcp_close`, `tcp_read_socket`, `tcp_send_chars`). Requires network hardware.
 - [ ] `examples/tipi.xfc` — FC TIPI interface API tests (`tipi_on`, `tipi_off`, `tipi_sendmsg`, `tipi_recvmsg`, `tipi_log`). Requires TIPI hardware.
@@ -230,6 +230,16 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-06-08
+
+  - **Fixed byte load/store for `char` values in `emitLoadFromAddress`/`emitStoreToAddress`.** On the TMS9900, `MOVB` places the byte in bits 8–15 (high byte of the register), leaving the low byte (bits 0–7) unchanged unless CLR precedes it. The old load pattern `CLR Ry` + `MOVB *Rx, Ry` gave `byte << 8` (e.g. month=6 became 1536 = 0x0600). Fixed: load uses `MOVB *Rx, Ry` + `SRL Ry, 8` to shift the byte into the low half, store uses `SWPB Ry` + `MOVB Ry, *Rx` + `SWPB Ry` to place the byte in the high half before storing and then restore Ry. All 179 unit tests pass.
+
+  - **Added `examples/time.xfc`** — 9 FC `time_get` API tests using `struct DateTime`, exercising all 8 fields with range checks. Validated under MAME emulation.
+
+  - **Added `examples/var.xfc`** — 5 FC `var_get`/`var_set` API tests. Validated under MAME emulation.
+
+  - **Added `examples/audio.xfc`** — 3 FC `audio_beep`/`audio_honk` API tests. Validated under MAME emulation.
 
 ### 2026-06-07
 
