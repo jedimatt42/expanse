@@ -90,7 +90,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [ ] `examples/dsr.xfc` — DSR file API tests.
 - [x] `examples/var.xfc` — FC environment variable API tests (`var_get`, `var_set`).
 - [X] `examples/exec.xfc` — FC command execution API tests (`exec_cmd`).
-- [ ] `examples/audio.xfc` — FC audio API tests (`audio_beep`, `audio_honk`).
+- [x] `examples/audio.xfc` — FC audio API tests (`audio_beep`, `audio_honk`).
 - [ ] `examples/vdp.xfc` — FC video/display API tests (`vdp_setchar`, `vdp_cursor_addr`, `ui_gotoxy`).
 - [ ] `examples/time.xfc` — FC time API tests (`time_get`).
 - [ ] `examples/sys.xfc` — FC system info API tests (`sys_info`, `sys_display_info`, `sys_sams_info`).
