@@ -1,0 +1,112 @@
+int test_failures;
+int test_count;
+
+char normal_pointer_white[32] = {
+    0x00, 0x7E, 0x7C, 0x78, 0x7C, 0x6E, 0x47, 0x03,
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+
+char normal_pointer_black[32] = {
+    0xFF, 0x81, 0x82, 0x84, 0x82, 0x91, 0xA8, 0xC4,
+    0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x40,
+    0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+};
+
+int spritePatternAddr;
+
+void vdp_memcpy(int addr, char* src, int cnt) {
+    char* vdpwa;
+    char* vdpwd;
+    char lobyte;
+    char hibyte;
+    vdpwa = (char*)0x8C02;
+    vdpwd = (char*)0x8C00;
+    lobyte = addr - (addr / 256) * 256;
+    hibyte = addr / 256 + 0x40;
+    *vdpwa = lobyte;
+    *vdpwa = hibyte;
+    while (cnt-- > 0) {
+        *vdpwd = *src++;
+    }
+}
+
+void init_mouse_pointer() {
+    struct DisplayInformation dinfo;
+    fc_sys_display_info(&dinfo);
+    spritePatternAddr = dinfo.spritePatternAddr;
+    vdp_memcpy(spritePatternAddr + 0x300, normal_pointer_black, 32);
+    vdp_memcpy(spritePatternAddr + 0x320, normal_pointer_white, 32);
+}
+
+void check_true(char* title, int actual) {
+    test_count = test_count + 1;
+    if (actual) { return; }
+    fc_term_puts("T");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" ");
+    fc_term_puts(title);
+    fc_term_puts(" FAIL\n");
+    test_failures = test_failures + 1;
+}
+
+void print_summary() {
+    fc_term_puts("\n");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" tests, ");
+    fc_term_puts(fc_str_from_uint(test_count - test_failures));
+    fc_term_puts(" passed, ");
+    fc_term_puts(fc_str_from_uint(test_failures));
+    fc_term_puts(" failed\n");
+}
+
+void wait_1sec() {
+    struct DateTime dt;
+    char start;
+    fc_time_get(&dt);
+    start = dt.seconds;
+    while (dt.seconds == start) {
+        fc_time_get(&dt);
+    }
+}
+
+int main(char* args) {
+    struct MouseData md;
+
+    test_failures = 0;
+    test_count = 0;
+
+    init_mouse_pointer();
+    check_true("init mouse pointer", 1);
+
+    mouse_read(&md);
+    check_true("mouse_read", 1);
+
+    mouse_hide();
+    check_true("mouse_hide", 1);
+
+    md.pointerx = 80;
+    md.pointery = 120;
+    mouse_show(&md);
+    check_true("mouse_show at 80,120", 1);
+
+    wait_1sec();
+
+    md.pointerx = 100;
+    md.pointery = 100;
+    mouse_move(&md);
+    check_true("mouse_move to 100,100", 1);
+
+    wait_1sec();
+
+    mouse_read(&md);
+    check_true("mouse_read after move", 1);
+
+    mouse_hide();
+    check_true("mouse_hide again", 1);
+
+    print_summary();
+    return test_failures;
+}

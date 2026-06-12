@@ -1007,8 +1007,8 @@ public final class SemanticAnalyzer {
             if (!operand.assignable()) {
                 throw error("'" + postfixExpression.operator() + "' requires an lvalue");
             }
-            if (!operand.type().isNumeric()) {
-                throw error("'" + postfixExpression.operator() + "' requires a numeric operand");
+            if (!operand.type().isNumeric() && !operand.type().isPointerLike()) {
+                throw error("'" + postfixExpression.operator() + "' requires a numeric or pointer operand");
             }
             return ExpressionInfo.value(operand.type().decayIfNeeded(true));
         }
@@ -1077,8 +1077,8 @@ public final class SemanticAnalyzer {
                 if (!operand.assignable()) {
                     throw error("prefix '" + unaryExpression.operator() + "' requires an lvalue");
                 }
-                if (!operand.type().isNumeric()) {
-                    throw error("prefix '" + unaryExpression.operator() + "' requires a numeric operand");
+                if (!operand.type().isNumeric() && !operand.type().isPointerLike()) {
+                    throw error("prefix '" + unaryExpression.operator() + "' requires a numeric or pointer operand");
                 }
                 yield ExpressionInfo.value(operand.type().decayIfNeeded(true));
             }

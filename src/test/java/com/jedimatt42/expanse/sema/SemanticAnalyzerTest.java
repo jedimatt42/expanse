@@ -161,12 +161,15 @@ class SemanticAnalyzerTest {
     }
 
     @Test
-    void rejectsPrefixIncrementOnPointer() {
-        SemanticException exception = assertThrows(
-            SemanticException.class,
-            () -> analyze("int main(char* args) { ++args; return 0; }")
-        );
-        assertEquals("prefix '++' requires a numeric operand", exception.getMessage());
+    void acceptsPointerIncrement() {
+        ModuleIr module = analyze("int main(char* args) { ++args; --args; args++; args--; return 0; }");
+        assertTrue(module.functionNames().size() > 0);
+    }
+
+    @Test
+    void acceptsIntPointerIncrement() {
+        ModuleIr module = analyze("int main() { int arr[4]; int* p = arr; ++p; --p; p++; p--; return 0; }");
+        assertTrue(module.functionNames().size() > 0);
     }
 
     @Test

@@ -87,23 +87,23 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Long-branch expansion: when JMP/Jxx displacement exceeds ±128 bytes, the compiler expands to B @target (JMP) or inverted-conditional +2 / B @target (Jxx) instead of throwing "Branch target out of range". Handles large loops, nested control flow, and complex expressions.
 - [x] Bank 0 trampoline reserve: assignBanks reserves 96 bytes in bank 0 for trampoline stubs/data added after function assignment, preventing bank overflow on cross-bank calls.
 - [x] FC API per-section test files: `examples/str.xfc` (30 string API tests), `examples/sams.xfc` (5 SAMS API tests), `examples/term.xfc` (7 terminal API tests) are written and compile.
-- [ ] `examples/dsr.xfc` — DSR file API tests.
+- [x] CRU built-ins for the TMS9900's separate 4096-bit CRU address space: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB`, `cru_write(bit, count, value)` → `LDCR`, and `cru_read(bit, count)` → `STCR`. Multi-bit `count` arguments should be compile-time constants from 1 to 16.
+- [x] Floating-point support via FCMD support routines and TMS9900 ROM routines.
 - [x] `examples/var.xfc` — FC environment variable API tests (`var_get`, `var_set`).
 - [X] `examples/exec.xfc` — FC command execution API tests (`exec_cmd`).
 - [x] `examples/audio.xfc` — FC audio API tests (`audio_beep`, `audio_honk`).
 - [x] `examples/vdp.xfc` — FC video/display API tests (`vdp_setchar`, `vdp_cursor_addr`, `ui_gotoxy`).
 - [x] `examples/time.xfc` — FC time API tests (`time_get`).
 - [x] `examples/sys.xfc` — FC system info API tests (`sys_info`, `sys_display_info`, `sys_sams_info`).
+- [X] `examples/speech.xfc` — FC speech synthesis API tests (`speech_reset`, `speech_detect`, `speech_say_vocab`, `speech_say_data`, `speech_start`, `speech_continue`, `speech_wait`). Requires speech hardware.
+- [ ] `examples/dsr.xfc` — DSR file API tests.
 - [ ] `examples/tcp.xfc` — FC TCP networking API tests (`tcp_connect`, `tcp_close`, `tcp_read_socket`, `tcp_send_chars`). Requires network hardware.
 - [ ] `examples/tipi.xfc` — FC TIPI interface API tests (`tipi_on`, `tipi_off`, `tipi_sendmsg`, `tipi_recvmsg`, `tipi_log`). Requires TIPI hardware.
 - [ ] `examples/tls.xfc` — FC TLS networking API tests (`tls_connect`, `tls_close`, `tls_read_socket`, `tls_send_chars`). Requires network hardware.
 - [ ] `examples/sockbuf.xfc` — FC socket buffer API tests (`sockbuf_init`, `sockbuf_readline`, `sockbuf_readstream`).
 - [ ] `examples/mouse.xfc` — FC mouse API tests (`mouse_read`, `mouse_move`, `mouse_show`, `mouse_hide`). Requires mouse hardware.
-- [X] `examples/speech.xfc` — FC speech synthesis API tests (`speech_reset`, `speech_detect`, `speech_say_vocab`, `speech_say_data`, `speech_start`, `speech_continue`, `speech_wait`). Requires speech hardware.
 - [ ] `examples/lvl2.xfc` — FC level-2 device I/O API tests (`lvl2_input`, `lvl2_output`, `lvl2_protect`, `lvl2_rename`, `lvl2_setdir`, `lvl2_mkdir`, `lvl2_rmdir`, `lvl2_sector_read`, `lvl2_sector_write`, `lvl2_format`).
 - [ ] `examples/list.xfc` — FC linked-list API tests (`list_init`, `list_push`, `list_pop`, `list_get`).
-- [x] CRU built-ins for the TMS9900's separate 4096-bit CRU address space: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB`, `cru_write(bit, count, value)` → `LDCR`, and `cru_read(bit, count)` → `STCR`. Multi-bit `count` arguments should be compile-time constants from 1 to 16.
-- [x] Floating-point support via FCMD support routines and TMS9900 ROM routines.
 
 ### Phase 8: Optional Language Features
 

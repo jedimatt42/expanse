@@ -116,6 +116,26 @@ void test_inc_dec() {
     }
 }
 
+void test_ptr_inc_dec() {
+    int arr[2];
+    int* p;
+    arr[0] = 100;
+    arr[1] = 200;
+    p = arr;
+    check_eq("ptr + p[0]", 100, *p);
+    p++;
+    check_eq("ptr + p[1]", 200, *p);
+    p--;
+    check_eq("ptr - p[0]", 100, *p);
+    ++p;
+    check_eq("ptr pre+ p[1]", 200, *p);
+    --p;
+    check_eq("ptr pre- p[0]", 100, *p);
+    p = arr;
+    check_eq("ptr *p++", 100, *p++);
+    check_eq("ptr *p++ val", 200, *p);
+}
+
 void test_compound() {
     {
         int a;
@@ -317,6 +337,7 @@ int main(char* args) {
     test_cmp();
     test_cmp_detail();
     test_inc_dec();
+    test_ptr_inc_dec();
     test_compound();
     test_if();
     test_loops();

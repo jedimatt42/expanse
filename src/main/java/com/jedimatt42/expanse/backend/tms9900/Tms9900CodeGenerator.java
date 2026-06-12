@@ -2071,21 +2071,35 @@ public final class Tms9900CodeGenerator {
                 emitMemberValue(memberAccess);
                 return;
             }
-            if (expression instanceof PostfixIr postfix) {
-                IrType rawType = lvalueType(postfix.operand());
-                emitAddress(postfix.operand());
-                builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
-                emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
-                pushResult();
+        if (expression instanceof PostfixIr postfix) {
+            IrType rawType = lvalueType(postfix.operand());
+            emitAddress(postfix.operand());
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+            emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
+            pushResult();
+            if (isPointerLike(rawType)) {
+                int increment = storageSize(elementType(rawType));
+                if (increment == 1) {
+                    if (postfix.operator().equals("++")) {
+                        builder.emit(Asm.inc(Asm.r(REG_RESULT)), null);
+                    } else {
+                        builder.emit(Asm.dec(Asm.r(REG_RESULT)), null);
+                    }
+                    } else {
+                    builder.emit(Asm.ai(REG_RESULT,
+                        postfix.operator().equals("++") ? increment : -increment), null);
+                }
+            } else {
                 if (postfix.operator().equals("++")) {
                     builder.emit(Asm.inc(Asm.r(REG_RESULT)), null);
                 } else {
                     builder.emit(Asm.dec(Asm.r(REG_RESULT)), null);
                 }
-                emitStoreToAddress(rawType, REG_SCRATCH, REG_RESULT);
-                popInto(REG_RESULT);
-                return;
             }
+            emitStoreToAddress(rawType, REG_SCRATCH, REG_RESULT);
+            popInto(REG_RESULT);
+            return;
+        }
             if (expression instanceof SizeofIr sizeofIr) {
                 builder.emit(Asm.li(REG_RESULT, storageSize(sizeofIr.sizeofType())), null);
                 return;
@@ -2142,18 +2156,32 @@ public final class Tms9900CodeGenerator {
                         emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
                     }
                 }
-                case "++", "--" -> {
-                    IrType rawType = lvalueType(unary.operand());
-                    emitAddress(unary.operand());
-                    builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
-                    emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
+            case "++", "--" -> {
+                IrType rawType = lvalueType(unary.operand());
+                emitAddress(unary.operand());
+                builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+                emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
+                if (isPointerLike(rawType)) {
+                    int increment = storageSize(elementType(rawType));
+                    if (increment == 1) {
+                        if (unary.operator().equals("++")) {
+                            builder.emit(Asm.inc(Asm.r(REG_RESULT)), null);
+                        } else {
+                            builder.emit(Asm.dec(Asm.r(REG_RESULT)), null);
+                        }
+                    } else {
+                        builder.emit(Asm.ai(REG_RESULT,
+                            unary.operator().equals("++") ? increment : -increment), null);
+                    }
+                } else {
                     if (unary.operator().equals("++")) {
                         builder.emit(Asm.inc(Asm.r(REG_RESULT)), null);
                     } else {
                         builder.emit(Asm.dec(Asm.r(REG_RESULT)), null);
                     }
-                    emitStoreToAddress(rawType, REG_SCRATCH, REG_RESULT);
                 }
+                emitStoreToAddress(rawType, REG_SCRATCH, REG_RESULT);
+            }
                 default -> throw new UnsupportedOperationException("Unsupported unary operator " + unary.operator());
             }
         }
