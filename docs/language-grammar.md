@@ -126,12 +126,15 @@ translation-unit = { declaration } ;
 
 ## Declarations
 
+Forward declarations are not supported. Functions, global variables, types, and enum
+constants may be referenced before their definition — the compiler collects all top-level
+names before analyzing any function bodies or initializers.
+
 ```ebnf
 declaration =
     aggregate-definition
   | enum-definition
   | typedef-declaration
-  | function-declaration
   | function-definition
   | global-variable-declaration ;
 
@@ -177,9 +180,6 @@ init-declarator-list =
 
 init-declarator =
     declarator , [ "=" , initializer ] ;
-
-function-declaration =
-    type-specifier , function-declarator , ";" ;
 
 function-definition =
     type-specifier , function-declarator , compound-statement ;

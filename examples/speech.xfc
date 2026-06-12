@@ -12,16 +12,6 @@ void check_true(char* title, int actual) {
     test_failures = test_failures + 1;
 }
 
-void print_summary() {
-    fc_term_puts("\n");
-    fc_term_puts(fc_str_from_uint(test_count));
-    fc_term_puts(" tests, ");
-    fc_term_puts(fc_str_from_uint(test_count - test_failures));
-    fc_term_puts(" passed, ");
-    fc_term_puts(fc_str_from_uint(test_failures));
-    fc_term_puts(" failed\n");
-}
-
 int main(char* args) {
     int hasSpeech;
 
@@ -96,4 +86,14 @@ int main(char* args) {
 
     print_summary();
     return test_failures;
+}
+
+void print_summary() {
+    fc_term_puts("\n");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" tests, ");
+    fc_term_puts(fc_str_from_uint(test_count - test_failures));
+    fc_term_puts(" passed, ");
+    fc_term_puts(fc_str_from_uint(test_failures));
+    fc_term_puts(" failed\n");
 }

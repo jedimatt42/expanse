@@ -95,7 +95,7 @@ public final class Lexer {
                     offset++;
                 }
                 String lexeme = content.substring(start, offset);
-                tokens.add(new Token(KEYWORDS.contains(lexeme) ? KEYWORD : IDENTIFIER, lexeme, start));
+                tokens.add(new Token(KEYWORDS.contains(lexeme) ? KEYWORD : IDENTIFIER, lexeme, start, sourceFile));
                 continue;
             }
 
@@ -110,26 +110,26 @@ public final class Lexer {
             if (c == '"') {
                 int start = offset;
                 offset = scanQuotedLiteral(sourceFile, content, offset, '"');
-                tokens.add(new Token(STRING, content.substring(start, offset), start));
+                tokens.add(new Token(STRING, content.substring(start, offset), start, sourceFile));
                 continue;
             }
 
             if (c == '\'') {
                 int start = offset;
                 offset = scanQuotedLiteral(sourceFile, content, offset, '\'');
-                tokens.add(new Token(CHARACTER, content.substring(start, offset), start));
+                tokens.add(new Token(CHARACTER, content.substring(start, offset), start, sourceFile));
                 continue;
             }
 
             String twoChar = tryTwoCharSymbol(content, offset);
             if (twoChar != null) {
-                tokens.add(new Token(SYMBOL, twoChar, offset));
+                tokens.add(new Token(SYMBOL, twoChar, offset, sourceFile));
                 offset += 2;
                 continue;
             }
 
             if (ONE_CHAR_SYMBOLS.contains(c)) {
-                tokens.add(new Token(SYMBOL, String.valueOf(c), offset));
+                tokens.add(new Token(SYMBOL, String.valueOf(c), offset, sourceFile));
                 offset++;
                 continue;
             }
@@ -137,7 +137,7 @@ public final class Lexer {
             throw error(sourceFile, offset, "unexpected character '" + c + "'");
         }
 
-        tokens.add(new Token(EOF, "", content.length()));
+        tokens.add(new Token(EOF, "", content.length(), sourceFile));
         return List.copyOf(tokens);
     }
 
@@ -170,7 +170,7 @@ public final class Lexer {
                 while (cursor < content.length() && isHexDigit(content.charAt(cursor))) {
                     cursor++;
                 }
-                return new Token(INTEGER, content.substring(offset, cursor), offset);
+                return new Token(INTEGER, content.substring(offset, cursor), offset, sourceFile);
             }
         }
 
@@ -184,10 +184,10 @@ public final class Lexer {
             while (cursor < content.length() && Character.isDigit(content.charAt(cursor))) {
                 cursor++;
             }
-            return new Token(FLOAT, content.substring(offset, cursor), offset);
+            return new Token(FLOAT, content.substring(offset, cursor), offset, sourceFile);
         }
 
-        return new Token(INTEGER, content.substring(offset, cursor), offset);
+        return new Token(INTEGER, content.substring(offset, cursor), offset, sourceFile);
     }
 
     private static int scanQuotedLiteral(SourceFile sourceFile, String content, int offset, char quote) {

@@ -142,7 +142,7 @@ public final class Tms9900CodeGenerator {
                 }
             } else {
                 internalFunctions.put(function.name(), function);
-                scanBlockForLiterals(function.body(), literalPool);
+                if (function.body() != null) scanBlockForLiterals(function.body(), literalPool);
             }
         }
 

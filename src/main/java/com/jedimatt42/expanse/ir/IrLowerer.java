@@ -28,7 +28,6 @@ import com.jedimatt42.expanse.ast.ExpressionStatement;
 import com.jedimatt42.expanse.ast.ExternalDeclaration;
 import com.jedimatt42.expanse.ast.FloatLiteralExpression;
 import com.jedimatt42.expanse.ast.ForStatement;
-import com.jedimatt42.expanse.ast.FunctionDeclaration;
 import com.jedimatt42.expanse.ast.FunctionDefinition;
 import com.jedimatt42.expanse.ast.GlobalVariableDeclaration;
 import com.jedimatt42.expanse.ast.IdentifierExpression;
@@ -117,8 +116,6 @@ public final class IrLowerer {
                 }
             } else if (declaration instanceof GlobalVariableDeclaration globalVariableDeclaration) {
                 loweredGlobals.addAll(lowerGlobalDeclaration(globalVariableDeclaration.declaration()));
-            } else if (declaration instanceof FunctionDeclaration functionDeclaration) {
-                loweredFunctions.putIfAbsent(functionDeclaration.name(), lowerFunctionDeclaration(functionDeclaration));
             } else if (declaration instanceof FunctionDefinition functionDefinition) {
                 loweredFunctions.put(functionDefinition.name(), lowerFunctionDefinition(functionDefinition));
             }
@@ -656,11 +653,6 @@ public final class IrLowerer {
                 continue;
             }
 
-            if (declaration instanceof FunctionDeclaration functionDeclaration) {
-                functions.put(functionDeclaration.name(), lowerFunctionHeader(functionDeclaration));
-                continue;
-            }
-
             if (declaration instanceof FunctionDefinition functionDefinition) {
                 functions.put(functionDefinition.name(), lowerFunctionHeader(functionDefinition));
             }
@@ -783,17 +775,6 @@ public final class IrLowerer {
         return List.copyOf(lowered);
     }
 
-    private ModuleIr.FunctionIr lowerFunctionDeclaration(FunctionDeclaration declaration) {
-        return new ModuleIr.FunctionIr(
-            declaration.name(),
-            toIrType(declaration.returnType(), declaration.pointerDepth()),
-            lowerParameters(declaration.parameters()),
-            List.of(),
-            false,
-            null
-        );
-    }
-
     private ModuleIr.FunctionIr lowerFunctionDefinition(FunctionDefinition definition) {
         ArrayList<ModuleIr.LocalIr> locals = new ArrayList<>();
         currentLocals = locals;
@@ -817,17 +798,6 @@ public final class IrLowerer {
             List.copyOf(locals),
             false,
             body
-        );
-    }
-
-    private ModuleIr.FunctionIr lowerFunctionHeader(FunctionDeclaration declaration) {
-        return new ModuleIr.FunctionIr(
-            declaration.name(),
-            toIrType(declaration.returnType(), declaration.pointerDepth()),
-            lowerParameters(declaration.parameters()),
-            List.of(),
-            false,
-            null
         );
     }
 

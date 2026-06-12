@@ -59,8 +59,7 @@ class IrLoweringTest {
     @Test
     void lowersForLoopsCallsAndIndexExpressions() {
         ModuleIr module = analyze(
-            "int foo(int value); "
-                + "int foo(int value) { return value; } "
+            "int foo(int value) { return value; } "
                 + "int main() { int a[4]; for (int i = 0; i < 4; i = i + 1) foo(a[i]); return 0; }"
         );
 

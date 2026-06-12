@@ -2,6 +2,7 @@ package com.jedimatt42.expanse.parser;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import com.jedimatt42.expanse.ast.AssignmentExpression;
 import com.jedimatt42.expanse.ast.AggregateDefinition;
@@ -17,7 +18,6 @@ import com.jedimatt42.expanse.ast.EnumDefinition;
 import com.jedimatt42.expanse.ast.ExpressionStatement;
 import com.jedimatt42.expanse.ast.ExpressionInitializer;
 import com.jedimatt42.expanse.ast.ForStatement;
-import com.jedimatt42.expanse.ast.FunctionDeclaration;
 import com.jedimatt42.expanse.ast.FunctionDefinition;
 import com.jedimatt42.expanse.ast.GlobalVariableDeclaration;
 import com.jedimatt42.expanse.ast.IdentifierExpression;
@@ -43,18 +43,15 @@ class ParserTest {
     private final Parser parser = new Parser();
 
     @Test
-    void parsesFunctionDeclarationAndGlobalVariableDeclaration() {
-        TranslationUnit unit = parse("int fc_term_puts(char* msg); int counter = 1, total[4];");
+    void rejectsFunctionDeclarationWithoutBody() {
+        assertThrows(ParserException.class, () -> parse("int foo(char* msg);"));
+    }
 
-        FunctionDeclaration function = assertInstanceOf(FunctionDeclaration.class, unit.declarations().get(0));
-        assertEquals("int", function.returnType().name());
-        assertEquals("fc_term_puts", function.name());
-        assertEquals(1, function.parameters().size());
-        assertEquals("char", function.parameters().get(0).type().name());
-        assertEquals(1, function.parameters().get(0).declarator().pointerDepth());
-        assertEquals("msg", function.parameters().get(0).declarator().name());
+    @Test
+    void parsesGlobalVariableDeclaration() {
+        TranslationUnit unit = parse("int counter = 1, total[4];");
 
-        GlobalVariableDeclaration global = assertInstanceOf(GlobalVariableDeclaration.class, unit.declarations().get(1));
+        GlobalVariableDeclaration global = assertInstanceOf(GlobalVariableDeclaration.class, unit.declarations().get(0));
         assertEquals("int", global.declaration().type().name());
         assertEquals(2, global.declaration().declarators().size());
         assertEquals("counter", global.declaration().declarators().get(0).declarator().name());

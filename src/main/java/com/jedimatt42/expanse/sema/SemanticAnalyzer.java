@@ -27,7 +27,6 @@ import com.jedimatt42.expanse.ast.ExpressionStatement;
 import com.jedimatt42.expanse.ast.ExternalDeclaration;
 import com.jedimatt42.expanse.ast.FloatLiteralExpression;
 import com.jedimatt42.expanse.ast.ForStatement;
-import com.jedimatt42.expanse.ast.FunctionDeclaration;
 import com.jedimatt42.expanse.ast.FunctionDefinition;
 import com.jedimatt42.expanse.ast.GlobalVariableDeclaration;
 import com.jedimatt42.expanse.ast.IdentifierExpression;
@@ -530,13 +529,7 @@ public final class SemanticAnalyzer {
 
     private void collectTopLevelSymbols(TranslationUnit translationUnit) {
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
-            if (declaration instanceof FunctionDeclaration functionDeclaration) {
-                if (apiRegistry.isKnown(functionDeclaration.name())) {
-                    throw error("FC API '" + functionDeclaration.name() + "' is already available; no declaration needed");
-                }
-                FunctionType functionType = buildFunctionType(functionDeclaration.returnType(), functionDeclaration.pointerDepth(), functionDeclaration.parameters());
-                declareFunction(functionDeclaration.name(), functionType, false);
-            } else if (declaration instanceof FunctionDefinition functionDefinition) {
+            if (declaration instanceof FunctionDefinition functionDefinition) {
                 if (apiRegistry.isKnown(functionDefinition.name())) {
                     throw error("FC API '" + functionDefinition.name() + "' may not be redefined");
                 }

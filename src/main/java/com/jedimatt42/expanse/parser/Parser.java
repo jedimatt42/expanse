@@ -26,7 +26,6 @@ import com.jedimatt42.expanse.ast.ExternalDeclaration;
 import com.jedimatt42.expanse.ast.FloatLiteralExpression;
 import com.jedimatt42.expanse.ast.ForInitializer;
 import com.jedimatt42.expanse.ast.ForStatement;
-import com.jedimatt42.expanse.ast.FunctionDeclaration;
 import com.jedimatt42.expanse.ast.FunctionDefinition;
 import com.jedimatt42.expanse.ast.GlobalVariableDeclaration;
 import com.jedimatt42.expanse.ast.IdentifierExpression;
@@ -102,8 +101,7 @@ public final class Parser {
                 return new FunctionDefinition(type, name, pointerDepth, parameters, body);
             }
 
-            expectSymbol(";", "expected ';' after function declaration");
-            return new FunctionDeclaration(type, name, pointerDepth, parameters);
+            throw error(peek(), "function declaration without body is not supported");
         }
 
         List<InitDeclarator> declarators = new ArrayList<>();
@@ -866,7 +864,7 @@ public final class Parser {
     }
 
     private ParserException error(Token token, String message) {
-        return new ParserException("token@" + token.offset() + ": " + message + " near '" + token.lexeme() + "'");
+        return new ParserException(token.source().name() + ":" + token.offset() + ": " + message + " near '" + token.lexeme() + "'");
     }
 
     @FunctionalInterface

@@ -106,10 +106,10 @@ class SemanticAnalyzerTest {
     void rejectsFcApiRedeclaration() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("void fc_term_puts(char* msg); int main(char* args) { fc_term_puts(\"hi\"); return 0; }")
+            () -> analyze("void fc_term_puts(char* msg) { } int main(char* args) { return 0; }")
         );
 
-        assertEquals("FC API 'fc_term_puts' is already available; no declaration needed", exception.getMessage());
+        assertEquals("FC API 'fc_term_puts' may not be redefined", exception.getMessage());
     }
 
     @Test
@@ -173,16 +173,15 @@ class SemanticAnalyzerTest {
     }
 
     @Test
-    void acceptsForwardDeclarationOfUserFunction() {
+    void acceptsForwardReferenceToUserFunction() {
         ModuleIr module = analyze(
-            "int my_custom_api(int x, char* buf); "
-                + "int my_custom_api(int x, char* buf) { return x; } "
-                + "int main(char* args) { return my_custom_api(0, args); }"
+            "int main(char* args) { return my_custom_api(0, args); } "
+                + "int my_custom_api(int x, char* buf) { return x; }"
         );
 
         assertEquals(2, module.functionNames().size());
-        assertEquals("my_custom_api", module.functionNames().get(0));
-        assertEquals("main", module.functionNames().get(1));
+        assertEquals("main", module.functionNames().get(0));
+        assertEquals("my_custom_api", module.functionNames().get(1));
     }
 
     @Test

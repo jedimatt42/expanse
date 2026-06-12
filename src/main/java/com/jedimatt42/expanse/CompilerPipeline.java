@@ -6,10 +6,13 @@ import com.jedimatt42.expanse.backend.tms9900.Tms9900Module;
 import com.jedimatt42.expanse.ir.ModuleIr;
 import com.jedimatt42.expanse.lexer.Lexer;
 import com.jedimatt42.expanse.lexer.SourceFile;
+import com.jedimatt42.expanse.lexer.Token;
 import com.jedimatt42.expanse.pack.ExecutableImage;
 import com.jedimatt42.expanse.pack.ExecutablePacker;
 import com.jedimatt42.expanse.parser.Parser;
 import com.jedimatt42.expanse.sema.SemanticAnalyzer;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 
 public final class CompilerPipeline {
@@ -24,7 +27,19 @@ public final class CompilerPipeline {
     }
 
     public Tms9900Module buildNativeModule(String sourceName, String sourceText, Map<String, Integer> forcedBanks) {
-        TranslationUnit translationUnit = parser.parse(lexer.tokenize(new SourceFile(sourceName, sourceText)));
+        return buildNativeModule(List.of(new SourceFile(sourceName, sourceText)), forcedBanks);
+    }
+
+    public Tms9900Module buildNativeModule(List<SourceFile> sources, Map<String, Integer> forcedBanks) {
+        List<Token> allTokens = new ArrayList<>();
+        for (int i = 0; i < sources.size(); i++) {
+            List<Token> fileTokens = lexer.tokenize(sources.get(i));
+            if (i < sources.size() - 1) {
+                fileTokens = fileTokens.subList(0, fileTokens.size() - 1);
+            }
+            allTokens.addAll(fileTokens);
+        }
+        TranslationUnit translationUnit = parser.parse(allTokens);
         ModuleIr moduleIr = semanticAnalyzer.analyze(translationUnit);
         return codeGenerator.generate(moduleIr, forcedBanks);
     }
@@ -34,7 +49,11 @@ public final class CompilerPipeline {
     }
 
     public CompilationArtifacts compile(String sourceName, String sourceText, String programFileName, Map<String, Integer> forcedBanks) {
-        Tms9900Module nativeModule = buildNativeModule(sourceName, sourceText, forcedBanks);
+        return compile(List.of(new SourceFile(sourceName, sourceText)), programFileName, forcedBanks);
+    }
+
+    public CompilationArtifacts compile(List<SourceFile> sources, String programFileName, Map<String, Integer> forcedBanks) {
+        Tms9900Module nativeModule = buildNativeModule(sources, forcedBanks);
         ExecutableImage executableImage = executablePacker.pack(nativeModule);
         byte[] tifilesProgram = executablePacker.packProgramFile(programFileName, nativeModule);
         return new CompilationArtifacts(nativeModule, executableImage, tifilesProgram);
