@@ -352,6 +352,9 @@ public class ConstantFolder {
         }
         if (stmt instanceof ModuleIr.IfIr i) {
             ModuleIr.ExpressionIr cond = propagateExpression(i.condition(), constants);
+            Set<String> assignedInCond = new HashSet<>();
+            collectAssignedInExpr(cond, assignedInCond);
+            for (String v : assignedInCond) constants.remove(v);
             Map<String, ModuleIr.ExpressionIr> saved = new HashMap<>(constants);
             ModuleIr.StatementIr thenStmt = propagateStatement(i.thenBranch(), constants);
             Set<String> modifiedInThen = findModified(constants, saved);
@@ -369,6 +372,9 @@ public class ConstantFolder {
         }
         if (stmt instanceof ModuleIr.SwitchIr s) {
             ModuleIr.ExpressionIr expr = propagateExpression(s.expression(), constants);
+            Set<String> assignedInExpr = new HashSet<>();
+            collectAssignedInExpr(expr, assignedInExpr);
+            for (String v : assignedInExpr) constants.remove(v);
             Map<String, ModuleIr.ExpressionIr> saved = new HashMap<>(constants);
             ModuleIr.StatementIr body = propagateStatement(s.body(), constants);
             Set<String> modified = findModified(constants, saved);
@@ -384,27 +390,31 @@ public class ConstantFolder {
             return new ModuleIr.DefaultIr(propagateStatement(d.statement(), constants));
         }
         if (stmt instanceof ModuleIr.WhileIr w) {
-            ModuleIr.ExpressionIr cond = propagateExpression(w.condition(), constants);
+            Set<String> modifiedInLoop = collectAssignedLocals(w.body());
+            collectAssignedInExpr(w.condition(), modifiedInLoop);
             Map<String, ModuleIr.ExpressionIr> saved = new HashMap<>(constants);
+            for (String v : modifiedInLoop) constants.remove(v);
+            ModuleIr.ExpressionIr cond = propagateExpression(w.condition(), constants);
             ModuleIr.StatementIr body = propagateStatement(w.body(), constants);
-            Set<String> modified = findModified(constants, saved);
+            for (String v : modifiedInLoop) saved.remove(v);
             constants.clear();
             constants.putAll(saved);
-            for (String v : modified) constants.remove(v);
             return new ModuleIr.WhileIr(cond, body);
         }
         if (stmt instanceof ModuleIr.ForIr f) {
             ModuleIr.ForInitializerIr init = propagateForInitializer(f.initializer(), constants);
+            Set<String> modifiedInLoop = new HashSet<>();
+            if (f.condition() != null) collectAssignedInExpr(f.condition(), modifiedInLoop);
+            if (f.body() != null) modifiedInLoop.addAll(collectAssignedLocals(f.body()));
+            if (f.update() != null) collectAssignedInExpr(f.update(), modifiedInLoop);
+            Map<String, ModuleIr.ExpressionIr> loopConsts = new HashMap<>(constants);
+            for (String v : modifiedInLoop) loopConsts.remove(v);
             ModuleIr.ExpressionIr cond = f.condition() != null
-                ? propagateExpression(f.condition(), constants) : null;
+                ? propagateExpression(f.condition(), loopConsts) : null;
             ModuleIr.ExpressionIr update = f.update() != null
-                ? propagateExpression(f.update(), constants) : null;
-            Map<String, ModuleIr.ExpressionIr> saved = new HashMap<>(constants);
-            ModuleIr.StatementIr body = propagateStatement(f.body(), constants);
-            Set<String> modified = findModified(constants, saved);
-            constants.clear();
-            constants.putAll(saved);
-            for (String v : modified) constants.remove(v);
+                ? propagateExpression(f.update(), loopConsts) : null;
+            ModuleIr.StatementIr body = propagateStatement(f.body(), loopConsts);
+            for (String v : modifiedInLoop) constants.remove(v);
             return new ModuleIr.ForIr(init, cond, update, body);
         }
         if (stmt instanceof ModuleIr.ReturnIr r) {
@@ -568,6 +578,86 @@ public class ConstantFolder {
             return new ModuleIr.CommaIr(exprs);
         }
         return expr;
+    }
+
+    private static Set<String> collectAssignedLocals(ModuleIr.StatementIr stmt) {
+        Set<String> result = new HashSet<>();
+        collectAssignedInStatement(stmt, result);
+        return result;
+    }
+
+    private static void collectAssignedInStatement(
+            ModuleIr.StatementIr stmt, Set<String> result) {
+        if (stmt instanceof ModuleIr.BlockIr b) {
+            for (ModuleIr.StatementIr s : b.statements()) {
+                collectAssignedInStatement(s, result);
+            }
+        } else if (stmt instanceof ModuleIr.IfIr i) {
+            collectAssignedInStatement(i.thenBranch(), result);
+            if (i.elseBranch() != null) collectAssignedInStatement(i.elseBranch(), result);
+        } else if (stmt instanceof ModuleIr.SwitchIr s) {
+            collectAssignedInStatement(s.body(), result);
+        } else if (stmt instanceof ModuleIr.CaseIr c) {
+            collectAssignedInStatement(c.statement(), result);
+        } else if (stmt instanceof ModuleIr.DefaultIr d) {
+            collectAssignedInStatement(d.statement(), result);
+        } else if (stmt instanceof ModuleIr.WhileIr w) {
+            collectAssignedInStatement(w.body(), result);
+        } else if (stmt instanceof ModuleIr.ForIr f) {
+            if (f.body() != null) collectAssignedInStatement(f.body(), result);
+            if (f.update() != null) collectAssignedInExpr(f.update(), result);
+        } else if (stmt instanceof ModuleIr.ExpressionStatementIr es) {
+            collectAssignedInExpr(es.expression(), result);
+        } else if (stmt instanceof ModuleIr.VariableDeclarationStatementIr vds) {
+            for (ModuleIr.VariableInitIr v : vds.declarations()) {
+                result.add(v.name());
+            }
+        }
+    }
+
+    private static void collectAssignedInExpr(
+            ModuleIr.ExpressionIr expr, Set<String> result) {
+        if (expr instanceof ModuleIr.AssignmentIr a) {
+            if (a.target() instanceof ModuleIr.ReferenceIr ref) {
+                result.add(ref.name());
+            }
+            collectAssignedInExpr(a.value(), result);
+        } else if (expr instanceof ModuleIr.UnaryIr u) {
+            if ((u.operator().equals("++") || u.operator().equals("--"))
+                && u.operand() instanceof ModuleIr.ReferenceIr ref) {
+                result.add(ref.name());
+            }
+            collectAssignedInExpr(u.operand(), result);
+        } else if (expr instanceof ModuleIr.PostfixIr p) {
+            if ((p.operator().equals("++") || p.operator().equals("--"))
+                && p.operand() instanceof ModuleIr.ReferenceIr ref) {
+                result.add(ref.name());
+            }
+            collectAssignedInExpr(p.operand(), result);
+        } else if (expr instanceof ModuleIr.BinaryIr b) {
+            collectAssignedInExpr(b.left(), result);
+            collectAssignedInExpr(b.right(), result);
+        } else if (expr instanceof ModuleIr.CastIr c) {
+            collectAssignedInExpr(c.expression(), result);
+        } else if (expr instanceof ModuleIr.CommaIr cm) {
+            for (ModuleIr.ExpressionIr e : cm.expressions()) {
+                collectAssignedInExpr(e, result);
+            }
+        } else if (expr instanceof ModuleIr.CallIr c) {
+            for (ModuleIr.ExpressionIr a : c.arguments()) {
+                collectAssignedInExpr(a, result);
+            }
+        } else if (expr instanceof ModuleIr.IndirectCallIr ic) {
+            collectAssignedInExpr(ic.callee(), result);
+            for (ModuleIr.ExpressionIr a : ic.arguments()) {
+                collectAssignedInExpr(a, result);
+            }
+        } else if (expr instanceof ModuleIr.IndexIr i) {
+            collectAssignedInExpr(i.target(), result);
+            collectAssignedInExpr(i.index(), result);
+        } else if (expr instanceof ModuleIr.MemberAccessIr m) {
+            collectAssignedInExpr(m.target(), result);
+        }
     }
 
     private static Set<String> findModified(
