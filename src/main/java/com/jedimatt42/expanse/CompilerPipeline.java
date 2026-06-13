@@ -3,6 +3,7 @@ package com.jedimatt42.expanse;
 import com.jedimatt42.expanse.ast.TranslationUnit;
 import com.jedimatt42.expanse.backend.tms9900.Tms9900CodeGenerator;
 import com.jedimatt42.expanse.backend.tms9900.Tms9900Module;
+import com.jedimatt42.expanse.ir.ConstantFolder;
 import com.jedimatt42.expanse.ir.ModuleIr;
 import com.jedimatt42.expanse.lexer.Lexer;
 import com.jedimatt42.expanse.lexer.SourceFile;
@@ -41,7 +42,8 @@ public final class CompilerPipeline {
         }
         TranslationUnit translationUnit = parser.parse(allTokens);
         ModuleIr moduleIr = semanticAnalyzer.analyze(translationUnit);
-        return codeGenerator.generate(moduleIr, forcedBanks);
+        ModuleIr folded = ConstantFolder.fold(moduleIr);
+        return codeGenerator.generate(folded, forcedBanks);
     }
 
     public CompilationArtifacts compile(String sourceName, String sourceText, String programFileName) {

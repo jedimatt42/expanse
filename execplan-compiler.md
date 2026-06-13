@@ -127,7 +127,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Leaf function optimization: if a function makes no calls, avoid saving `R11`; if it has no locals, spills, or page-save needs, consider omitting the frame entirely.
 - [x] Frame elision: skip setting up `R8` as a frame pointer for simple functions that only use registers and do not need stack-addressed locals.
 - [~] Precise callee-save analysis: compute per-function register usage and save/restore only the actually clobbered `R2-R9`/`R11` registers (R11 skip done; full R2-R9 tracking deferred).
-- [ ] Constant folding: fold compile-time expressions such as `2 + 3`, `4 * 8`, `x + 0`, `x * 1`, and `x && 0` before code generation.
+- [x] Constant folding: fold compile-time expressions such as `2 + 3`, `4 * 8`, `x + 0`, `x * 1`, and `x && 0` before code generation.
 - [ ] Constant propagation: propagate simple known local values, such as `int x = 5; return x + 1;`, into later expressions.
 - [x] Unreachable code detection: emit a compile-time error for unreachable statements after `return`, `break`, and `continue` instead of silently removing them.
 - [ ] Branch cleanup: remove branches to the immediately following label, collapse jump-to-jump chains, and invert conditions where that removes unnecessary unconditional branches.
@@ -274,6 +274,16 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
   - **Cross-bank call cleanup verified.** The existing trampoline assignment in `generate()` already redirects cross-bank calls only when `calleeBank != callerBank`. Same-bank calls use direct `BL @func` without trampoline stubs.
 
   - **Unreachable code detection.** `SemanticAnalyzer.analyzeCompoundStatement` now tracks a `reachable` flag per compound statement. After `return`/`break`/`continue`, subsequent sibling statements are flagged as unreachable (compile-time error). `case`/`default` labels reset reachability since they are jump targets. The check is intentionally simple — it only flags immediately-unreachable siblings, not indirectly-unreachable code after if/else with both-terminating branches (deferred for a future refinement).
+
+  - **Constant folding.** New `ir/ConstantFolder.java` — an IR-to-IR transform that walks all function bodies and folds compile-time constant expressions:
+    - Arithmetic: `2 + 3` → `5`, `4 * 8` → `32`, `10 / 2` → `5`, `-(-5)` → `5`
+    - Comparisons: `3 < 5` → `1`, `2 == 2` → `1`, `4 != 4` → `0`
+    - Unary: `-5`, `~5`, `!0`
+    - Boolean `&&`/`||` with short-circuit-safe constant left operands (`0 && x` → `0`, `1 || x` → `1`)
+    - Identity simplification: `x + 0` → `x`, `0 + x` → `x`, `x - 0` → `x`, `x * 1` → `x`, `1 * x` → `x`, `x / 1` → `x`, `+x` → `x`
+    - Division by zero preserves the dividend (safe fallback, not evaluated).
+    - Integrated into `CompilerPipeline.buildNativeModule` and `Tms9900CodeGeneratorTest.generate`.
+    - All 182 tests pass.
 
 ### 2026-06-08
 

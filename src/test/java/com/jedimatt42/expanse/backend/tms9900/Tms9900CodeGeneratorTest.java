@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jedimatt42.expanse.ast.TranslationUnit;
+import com.jedimatt42.expanse.ir.ConstantFolder;
 import com.jedimatt42.expanse.ir.ModuleIr;
 import com.jedimatt42.expanse.lexer.Lexer;
 import com.jedimatt42.expanse.lexer.SourceFile;
@@ -515,7 +516,8 @@ class Tms9900CodeGeneratorTest {
     private Tms9900Module generate(String source) {
         TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.xfc", source)));
         ModuleIr ir = analyzer.analyze(unit);
-        return generator.generate(ir);
+        ModuleIr folded = ConstantFolder.fold(ir);
+        return generator.generate(folded);
     }
 
     private static Tms9900Module.NativeFunction function(Tms9900Module module, String name) {
