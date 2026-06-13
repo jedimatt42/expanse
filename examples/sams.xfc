@@ -40,25 +40,27 @@ void print_summary() {
 int main(char* args) {
     int page;
     int ok;
+    int base;
 
     test_failures = 0;
     test_count = 0;
 
     page = fc_sams_alloc_pages(1);
     check_true("alloc 1 page", page >= 0);
+    base = page;
 
     if (page >= 0) {
-        fc_sams_map_page(0xA0, page);
-        ok = fc_sams_free_pages(page);
-        check_int("free page", 0, ok);
+        fc_sams_map_page(page, 0xF000);
+        ok = fc_sams_free_pages(1);
+        check_int("free page", base, ok);
     }
 
     page = fc_sams_alloc_pages(4);
     check_true("alloc 4 pages", page >= 0);
 
     if (page >= 0) {
-        ok = fc_sams_free_pages(page);
-        check_int("free 4 pages", 0, ok);
+        ok = fc_sams_free_pages(4);
+        check_int("free 4 pages", base, ok);
     }
 
     ok = fc_sams_free_pages(9999);
