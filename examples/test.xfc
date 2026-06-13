@@ -1,0 +1,69 @@
+int test_failures;
+int test_count;
+
+void check_int(char* title, int expected, int actual) {
+    test_count = test_count + 1;
+    if (expected == actual) { return; }
+    fc_term_puts("T");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" ");
+    fc_term_puts(title);
+    fc_term_puts(" FAIL exp=");
+    fc_term_puts(fc_str_from_uint(expected));
+    fc_term_puts(" got=");
+    fc_term_puts(fc_str_from_uint(actual));
+    fc_term_puts("\n");
+    test_failures = test_failures + 1;
+}
+
+void print_summary() {
+    fc_term_puts("\n");
+    fc_term_puts(fc_str_from_uint(test_count));
+    fc_term_puts(" tests, ");
+    fc_term_puts(fc_str_from_uint(test_count - test_failures));
+    fc_term_puts(" passed, ");
+    fc_term_puts(fc_str_from_uint(test_failures));
+    fc_term_puts(" failed\n");
+}
+
+int run_test(char* name) {
+    int result;
+    fc_term_puts(name);
+    fc_term_puts("... ");
+    result = fc_exec_cmd(name);
+    if (result != 0) {
+        fc_term_puts("FAIL (exit ");
+        fc_term_puts(fc_str_from_uint(result));
+        fc_term_puts(")\n");
+    } else {
+        fc_term_puts("OK\n");
+    }
+    test_count = test_count + 1;
+    if (result != 0) {
+        test_failures = test_failures + 1;
+    }
+    return result;
+}
+
+int main(char* args) {
+    test_failures = 0;
+    test_count = 0;
+
+    run_test("AUDIO");
+    run_test("EXEC");
+    // leave 'FAIL' out because it is run by EXEC.
+    // run_test("FAIL");
+    run_test("LANGTEST");
+    run_test("MOUSE");
+    run_test("SAMS");
+    run_test("SPEECH");
+    run_test("STR");
+    run_test("SYS");
+    run_test("TERM");
+    run_test("TIME");
+    run_test("VAR");
+    run_test("VDP");
+
+    print_summary();
+    return test_failures;
+}
