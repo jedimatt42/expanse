@@ -40,9 +40,8 @@ class Tms9900CodeGeneratorTest {
             .findFirst()
             .orElseThrow();
         assertStartsWith(main, List.of(
-            instruction("DECT", "R10"),
-            instruction("MOV", "R11", "*R10"),
-            instruction("AI", "R10", ">FFFA"),
+            instruction("AI", "R10", ">FFF8"),
+            instruction("MOV", "R11", "@>0006(R10)"),
             instruction("MOV", "R8", "*R10"),
             instruction("MOV", "R10", "R8"),
             instruction("MOV", "R1", "@>0002(R8)")
@@ -143,8 +142,8 @@ class Tms9900CodeGeneratorTest {
         Tms9900Module.NativeFunction main = function(module, "main");
 
         assertStartsWith(helper, List.of(
-            instruction("DECT", "R10"),
-            instruction("MOV", "R11", "*R10")
+            instruction("AI", "R10", ">FFFC"),
+            instruction("MOV", "R11", "@>0002(R10)")
         ));
         assertEndsWith(helper, List.of(
             instruction("MOV", "R8", "R10"),
@@ -156,7 +155,7 @@ class Tms9900CodeGeneratorTest {
         assertEndsWith(main, List.of(
             instruction("MOV", "R8", "R10"),
             instruction("MOV", "*R10+", "R8"),
-            instruction("AI", "R10", ">0002"),
+            instruction("INCT", "R10"),
             instruction("MOV", "*R10+", "R11"),
             instruction("B", "*R11")
         ));
@@ -438,12 +437,12 @@ class Tms9900CodeGeneratorTest {
 
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(instruction ->
-            instruction.mnemonic().equals("AI") && instruction.operands().equals(List.of("R1", ">0002"))
+            instruction.mnemonic().equals("INCT") && instruction.operands().equals(List.of("R1"))
         ), "member access should add the aligned field offset");
         assertContainsSequence(main, List.of(
             instruction("MOV", "@>2036", "R2"),
             instruction("BL", "*R2"),
-            instruction("AI", "R1", ">0002")
+            instruction("INCT", "R1")
         ));
     }
 

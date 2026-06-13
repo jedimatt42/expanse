@@ -103,10 +103,10 @@ class GoldenValidationTest {
             .findFirst()
             .orElseThrow();
 
-        assertEquals("DECT", main.instructions().get(0).mnemonic());
-        assertEquals(List.of("R10"), main.instructions().get(0).operands());
+        assertEquals("AI", main.instructions().get(0).mnemonic());
+        assertEquals(List.of("R10", ">FFFA"), main.instructions().get(0).operands());
         assertEquals("MOV", main.instructions().get(1).mnemonic());
-        assertEquals(List.of("R11", "*R10"), main.instructions().get(1).operands());
+        assertEquals(List.of("R11", "@>0004(R10)"), main.instructions().get(1).operands());
     }
 
     @Test
@@ -123,8 +123,8 @@ class GoldenValidationTest {
         assertEquals(List.of("R8", "R10"), main.instructions().get(size - 5).operands());
         assertEquals("MOV", main.instructions().get(size - 4).mnemonic());
         assertEquals(List.of("*R10+", "R8"), main.instructions().get(size - 4).operands());
-        assertEquals("AI", main.instructions().get(size - 3).mnemonic());
-        assertEquals(List.of("R10", ">0002"), main.instructions().get(size - 3).operands());
+        assertEquals("INCT", main.instructions().get(size - 3).mnemonic());
+        assertEquals(List.of("R10"), main.instructions().get(size - 3).operands());
         assertEquals("MOV", main.instructions().get(size - 2).mnemonic());
         assertEquals(List.of("*R10+", "R11"), main.instructions().get(size - 2).operands());
         assertEquals("B", main.instructions().get(size - 1).mnemonic());

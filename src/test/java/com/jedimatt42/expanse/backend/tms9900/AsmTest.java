@@ -331,7 +331,7 @@ class AsmTest {
     @Test
     void aiOtherValuesStayAi() {
         assertAsm(Asm.ai(1, 0x1234), "AI", List.of("R1", ">1234"), 0x0221, 0x1234);
-        assertAsm(Asm.ai(1, 2), "AI", List.of("R1", ">0002"), 0x0221, 0x0002);
+        assertAsm(Asm.ai(1, 2), "INCT", List.of("R1"), 0x05C1);
     }
 
     @Test

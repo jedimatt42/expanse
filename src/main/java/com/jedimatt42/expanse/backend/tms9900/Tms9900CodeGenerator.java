@@ -1727,10 +1727,9 @@ public final class Tms9900CodeGenerator {
         }
 
         private void emitPrologue() {
-            builder.emit(Asm.ai(REG_STACK, -2), null);
-            builder.emit(Asm.mov(Asm.r(REG_RETURN), Asm.ind(REG_STACK)), null);
-            builder.emit(Asm.ai(REG_STACK, -frameSize), null);
-            builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.idx(0, REG_STACK)), null);
+            builder.emit(Asm.ai(REG_STACK, -(frameSize + 2)), null);
+            builder.emit(Asm.mov(Asm.r(REG_RETURN), Asm.idx(frameSize, REG_STACK)), null);
+            builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.ind(REG_STACK)), null);
             builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_FRAME)), null);
             int slot = 0;
             int stackWordsUsed = 0;

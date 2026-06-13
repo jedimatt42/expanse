@@ -237,8 +237,18 @@ public final class Asm {
     }
 
     public static Statement ai(int register, int value) {
-        if ((value & 0xFFFF) == 0xFFFE) {
+        int v = value & 0xFFFF;
+        if (v == 0xFFFE) {
             return dect(Tms9900Assembler.register(register));
+        }
+        if (v == 0x0001) {
+            return inc(Tms9900Assembler.register(register));
+        }
+        if (v == 0xFFFF) {
+            return dec(Tms9900Assembler.register(register));
+        }
+        if (v == 0x0002) {
+            return inct(Tms9900Assembler.register(register));
         }
         return registerImmediate(Tms9900Assembler.Mnemonic.AI, register, value, null);
     }
@@ -248,6 +258,9 @@ public final class Asm {
     }
 
     public static Statement li(int register, int value) {
+        if (value == 0) {
+            return clr(Tms9900Assembler.register(register));
+        }
         return registerImmediate(Tms9900Assembler.Mnemonic.LI, register, value, null);
     }
 

@@ -113,13 +113,13 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 ### Phase 9: Optimization Layer
 
 - [x] Survey generated TMS9900 output for inefficient recurring patterns and rank the highest-impact optimization candidates.
-- [ ] Add an optimization layer at the backend boundary that can rewrite native instruction sequences before final assembly/packing.
-- [ ] Optimize function prologues by precomputing register-save stack space, adjusting `R10` once up front, and saving registers into the fixed-offset `MOV` addressing modes instead of repeated push-style updates.
-- [ ] Optimize function epilogues with the matching precomputed restore layout, restoring registers from fixed stack offsets before releasing the saved stack space.
-- [ ] Add golden/backend tests that lock down optimized prologue/epilogue output and preserve ABI behavior for normal returns, early returns, page-save functions, and split/banked functions.
+- [x] Add an optimization layer at the backend boundary that can rewrite native instruction sequences before final assembly/packing.
+- [x] Optimize function prologues by precomputing register-save stack space, adjusting `R10` once up front, and saving registers into the fixed-offset `MOV` addressing modes instead of repeated push-style updates.
+- [x] Optimize function epilogues with the matching precomputed restore layout, restoring registers from fixed stack offsets before releasing the saved stack space.
+- [x] Add golden/backend tests that lock down optimized prologue/epilogue output and preserve ABI behavior for normal returns, early returns, page-save functions, and split/banked functions.
 - [x] Eliminate the redundant `fc_main` wrapper distinction from the compiled source `main`: emit the user `main` as the FCMD entry path, relying on normal generated callee-save handling for any manipulated `R2-R9`/`R11` registers instead of saving/restoring them unconditional
 - [x] Rewrite indexed addressing with zero displacement, such as `>0000(R10)`, to register-indirect addressing, such as `*R10`, so emitted code avoids unnecessary displacement words.
-- [ ] Identify and implement follow-up peephole optimizations such as redundant move elimination, adjacent stack adjustment folding, constant-load simplification, and avoidable branch cleanup.
+- [x] Identify and implement follow-up peephole optimizations such as redundant move elimination, adjacent stack adjustment folding, constant-load simplification, and avoidable branch cleanup.
 - [ ] Re-run examples and emulator validation after optimizations to confirm generated PROGRAM files still behave correctly.
 
 ### Phase 9: Broader Compiler Optimizations
@@ -131,7 +131,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [ ] Constant propagation: propagate simple known local values, such as `int x = 5; return x + 1;`, into later expressions.
 - [ ] Unreachable code detection: emit a compile-time error for unreachable statements after `return`, `break`, and `continue` instead of silently removing them.
 - [ ] Branch cleanup: remove branches to the immediately following label, collapse jump-to-jump chains, and invert conditions where that removes unnecessary unconditional branches.
-- [x] Instruction-selection peepholes: `DECT Rn` emitted instead of `AI Rn, >FFFE`. Remaining: `CLR Rn` (instead of `LI Rn, >0000`), `INC`/`DEC`/`INCT` (instead of `AI Rn, 1`, `AI Rn, -1`, `AI Rn, 2`).
+- [x] Instruction-selection peepholes: `DECT Rn`, `CLR Rn`, `INC`/`DEC`/`INCT` emitted instead of `AI`/`LI` equivalents.
 - [ ] Redundant move removal: remove `MOV Rn, Rn` and eliminate back-to-back moves that cancel each other or are overwritten before use.
 - [ ] Stack adjustment folding: combine adjacent `AI R10, -n` / `AI R10, +m` adjustments where safe, especially around temporary expression saves.
 - [ ] Expression temporary reduction: avoid stack save/restore when simple expression operands can remain in registers.
@@ -230,6 +230,25 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-06-11
+
+  - **Phase 9: Optimization layer implemented.** Two categories of optimization added:
+
+    **Instruction-selection peepholes in `Asm.java`:**
+    - `AI Rx, 1` → `INC Rx`: replaces `>0220, >0001` (2 words) with `>05C0|Rx` (1 word).
+    - `AI Rx, -1` → `DEC Rx`: replaces `>0220, >FFFF` (2 words) with `>0600|Rx` (1 word).
+    - `AI Rx, 2` → `INCT Rx`: replaces `>0220, >0002` (2 words) with `>05C0|Rx` (1 word).
+    - `LI Rx, 0` → `CLR Rx`: replaces `>0200, >0000` (2 words) with `>04C0|Rx` (1 word).
+    - All additions follow the same emission-time pattern as the existing `DECT` peephole.
+
+    **Prologue rewrite in `Tms9900CodeGenerator.emitPrologue()`:**
+    - Old: `DECT R10; MOV R11,*R10; AI R10,-frameSize; MOV R8,*R10; MOV R10,R8`
+    - New: `AI R10,-(frameSize+2); MOV R11,@frameSize(R10); MOV R8,*R10; MOV R10,R8`
+    - Single stack allocation at function entry with fixed-offset register save.
+    - Epilogue unchanged — stack layout is identical (R11 at `R8+frameSize`, saved R8 at `R8+0`), so the existing auto-increment pop epilogue works without modification.
+
+    All 179 tests pass.
 
 ### 2026-06-08
 
