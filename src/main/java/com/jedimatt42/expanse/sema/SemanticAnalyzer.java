@@ -657,8 +657,17 @@ public final class SemanticAnalyzer {
             pushScope();
         }
 
+        boolean reachable = true;
         for (Statement statement : compoundStatement.statements()) {
+            if (!reachable && !(statement instanceof CaseStatement || statement instanceof DefaultStatement)) {
+                throw error("unreachable statement");
+            }
             analyzeStatement(statement, switchContext);
+            if (statement instanceof ReturnStatement || statement instanceof BreakStatement || statement instanceof ContinueStatement) {
+                reachable = false;
+            } else if (statement instanceof CaseStatement || statement instanceof DefaultStatement) {
+                reachable = true;
+            }
         }
 
         if (createScope) {

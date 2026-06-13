@@ -129,7 +129,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [~] Precise callee-save analysis: compute per-function register usage and save/restore only the actually clobbered `R2-R9`/`R11` registers (R11 skip done; full R2-R9 tracking deferred).
 - [ ] Constant folding: fold compile-time expressions such as `2 + 3`, `4 * 8`, `x + 0`, `x * 1`, and `x && 0` before code generation.
 - [ ] Constant propagation: propagate simple known local values, such as `int x = 5; return x + 1;`, into later expressions.
-- [ ] Unreachable code detection: emit a compile-time error for unreachable statements after `return`, `break`, and `continue` instead of silently removing them.
+- [x] Unreachable code detection: emit a compile-time error for unreachable statements after `return`, `break`, and `continue` instead of silently removing them.
 - [ ] Branch cleanup: remove branches to the immediately following label, collapse jump-to-jump chains, and invert conditions where that removes unnecessary unconditional branches.
 - [x] Instruction-selection peepholes: `DECT Rn`, `CLR Rn`, `INC`/`DEC`/`INCT` emitted instead of `AI`/`LI` equivalents.
 - [ ] Redundant move removal: remove `MOV Rn, Rn` and eliminate back-to-back moves that cancel each other or are overwritten before use.
@@ -139,7 +139,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Compare simplification: avoid materializing boolean values when a branch can consume the comparison directly.
 - [ ] Local copy propagation: after copies such as `MOV R1, R2`, reuse the available register directly when safe instead of emitting extra shuffles.
 - [ ] Common literal/global address reuse: keep frequently reused literal or global addresses in a scratch register within a function when profitable.
-- [ ] Cross-bank call cleanup: avoid trampoline setup when final bank assignment shows the caller and callee are in the same bank, and verify whether the current backend already does this.
+- [x] Cross-bank call cleanup: avoid trampoline setup when final bank assignment shows the caller and callee are in the same bank, and verify whether the current backend already does this.
 
 ### Phase 10: Extending built-ins and the FC API
 
@@ -270,6 +270,10 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
     - Example: `while (i < 5)` now emits `C R1,R2; JLT L1; JEQ L1` instead of `C R1,R2; JGT Ltrue; CLR R1; JMP Lend; Ltrue: LI R1,1; Lend: CI R1,0; JEQ L1`.
     - Compound conditions (`&&`/`||` short-circuit) still materialize inner comparisons — a follow-up will extend the optimization into `emitLogicalBinary`.
     - All 182 tests pass.
+
+  - **Cross-bank call cleanup verified.** The existing trampoline assignment in `generate()` already redirects cross-bank calls only when `calleeBank != callerBank`. Same-bank calls use direct `BL @func` without trampoline stubs.
+
+  - **Unreachable code detection.** `SemanticAnalyzer.analyzeCompoundStatement` now tracks a `reachable` flag per compound statement. After `return`/`break`/`continue`, subsequent sibling statements are flagged as unreachable (compile-time error). `case`/`default` labels reset reachability since they are jump targets. The check is intentionally simple — it only flags immediately-unreachable siblings, not indirectly-unreachable code after if/else with both-terminating branches (deferred for a future refinement).
 
 ### 2026-06-08
 
