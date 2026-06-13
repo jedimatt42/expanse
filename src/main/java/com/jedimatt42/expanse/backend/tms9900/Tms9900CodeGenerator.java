@@ -1670,6 +1670,8 @@ public final class Tms9900CodeGenerator {
         private final int pageSaveFrameOffset;
         private final int primaryDataPageId;
         private final boolean needsPageSave;
+        private final boolean isLeaf;
+        private final Set<String> referencedParams;
         private int currentMappedPage;
 
         private FunctionEmitter(
@@ -1695,12 +1697,20 @@ public final class Tms9900CodeGenerator {
                 ? (primaryDataPageId >= RESIDENT_DATA_PAGE_COUNT ? primaryDataPageId : 0)
                 : 0;
 
+            this.isLeaf = !containsCalls(function.body());
+            this.referencedParams = collectReferencedParams(function.body());
+
+            // Compute frame layout — only allocate space for referenced parameters
             int offset = 2;
             for (ParameterIr parameter : function.parameters()) {
-                IrType parameterType = parameterStorageType(parameter.type());
-                offset = align(offset, storageAlignment(parameterType));
-                parameterOffsets.put(parameter.name(), offset);
-                offset += storageSize(parameterType);
+                if (referencedParams.contains(parameter.name())) {
+                    IrType parameterType = parameterStorageType(parameter.type());
+                    offset = align(offset, storageAlignment(parameterType));
+                    parameterOffsets.put(parameter.name(), offset);
+                    offset += storageSize(parameterType);
+                } else {
+                    parameterOffsets.put(parameter.name(), -1);
+                }
             }
             for (LocalIr local : function.locals()) {
                 offset = align(offset, storageAlignment(local.type()));
@@ -1717,6 +1727,184 @@ public final class Tms9900CodeGenerator {
             }
         }
 
+        private static boolean containsCalls(BlockIr body) {
+            for (StatementIr stmt : body.statements()) {
+                if (statementContainsCalls(stmt)) return true;
+            }
+            return false;
+        }
+
+        private static boolean statementContainsCalls(StatementIr stmt) {
+            if (stmt instanceof BlockIr b) {
+                return containsCalls(b);
+            }
+            if (stmt instanceof IfIr i) {
+                return expressionContainsCalls(i.condition())
+                    || statementContainsCalls(i.thenBranch())
+                    || (i.elseBranch() != null && statementContainsCalls(i.elseBranch()));
+            }
+            if (stmt instanceof SwitchIr s) {
+                return expressionContainsCalls(s.expression())
+                    || statementContainsCalls(s.body());
+            }
+            if (stmt instanceof CaseIr c) {
+                return statementContainsCalls(c.statement());
+            }
+            if (stmt instanceof DefaultIr d) {
+                return statementContainsCalls(d.statement());
+            }
+            if (stmt instanceof WhileIr w) {
+                return expressionContainsCalls(w.condition())
+                    || statementContainsCalls(w.body());
+            }
+            if (stmt instanceof ForIr f) {
+                return (f.condition() != null && expressionContainsCalls(f.condition()))
+                    || (f.update() != null && expressionContainsCalls(f.update()))
+                    || statementContainsCalls(f.body());
+            }
+            if (stmt instanceof ReturnIr r) {
+                return r.expression() != null && expressionContainsCalls(r.expression());
+            }
+            if (stmt instanceof ExpressionStatementIr es) {
+                return expressionContainsCalls(es.expression());
+            }
+            if (stmt instanceof VariableDeclarationStatementIr vds) {
+                for (VariableInitIr v : vds.declarations()) {
+                    if (initializerContainsCalls(v.initializer())) return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean expressionContainsCalls(ExpressionIr expr) {
+            if (expr instanceof CallIr || expr instanceof IndirectCallIr) return true;
+            if (expr instanceof UnaryIr u) return expressionContainsCalls(u.operand());
+            if (expr instanceof PostfixIr p) return expressionContainsCalls(p.operand());
+            if (expr instanceof BinaryIr b) return expressionContainsCalls(b.left()) || expressionContainsCalls(b.right());
+            if (expr instanceof AssignmentIr a) return expressionContainsCalls(a.target()) || expressionContainsCalls(a.value());
+            if (expr instanceof IndexIr i) return expressionContainsCalls(i.target()) || expressionContainsCalls(i.index());
+            if (expr instanceof MemberAccessIr m) return expressionContainsCalls(m.target());
+            if (expr instanceof CommaIr cm) {
+                for (ExpressionIr e : cm.expressions()) {
+                    if (expressionContainsCalls(e)) return true;
+                }
+            }
+            if (expr instanceof CastIr c) return expressionContainsCalls(c.expression());
+            return false;
+        }
+
+        private static boolean initializerContainsCalls(InitializerIr init) {
+            if (init instanceof ExpressionInitializerIr e) return expressionContainsCalls(e.expression());
+            if (init instanceof InitializerListIr list) {
+                for (InitializerIr nested : list.initializers()) {
+                    if (initializerContainsCalls(nested)) return true;
+                }
+            }
+            return false;
+        }
+
+        private static <T> Set<String> collectReferencedParams(BlockIr body) {
+            Set<String> params = new LinkedHashSet<>();
+            scanBlockForParamRefs(body, params);
+            return params;
+        }
+
+        private static void scanBlockForParamRefs(BlockIr body, Set<String> params) {
+            for (StatementIr stmt : body.statements()) {
+                scanStatementForParamRefs(stmt, params);
+            }
+        }
+
+        private static void scanStatementForParamRefs(StatementIr stmt, Set<String> params) {
+            if (stmt instanceof BlockIr b) { scanBlockForParamRefs(b, params); return; }
+            if (stmt instanceof IfIr i) {
+                scanExpressionForParamRefs(i.condition(), params);
+                scanStatementForParamRefs(i.thenBranch(), params);
+                if (i.elseBranch() != null) scanStatementForParamRefs(i.elseBranch(), params);
+                return;
+            }
+            if (stmt instanceof SwitchIr s) {
+                scanExpressionForParamRefs(s.expression(), params);
+                scanStatementForParamRefs(s.body(), params);
+                return;
+            }
+            if (stmt instanceof CaseIr c) { scanStatementForParamRefs(c.statement(), params); return; }
+            if (stmt instanceof DefaultIr d) { scanStatementForParamRefs(d.statement(), params); return; }
+            if (stmt instanceof WhileIr w) {
+                scanExpressionForParamRefs(w.condition(), params);
+                scanStatementForParamRefs(w.body(), params);
+                return;
+            }
+            if (stmt instanceof ForIr f) {
+                if (f.condition() != null) scanExpressionForParamRefs(f.condition(), params);
+                if (f.update() != null) scanExpressionForParamRefs(f.update(), params);
+                scanStatementForParamRefs(f.body(), params);
+                return;
+            }
+            if (stmt instanceof ReturnIr r) {
+                if (r.expression() != null) scanExpressionForParamRefs(r.expression(), params);
+                return;
+            }
+            if (stmt instanceof ExpressionStatementIr es) {
+                if (es.expression() != null) scanExpressionForParamRefs(es.expression(), params);
+                return;
+            }
+            if (stmt instanceof VariableDeclarationStatementIr vds) {
+                for (VariableInitIr v : vds.declarations()) {
+                    scanInitializerForParamRefs(v.initializer(), params);
+                }
+            }
+        }
+
+        private static void scanExpressionForParamRefs(ExpressionIr expr, Set<String> params) {
+            if (expr instanceof ReferenceIr ref && ref.kind() == ReferenceKind.PARAMETER) {
+                params.add(ref.name());
+                return;
+            }
+            if (expr instanceof UnaryIr u) { scanExpressionForParamRefs(u.operand(), params); return; }
+            if (expr instanceof PostfixIr p) { scanExpressionForParamRefs(p.operand(), params); return; }
+            if (expr instanceof BinaryIr b) {
+                scanExpressionForParamRefs(b.left(), params);
+                scanExpressionForParamRefs(b.right(), params);
+                return;
+            }
+            if (expr instanceof AssignmentIr a) {
+                scanExpressionForParamRefs(a.target(), params);
+                scanExpressionForParamRefs(a.value(), params);
+                return;
+            }
+            if (expr instanceof CallIr c) {
+                for (ExpressionIr arg : c.arguments()) scanExpressionForParamRefs(arg, params);
+                return;
+            }
+            if (expr instanceof IndirectCallIr ic) {
+                scanExpressionForParamRefs(ic.callee(), params);
+                for (ExpressionIr arg : ic.arguments()) scanExpressionForParamRefs(arg, params);
+                return;
+            }
+            if (expr instanceof IndexIr i) {
+                scanExpressionForParamRefs(i.target(), params);
+                scanExpressionForParamRefs(i.index(), params);
+                return;
+            }
+            if (expr instanceof MemberAccessIr m) { scanExpressionForParamRefs(m.target(), params); return; }
+            if (expr instanceof CommaIr cm) {
+                for (ExpressionIr e : cm.expressions()) scanExpressionForParamRefs(e, params);
+                return;
+            }
+            if (expr instanceof CastIr c) { scanExpressionForParamRefs(c.expression(), params); return; }
+        }
+
+        private static void scanInitializerForParamRefs(InitializerIr init, Set<String> params) {
+            if (init instanceof ExpressionInitializerIr e) {
+                scanExpressionForParamRefs(e.expression(), params);
+            } else if (init instanceof InitializerListIr list) {
+                for (InitializerIr nested : list.initializers()) {
+                    scanInitializerForParamRefs(nested, params);
+                }
+            }
+        }
+
         private void emitFunction() {
             emitPrologue();
             emitBlock(function.body());
@@ -1726,14 +1914,41 @@ public final class Tms9900CodeGenerator {
             }
         }
 
+        private boolean hasFrame() {
+            // A frame is needed if any parameter is used, any locals exist, or page save is needed
+            for (ParameterIr p : function.parameters()) {
+                if (referencedParams.contains(p.name())) return true;
+            }
+            return !function.locals().isEmpty() || needsPageSave;
+        }
+
         private void emitPrologue() {
-            builder.emit(Asm.ai(REG_STACK, -(frameSize + 2)), null);
-            builder.emit(Asm.mov(Asm.r(REG_RETURN), Asm.idx(frameSize, REG_STACK)), null);
-            builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.ind(REG_STACK)), null);
-            builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_FRAME)), null);
+            if (isLeaf && !hasFrame()) {
+                // Leaf function with no used parameters, no locals, no page save:
+                // no frame needed, no registers to save
+                return;
+            }
+
+            if (isLeaf) {
+                // Leaf function with frame: save R8 (frame pointer) but not R11
+                builder.emit(Asm.ai(REG_STACK, -frameSize), null);
+                builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.ind(REG_STACK)), null);
+                builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_FRAME)), null);
+            } else {
+                // Non-leaf function: save R8 and R11
+                builder.emit(Asm.ai(REG_STACK, -(frameSize + 2)), null);
+                builder.emit(Asm.mov(Asm.r(REG_RETURN), Asm.idx(frameSize, REG_STACK)), null);
+                builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.ind(REG_STACK)), null);
+                builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_FRAME)), null);
+            }
+
             int slot = 0;
             int stackWordsUsed = 0;
             for (ParameterIr parameter : function.parameters()) {
+                if (!referencedParams.contains(parameter.name())) {
+                    slot++;
+                    continue;
+                }
                 IrType parameterType = parameterStorageType(parameter.type());
                 if (isDouble(parameterType)) {
                     if (slot < 7) {
@@ -1794,6 +2009,12 @@ public final class Tms9900CodeGenerator {
         }
 
         private void emitEpilogue() {
+            if (isLeaf && !hasFrame()) {
+                // Leaf function with no frame: just return via R11 (never clobbered)
+                builder.emit(Asm.b(Asm.ind(REG_RETURN)), null);
+                return;
+            }
+
             if (pageSaveFrameOffset >= 0) {
                 builder.emit(Asm.mov(Asm.idx(pageSaveFrameOffset, REG_FRAME), Asm.r(REG_SCRATCH)), "restore_page");
                 builder.emit(Asm.li(REG_SAMS, SAMS_CRU_BASE), "sams_cru_base");
@@ -1806,7 +2027,10 @@ public final class Tms9900CodeGenerator {
             if (frameSize > 2) {
                 builder.emit(Asm.ai(REG_STACK, frameSize - 2), null);
             }
-            builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(REG_RETURN)), null);
+            if (!isLeaf) {
+                // Non-leaf function: restore R11 (saved in prologue)
+                builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(REG_RETURN)), null);
+            }
             builder.emit(Asm.b(Asm.ind(REG_RETURN)), null);
         }
 

@@ -39,12 +39,12 @@ class Tms9900CodeGeneratorTest {
             .filter(function -> function.name().equals("main"))
             .findFirst()
             .orElseThrow();
+        // param args unused → no param store; local status at offset 2
         assertStartsWith(main, List.of(
-            instruction("AI", "R10", ">FFF8"),
-            instruction("MOV", "R11", "@>0006(R10)"),
+            instruction("AI", "R10", ">FFFA"),
+            instruction("MOV", "R11", "@>0004(R10)"),
             instruction("MOV", "R8", "*R10"),
-            instruction("MOV", "R10", "R8"),
-            instruction("MOV", "R1", "@>0002(R8)")
+            instruction("MOV", "R10", "R8")
         ));
         assertContainsSequence(main, List.of(
             instruction("DECT", "R10"),
@@ -63,10 +63,11 @@ class Tms9900CodeGeneratorTest {
             instruction("MOV", "*R10+", "R13"),
             instruction("MOV", "*R10+", "R8")
         ));
+        // frameSize=4, epilogue skips R11 restore area with INCT R10
         assertEndsWith(main, List.of(
             instruction("MOV", "R8", "R10"),
             instruction("MOV", "*R10+", "R8"),
-            instruction("AI", "R10", ">0004"),
+            instruction("INCT", "R10"),
             instruction("MOV", "*R10+", "R11"),
             instruction("B", "*R11")
         ));
@@ -135,27 +136,28 @@ class Tms9900CodeGeneratorTest {
     @Test
     void preservesReturnRegisterAcrossInternalCalls() {
         Tms9900Module module = generate(
-            "int helper() { return 7; } int main(char* args) { return helper(); }"
+            "int helper(int x) { return x; } int main(char* args) { return helper(42); }"
         );
 
         Tms9900Module.NativeFunction helper = function(module, "helper");
         Tms9900Module.NativeFunction main = function(module, "main");
 
+        // helper has used param, no calls → leaf with frame
         assertStartsWith(helper, List.of(
             instruction("AI", "R10", ">FFFC"),
-            instruction("MOV", "R11", "@>0002(R10)")
+            instruction("MOV", "R8", "*R10")
         ));
         assertEndsWith(helper, List.of(
             instruction("MOV", "R8", "R10"),
             instruction("MOV", "*R10+", "R8"),
-            instruction("MOV", "*R10+", "R11"),
+            instruction("INCT", "R10"),
             instruction("B", "*R11")
         ));
         assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("BL") && instruction.operands().equals(List.of("@helper"))));
+        // main has unused param, makes call → non-leaf with frameSize=2 (saved R8 only)
         assertEndsWith(main, List.of(
             instruction("MOV", "R8", "R10"),
             instruction("MOV", "*R10+", "R8"),
-            instruction("INCT", "R10"),
             instruction("MOV", "*R10+", "R11"),
             instruction("B", "*R11")
         ));
@@ -474,15 +476,12 @@ class Tms9900CodeGeneratorTest {
         Tms9900Module.NativeFunction second = function(module, "second");
         Tms9900Module.NativeFunction main = function(module, "main");
 
+        // param x unused, param y referenced → only y is stored, at offset 2 (after saved R8)
         assertContainsSequence(second, List.of(
-            instruction("MOV", "*R1", "@>0002(R8)"),
-            instruction("MOV", "@>0002(R1)", "@>0004(R8)"),
-            instruction("MOV", "@>0004(R1)", "@>0006(R8)"),
-            instruction("MOV", "@>0006(R1)", "@>0008(R8)"),
-            instruction("MOV", "*R2", "@>000A(R8)"),
-            instruction("MOV", "@>0002(R2)", "@>000C(R8)"),
-            instruction("MOV", "@>0004(R2)", "@>000E(R8)"),
-            instruction("MOV", "@>0006(R2)", "@>0010(R8)")
+            instruction("MOV", "*R2", "@>0002(R8)"),
+            instruction("MOV", "@>0002(R2)", "@>0004(R8)"),
+            instruction("MOV", "@>0004(R2)", "@>0006(R8)"),
+            instruction("MOV", "@>0006(R2)", "@>0008(R8)")
         ));
         assertContainsSequence(main, List.of(
             instruction("MOV", "R10", "R1"),

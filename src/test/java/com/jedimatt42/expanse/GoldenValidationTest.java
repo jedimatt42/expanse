@@ -96,7 +96,8 @@ class GoldenValidationTest {
 
     @Test
     void mainPrologueSetsUpFrameAndSavesLinkRegister() {
-        Tms9900Module module = pipeline.buildNativeModule("golden.xfc", "int main(char* args) { return 0; }");
+        Tms9900Module module = pipeline.buildNativeModule("golden.xfc",
+            "int main(char* args) { fc_term_puts(args); return 0; }");
 
         Tms9900Module.NativeFunction main = module.functions().stream()
             .filter(f -> f.name().equals("main"))
@@ -111,7 +112,8 @@ class GoldenValidationTest {
 
     @Test
     void mainEpilogueRestoresFrameAndReturns() {
-        Tms9900Module module = pipeline.buildNativeModule("golden.xfc", "int main(char* args) { return 0; }");
+        Tms9900Module module = pipeline.buildNativeModule("golden.xfc",
+            "int main(char* args) { fc_term_puts(args); return 0; }");
 
         Tms9900Module.NativeFunction main = module.functions().stream()
             .filter(f -> f.name().equals("main"))

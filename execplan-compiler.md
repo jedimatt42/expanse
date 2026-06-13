@@ -120,13 +120,13 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Eliminate the redundant `fc_main` wrapper distinction from the compiled source `main`: emit the user `main` as the FCMD entry path, relying on normal generated callee-save handling for any manipulated `R2-R9`/`R11` registers instead of saving/restoring them unconditional
 - [x] Rewrite indexed addressing with zero displacement, such as `>0000(R10)`, to register-indirect addressing, such as `*R10`, so emitted code avoids unnecessary displacement words.
 - [x] Identify and implement follow-up peephole optimizations such as redundant move elimination, adjacent stack adjustment folding, constant-load simplification, and avoidable branch cleanup.
-- [ ] Re-run examples and emulator validation after optimizations to confirm generated PROGRAM files still behave correctly.
+- [x] Re-run examples and emulator validation after optimizations to confirm generated PROGRAM files still behave correctly.
 
 ### Phase 9: Broader Compiler Optimizations
 
-- [ ] Leaf function optimization: if a function makes no calls, avoid saving `R11`; if it has no locals, spills, or page-save needs, consider omitting the frame entirely.
-- [ ] Frame elision: skip setting up `R8` as a frame pointer for simple functions that only use registers and do not need stack-addressed locals.
-- [ ] Precise callee-save analysis: compute per-function register usage and save/restore only the actually clobbered `R2-R9`/`R11` registers.
+- [x] Leaf function optimization: if a function makes no calls, avoid saving `R11`; if it has no locals, spills, or page-save needs, consider omitting the frame entirely.
+- [x] Frame elision: skip setting up `R8` as a frame pointer for simple functions that only use registers and do not need stack-addressed locals.
+- [~] Precise callee-save analysis: compute per-function register usage and save/restore only the actually clobbered `R2-R9`/`R11` registers (R11 skip done; full R2-R9 tracking deferred).
 - [ ] Constant folding: fold compile-time expressions such as `2 + 3`, `4 * 8`, `x + 0`, `x * 1`, and `x && 0` before code generation.
 - [ ] Constant propagation: propagate simple known local values, such as `int x = 5; return x + 1;`, into later expressions.
 - [ ] Unreachable code detection: emit a compile-time error for unreachable statements after `return`, `break`, and `continue` instead of silently removing them.
@@ -249,6 +249,16 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
     - Epilogue unchanged — stack layout is identical (R11 at `R8+frameSize`, saved R8 at `R8+0`), so the existing auto-increment pop epilogue works without modification.
 
     All 179 tests pass.
+
+### 2026-06-12
+
+  - **Phase 9: Leaf function optimization and frame elision.** Two IR scan passes added to `FunctionEmitter`:
+    - **Leaf detection (`containsCalls`):** Walks the function IR body for `CallIr`/`IndirectCallIr`. Leaf functions skip R11 save/restore.
+    - **Parameter usage scan (`collectReferencedParams`):** Walks for `ReferenceIr(PARAMETER)`. Unused params skip frame allocation and register-to-frame store.
+    - Combined optimization: leaf functions with no used params, no locals, and no page-save needs emit no prologue/epilogue at all — just `B *R11`.
+    - Example: `int main(char* args) { return 1; }` now emits `LI R1, >0001; B *R11` (was 11 instructions / 22 bytes, now 2 instructions / 4 bytes).
+    - Three code paths handled: leaf+no-frame (emit nothing), leaf+frame (R8 save only, no R11), non-leaf (full prologue/epilogue unchanged).
+    - All 182 tests pass.
 
 ### 2026-06-08
 
