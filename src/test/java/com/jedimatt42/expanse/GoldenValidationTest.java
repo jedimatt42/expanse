@@ -8,6 +8,7 @@ import com.jedimatt42.expanse.backend.tms9900.Tms9900Module;
 import com.jedimatt42.expanse.pack.ExecutableImage;
 import com.jedimatt42.expanse.pack.ExecutablePacker;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -281,14 +282,15 @@ class GoldenValidationTest {
             .findFirst()
             .orElseThrow();
 
-        long pushCount = main.instructions().stream()
-            .filter(i -> i.mnemonic().equals("DECT"))
-            .count();
-        long popCount = main.instructions().stream()
-            .filter(i -> i.mnemonic().equals("MOV") && i.operands().contains("*R10+"))
-            .count();
-        assertTrue(pushCount >= 4, "external call should save registers");
-        assertTrue(popCount >= 4, "external call should restore registers");
+        // R8 (frame pointer) is saved/restored around external calls — FC API dispatch may clobber it
+        assertContainsSequence(main, List.of(
+            instruction("DECT", "R10"),
+            instruction("MOV", "R8", "*R10"),
+            instruction("LI", "R0", ">0001"),
+            instruction("MOV", "@>2000", "R9"),
+            instruction("BL", "*R9"),
+            instruction("MOV", "*R10+", "R8")
+        ));
     }
 
     @Test
@@ -349,4 +351,33 @@ class GoldenValidationTest {
         return ((bytes[offset] & 0xFF) << 8) | (bytes[offset + 1] & 0xFF);
     }
 
+    private static void assertContainsSequence(Tms9900Module.NativeFunction function, List<List<String>> expected) {
+        List<List<String>> actual = function.instructions().stream()
+            .map(i -> instructionShape(i)).toList();
+        for (int start = 0; start <= actual.size() - expected.size(); start++) {
+            boolean matches = true;
+            for (int i = 0; i < expected.size(); i++) {
+                if (!actual.get(start + i).equals(expected.get(i))) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (matches) return;
+        }
+        throw new AssertionError("Expected instruction sequence not found in " + function.name());
+    }
+
+    private static List<String> instruction(String mnemonic, String... operands) {
+        ArrayList<String> shape = new ArrayList<>();
+        shape.add(mnemonic);
+        shape.addAll(List.of(operands));
+        return shape;
+    }
+
+    private static List<String> instructionShape(Tms9900Module.NativeInstruction instruction) {
+        ArrayList<String> shape = new ArrayList<>();
+        shape.add(instruction.mnemonic());
+        shape.addAll(instruction.operands());
+        return shape;
+    }
 }

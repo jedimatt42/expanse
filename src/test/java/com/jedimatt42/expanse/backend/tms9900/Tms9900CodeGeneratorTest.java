@@ -50,18 +50,9 @@ class Tms9900CodeGeneratorTest {
         assertContainsSequence(main, List.of(
             instruction("DECT", "R10"),
             instruction("MOV", "R8", "*R10"),
-            instruction("DECT", "R10"),
-            instruction("MOV", "R13", "*R10"),
-            instruction("DECT", "R10"),
-            instruction("MOV", "R14", "*R10"),
-            instruction("DECT", "R10"),
-            instruction("MOV", "R15", "*R10"),
             instruction("LI", "R0", ">0001"),
             instruction("MOV", "@>2000", "R9"),
             instruction("BL", "*R9"),
-            instruction("MOV", "*R10+", "R15"),
-            instruction("MOV", "*R10+", "R14"),
-            instruction("MOV", "*R10+", "R13"),
             instruction("MOV", "*R10+", "R8")
         ));
         // frameSize=4, epilogue skips R11 restore area with INCT R10
@@ -183,12 +174,6 @@ class Tms9900CodeGeneratorTest {
             instruction("MOV", "*R10+", "R9"),
             instruction("DECT", "R10"),
             instruction("MOV", "R8", "*R10"),
-            instruction("DECT", "R10"),
-            instruction("MOV", "R13", "*R10"),
-            instruction("DECT", "R10"),
-            instruction("MOV", "R14", "*R10"),
-            instruction("DECT", "R10"),
-            instruction("MOV", "R15", "*R10"),
             instruction("MOV", "R9", "R8"),
             instruction("LI", "R0", ">00C8"),
             instruction("MOV", "@>2000", "R9"),

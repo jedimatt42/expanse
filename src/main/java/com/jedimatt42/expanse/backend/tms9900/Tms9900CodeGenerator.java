@@ -99,10 +99,7 @@ public final class Tms9900CodeGenerator {
     private static final int REG_RETURN = 11;
     private static final int REG_SAMS = 12;
     private static final int[] EXTERNAL_CALL_SAVED_REGISTERS = {
-        REG_FRAME,
-        13,
-        14,
-        15
+        REG_FRAME
     };
     private final ApiRegistry apiRegistry = new ApiRegistry();
     private final Map<AggregateKey, AggregateLayoutInfo> aggregateLayouts = new HashMap<>();

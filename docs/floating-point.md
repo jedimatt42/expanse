@@ -121,7 +121,7 @@ The double arithmetic and comparison helpers take pointer arguments, not registe
 
 This point is important: `__fixdfsi` begins by dereferencing `R1`. Passing the high word of a double in `R1` corrupts execution because the helper treats it as an address.
 
-Generated calls preserve `R8` around helper calls because `R8` is the compiler frame pointer and FCMD/GCC helper code may use it as a scratch register.
+Generated calls preserve `R8` around helper calls — the same R8 save/restore is applied around all external calls, including FCMD/GCC helper calls.
 
 ## Stack Temporaries For Helper Calls
 
@@ -294,7 +294,7 @@ Generated code must assume FCMD/GCC helper calls may clobber registers used as s
 
 Current backend rules:
 
-- Preserve `R8` around double helper calls because `R8` is the compiler frame pointer.
+- `R8` is preserved around double helper calls via the standard external-call save/restore.
 - Treat helper results as replacing `R1-R4` for double-returning helpers.
 - Treat helper results as replacing `R1` for int-returning helpers.
 - Do not keep live generated-code values in `R2-R7` or `R9` across helper calls unless they have been spilled.
