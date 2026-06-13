@@ -237,7 +237,7 @@ class GoldenValidationTest {
     void generatesLogicalAndShortCircuit() {
         Tms9900Module module = pipeline.buildNativeModule(
             "logical.xfc",
-            "int main(char* args) { int a = 1; int b = 0; if (a && b) { a = 2; } return a; }"
+            "int main(char* args) { int a = args[0]; int b = args[1]; if (a && b) { a = 2; } return a; }"
         );
 
         Tms9900Module.NativeFunction main = module.functions().stream()
@@ -255,7 +255,7 @@ class GoldenValidationTest {
     void generatesLogicalOrShortCircuit() {
         Tms9900Module module = pipeline.buildNativeModule(
             "logical.xfc",
-            "int main(char* args) { int a = 0; int b = 1; if (a || b) { a = 2; } return a; }"
+            "int main(char* args) { int a = args[0]; int b = args[1]; if (a || b) { a = 2; } return a; }"
         );
 
         Tms9900Module.NativeFunction main = module.functions().stream()

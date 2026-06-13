@@ -1,12 +1,25 @@
 package com.jedimatt42.expanse.ir;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
-/** IR-to-IR transform that folds compile-time constant expressions.
- *  Recursively walks each function body and replaces constant sub-expressions
- *  with their computed values.  Also applies safe algebraic simplifications
- *  such as {@code x + 0 → x} and {@code 1 * x → x}. */
+/** IR-to-IR transform that folds compile-time constant expressions
+ *  and propagates known local constant values into later references.
+ *
+ *  <p>Folding is a bottom-up pass ({@link #fold(ModuleIr)}) that replaces
+ *  constant sub-expressions like {@code 2 + 3} → {@code 5} and applies
+ *  algebraic simplifications like {@code x + 0 → x}.
+ *
+ *  <p>Constant propagation is a top-down pass
+ *  ({@link #propagateConstants(ModuleIr)}) that tracks local variables
+ *  initialized or assigned to constant values and substitutes the
+ *  constant at each reference site.  Because propagation may expose
+ *  new foldable expressions, it should be followed by another fold
+ *  pass. */
 public class ConstantFolder {
 
     public static ModuleIr fold(ModuleIr module) {
@@ -300,5 +313,284 @@ public class ConstantFolder {
             return Integer.parseInt(lexeme.substring(2), 16);
         }
         return Integer.parseInt(lexeme);
+    }
+
+    // ===== Constant propagation =====
+
+    /** Propagate known constant local values into subsequent references.
+     *  Tracks local variables initialized or assigned to literal values.
+     *  Call after {@link #fold(ModuleIr)} so previously-folded expressions
+     *  can also be propagated.  May expose new foldable opportunities. */
+    public static ModuleIr propagateConstants(ModuleIr module) {
+        List<ModuleIr.FunctionIr> result = new ArrayList<>();
+        for (ModuleIr.FunctionIr f : module.functions()) {
+            if (f.external() || f.body() == null) {
+                result.add(f);
+            } else {
+                Map<String, ModuleIr.ExpressionIr> constants = new HashMap<>();
+                ModuleIr.BlockIr body = propagateBlock(f.body(), constants);
+                result.add(new ModuleIr.FunctionIr(
+                    f.name(), f.returnType(), f.parameters(), f.locals(), false, body));
+            }
+        }
+        return new ModuleIr(module.aggregates(), result, module.globals());
+    }
+
+    private static ModuleIr.BlockIr propagateBlock(
+            ModuleIr.BlockIr block, Map<String, ModuleIr.ExpressionIr> constants) {
+        List<ModuleIr.StatementIr> stmts = new ArrayList<>();
+        for (ModuleIr.StatementIr stmt : block.statements()) {
+            stmts.add(propagateStatement(stmt, constants));
+        }
+        return new ModuleIr.BlockIr(stmts);
+    }
+
+    private static ModuleIr.StatementIr propagateStatement(
+            ModuleIr.StatementIr stmt, Map<String, ModuleIr.ExpressionIr> constants) {
+        if (stmt instanceof ModuleIr.BlockIr b) {
+            return propagateBlock(b, constants);
+        }
+        if (stmt instanceof ModuleIr.IfIr i) {
+            ModuleIr.ExpressionIr cond = propagateExpression(i.condition(), constants);
+            Map<String, ModuleIr.ExpressionIr> saved = new HashMap<>(constants);
+            ModuleIr.StatementIr thenStmt = propagateStatement(i.thenBranch(), constants);
+            Set<String> modifiedInThen = findModified(constants, saved);
+            constants.clear();
+            constants.putAll(saved);
+            ModuleIr.StatementIr elseStmt = i.elseBranch() != null
+                ? propagateStatement(i.elseBranch(), constants) : null;
+            Set<String> modifiedInElse = i.elseBranch() != null
+                ? findModified(constants, saved) : new HashSet<>();
+            constants.clear();
+            constants.putAll(saved);
+            for (String v : modifiedInThen) constants.remove(v);
+            for (String v : modifiedInElse) constants.remove(v);
+            return new ModuleIr.IfIr(cond, thenStmt, elseStmt);
+        }
+        if (stmt instanceof ModuleIr.SwitchIr s) {
+            ModuleIr.ExpressionIr expr = propagateExpression(s.expression(), constants);
+            Map<String, ModuleIr.ExpressionIr> saved = new HashMap<>(constants);
+            ModuleIr.StatementIr body = propagateStatement(s.body(), constants);
+            Set<String> modified = findModified(constants, saved);
+            constants.clear();
+            constants.putAll(saved);
+            for (String v : modified) constants.remove(v);
+            return new ModuleIr.SwitchIr(expr, body);
+        }
+        if (stmt instanceof ModuleIr.CaseIr c) {
+            return new ModuleIr.CaseIr(c.value(), propagateStatement(c.statement(), constants));
+        }
+        if (stmt instanceof ModuleIr.DefaultIr d) {
+            return new ModuleIr.DefaultIr(propagateStatement(d.statement(), constants));
+        }
+        if (stmt instanceof ModuleIr.WhileIr w) {
+            ModuleIr.ExpressionIr cond = propagateExpression(w.condition(), constants);
+            Map<String, ModuleIr.ExpressionIr> saved = new HashMap<>(constants);
+            ModuleIr.StatementIr body = propagateStatement(w.body(), constants);
+            Set<String> modified = findModified(constants, saved);
+            constants.clear();
+            constants.putAll(saved);
+            for (String v : modified) constants.remove(v);
+            return new ModuleIr.WhileIr(cond, body);
+        }
+        if (stmt instanceof ModuleIr.ForIr f) {
+            ModuleIr.ForInitializerIr init = propagateForInitializer(f.initializer(), constants);
+            ModuleIr.ExpressionIr cond = f.condition() != null
+                ? propagateExpression(f.condition(), constants) : null;
+            ModuleIr.ExpressionIr update = f.update() != null
+                ? propagateExpression(f.update(), constants) : null;
+            Map<String, ModuleIr.ExpressionIr> saved = new HashMap<>(constants);
+            ModuleIr.StatementIr body = propagateStatement(f.body(), constants);
+            Set<String> modified = findModified(constants, saved);
+            constants.clear();
+            constants.putAll(saved);
+            for (String v : modified) constants.remove(v);
+            return new ModuleIr.ForIr(init, cond, update, body);
+        }
+        if (stmt instanceof ModuleIr.ReturnIr r) {
+            return new ModuleIr.ReturnIr(
+                r.expression() != null ? propagateExpression(r.expression(), constants) : null);
+        }
+        if (stmt instanceof ModuleIr.BreakIr) {
+            return stmt;
+        }
+        if (stmt instanceof ModuleIr.ContinueIr) {
+            return stmt;
+        }
+        if (stmt instanceof ModuleIr.ExpressionStatementIr es) {
+            ModuleIr.ExpressionIr expr = propagateExpression(es.expression(), constants);
+            if (expr instanceof ModuleIr.AssignmentIr a) {
+                if (a.operator().equals("=")
+                    && a.target() instanceof ModuleIr.ReferenceIr ref
+                    && ref.kind() == ModuleIr.ReferenceKind.LOCAL) {
+                    if (isConstantLiteral(a.value())) {
+                        constants.put(ref.name(), a.value());
+                    } else {
+                        constants.remove(ref.name());
+                    }
+                } else if (a.target() instanceof ModuleIr.ReferenceIr ref
+                    && ref.kind() == ModuleIr.ReferenceKind.LOCAL) {
+                    constants.remove(ref.name());
+                }
+            } else if (expr instanceof ModuleIr.UnaryIr u
+                && (u.operator().equals("++") || u.operator().equals("--"))
+                && u.operand() instanceof ModuleIr.ReferenceIr ref1
+                && ref1.kind() == ModuleIr.ReferenceKind.LOCAL) {
+                constants.remove(ref1.name());
+            } else if (expr instanceof ModuleIr.PostfixIr p
+                && (p.operator().equals("++") || p.operator().equals("--"))
+                && p.operand() instanceof ModuleIr.ReferenceIr ref2
+                && ref2.kind() == ModuleIr.ReferenceKind.LOCAL) {
+                constants.remove(ref2.name());
+            } else if (expr instanceof ModuleIr.CallIr
+                || expr instanceof ModuleIr.IndirectCallIr) {
+                constants.clear();
+            }
+            return new ModuleIr.ExpressionStatementIr(expr);
+        }
+        if (stmt instanceof ModuleIr.VariableDeclarationStatementIr vds) {
+            List<ModuleIr.VariableInitIr> inits = new ArrayList<>();
+            for (ModuleIr.VariableInitIr v : vds.declarations()) {
+                ModuleIr.InitializerIr init = propagateInitializer(v.initializer(), constants);
+                inits.add(new ModuleIr.VariableInitIr(v.name(), v.type(), init));
+                if (init instanceof ModuleIr.ExpressionInitializerIr ei
+                    && isConstantLiteral(ei.expression())) {
+                    constants.put(v.name(), ei.expression());
+                }
+            }
+            return new ModuleIr.VariableDeclarationStatementIr(inits);
+        }
+        return stmt;
+    }
+
+    private static ModuleIr.ForInitializerIr propagateForInitializer(
+            ModuleIr.ForInitializerIr init, Map<String, ModuleIr.ExpressionIr> constants) {
+        if (init instanceof ModuleIr.ExpressionForInitializerIr e) {
+            return new ModuleIr.ExpressionForInitializerIr(
+                propagateExpression(e.expression(), constants));
+        }
+        if (init instanceof ModuleIr.VariableDeclarationForInitializerIr vd) {
+            List<ModuleIr.VariableInitIr> inits = new ArrayList<>();
+            for (ModuleIr.VariableInitIr v : vd.declarations()) {
+                ModuleIr.InitializerIr propInit = propagateInitializer(v.initializer(), constants);
+                inits.add(new ModuleIr.VariableInitIr(v.name(), v.type(), propInit));
+                if (propInit instanceof ModuleIr.ExpressionInitializerIr ei
+                    && isConstantLiteral(ei.expression())) {
+                    constants.put(v.name(), ei.expression());
+                }
+            }
+            return new ModuleIr.VariableDeclarationForInitializerIr(inits);
+        }
+        return init;
+    }
+
+    private static ModuleIr.InitializerIr propagateInitializer(
+            ModuleIr.InitializerIr init, Map<String, ModuleIr.ExpressionIr> constants) {
+        if (init instanceof ModuleIr.ExpressionInitializerIr e) {
+            return new ModuleIr.ExpressionInitializerIr(
+                propagateExpression(e.expression(), constants));
+        }
+        if (init instanceof ModuleIr.InitializerListIr list) {
+            List<ModuleIr.InitializerIr> nested = new ArrayList<>();
+            for (ModuleIr.InitializerIr i : list.initializers()) {
+                nested.add(propagateInitializer(i, constants));
+            }
+            return new ModuleIr.InitializerListIr(nested);
+        }
+        return init;
+    }
+
+    private static ModuleIr.ExpressionIr propagateExpression(
+            ModuleIr.ExpressionIr expr, Map<String, ModuleIr.ExpressionIr> constants) {
+        if (expr instanceof ModuleIr.ReferenceIr ref) {
+            if (ref.kind() == ModuleIr.ReferenceKind.LOCAL
+                && constants.containsKey(ref.name())) {
+                return constants.get(ref.name());
+            }
+            return expr;
+        }
+        if (expr instanceof ModuleIr.IntegerLiteralIr) return expr;
+        if (expr instanceof ModuleIr.CharacterLiteralIr) return expr;
+        if (expr instanceof ModuleIr.BooleanLiteralIr) return expr;
+        if (expr instanceof ModuleIr.StringLiteralIr) return expr;
+        if (expr instanceof ModuleIr.FloatLiteralIr) return expr;
+        if (expr instanceof ModuleIr.FuncPtrLiteralIr) return expr;
+        if (expr instanceof ModuleIr.SizeofIr) return expr;
+
+        if (expr instanceof ModuleIr.UnaryIr u) {
+            if (u.operator().equals("++") || u.operator().equals("--") || u.operator().equals("&")) {
+                return expr;
+            }
+            return new ModuleIr.UnaryIr(
+                u.operator(), propagateExpression(u.operand(), constants));
+        }
+        if (expr instanceof ModuleIr.BinaryIr b) {
+            return new ModuleIr.BinaryIr(
+                propagateExpression(b.left(), constants),
+                b.operator(),
+                propagateExpression(b.right(), constants));
+        }
+        if (expr instanceof ModuleIr.PostfixIr p) {
+            return expr;
+        }
+        if (expr instanceof ModuleIr.AssignmentIr a) {
+            return new ModuleIr.AssignmentIr(
+                a.target(), a.operator(),
+                propagateExpression(a.value(), constants));
+        }
+        if (expr instanceof ModuleIr.CallIr c) {
+            List<ModuleIr.ExpressionIr> args = c.arguments().stream()
+                .map(e -> propagateExpression(e, constants)).toList();
+            return new ModuleIr.CallIr(c.functionName(), args);
+        }
+        if (expr instanceof ModuleIr.IndirectCallIr ic) {
+            List<ModuleIr.ExpressionIr> args = ic.arguments().stream()
+                .map(e -> propagateExpression(e, constants)).toList();
+            return new ModuleIr.IndirectCallIr(
+                propagateExpression(ic.callee(), constants), args);
+        }
+        if (expr instanceof ModuleIr.CastIr c) {
+            return new ModuleIr.CastIr(
+                c.targetType(), propagateExpression(c.expression(), constants));
+        }
+        if (expr instanceof ModuleIr.IndexIr i) {
+            return new ModuleIr.IndexIr(
+                propagateExpression(i.target(), constants),
+                propagateExpression(i.index(), constants));
+        }
+        if (expr instanceof ModuleIr.MemberAccessIr m) {
+            return new ModuleIr.MemberAccessIr(
+                propagateExpression(m.target(), constants), m.member());
+        }
+        if (expr instanceof ModuleIr.CommaIr cm) {
+            List<ModuleIr.ExpressionIr> exprs = cm.expressions().stream()
+                .map(e -> propagateExpression(e, constants)).toList();
+            return new ModuleIr.CommaIr(exprs);
+        }
+        return expr;
+    }
+
+    private static Set<String> findModified(
+            Map<String, ModuleIr.ExpressionIr> after,
+            Map<String, ModuleIr.ExpressionIr> before) {
+        Set<String> modified = new HashSet<>();
+        for (Map.Entry<String, ModuleIr.ExpressionIr> e : after.entrySet()) {
+            ModuleIr.ExpressionIr beforeVal = before.get(e.getKey());
+            if (beforeVal == null || !beforeVal.equals(e.getValue())) {
+                modified.add(e.getKey());
+            }
+        }
+        for (String key : before.keySet()) {
+            if (!after.containsKey(key)) {
+                modified.add(key);
+            }
+        }
+        return modified;
+    }
+
+    private static boolean isConstantLiteral(ModuleIr.ExpressionIr expr) {
+        return expr instanceof ModuleIr.IntegerLiteralIr
+            || expr instanceof ModuleIr.BooleanLiteralIr
+            || expr instanceof ModuleIr.CharacterLiteralIr;
     }
 }

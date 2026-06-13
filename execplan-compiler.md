@@ -128,7 +128,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Frame elision: skip setting up `R8` as a frame pointer for simple functions that only use registers and do not need stack-addressed locals.
 - [~] Precise callee-save analysis: compute per-function register usage and save/restore only the actually clobbered `R2-R9`/`R11` registers (R11 skip done; full R2-R9 tracking deferred).
 - [x] Constant folding: fold compile-time expressions such as `2 + 3`, `4 * 8`, `x + 0`, `x * 1`, and `x && 0` before code generation.
-- [ ] Constant propagation: propagate simple known local values, such as `int x = 5; return x + 1;`, into later expressions.
+- [x] Constant propagation: propagate simple known local values, such as `int x = 5; return x + 1;`, into later expressions.
 - [x] Unreachable code detection: emit a compile-time error for unreachable statements after `return`, `break`, and `continue` instead of silently removing them.
 - [ ] Branch cleanup: remove branches to the immediately following label, collapse jump-to-jump chains, and invert conditions where that removes unnecessary unconditional branches.
 - [x] Instruction-selection peepholes: `DECT Rn`, `CLR Rn`, `INC`/`DEC`/`INCT` emitted instead of `AI`/`LI` equivalents.
@@ -284,6 +284,19 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
     - Division by zero preserves the dividend (safe fallback, not evaluated).
     - Integrated into `CompilerPipeline.buildNativeModule` and `Tms9900CodeGeneratorTest.generate`.
     - All 182 tests pass.
+
+### 2026-06-13
+
+  - **Phase 9: Constant propagation implemented.** New `ConstantFolder.propagateConstants()` pass runs after folding: tracks local variables initialized or assigned to literal values and substitutes the constant at each reference site. Runs in a fixed-point loop with folding (2 rounds) to handle chained propagation. Key behaviors:
+    - Propagates from declaration: `int x = 5; return x;` → `return 5;`
+    - Propagates through expressions: `int x = 5; return x + 3;` → `return 8;`
+    - Propagates chained: `int a = 3; int b = a + 1; return b + 2;` → `return 6;`
+    - Tracks reassigned constants: `int x = 5; x = 10; return x;` → `return 10;`
+    - Does not propagate through function calls (conservative clear).
+    - Does not propagate through `++`/`--` (lvalue context) or `&` (address-of).
+    - Does not propagate globals or parameters (only locals).
+    - Branches (if/while/for/switch) reset variables modified in any branch.
+    - 15 new focused tests. All 197 tests pass.
 
 ### 2026-06-08
 

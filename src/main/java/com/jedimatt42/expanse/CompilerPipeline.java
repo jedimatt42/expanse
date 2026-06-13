@@ -42,8 +42,12 @@ public final class CompilerPipeline {
         }
         TranslationUnit translationUnit = parser.parse(allTokens);
         ModuleIr moduleIr = semanticAnalyzer.analyze(translationUnit);
-        ModuleIr folded = ConstantFolder.fold(moduleIr);
-        return codeGenerator.generate(folded, forcedBanks);
+        ModuleIr ir = ConstantFolder.fold(moduleIr);
+        for (int i = 0; i < 2; i++) {
+            ir = ConstantFolder.propagateConstants(ir);
+            ir = ConstantFolder.fold(ir);
+        }
+        return codeGenerator.generate(ir, forcedBanks);
     }
 
     public CompilationArtifacts compile(String sourceName, String sourceText, String programFileName) {

@@ -516,8 +516,12 @@ class Tms9900CodeGeneratorTest {
     private Tms9900Module generate(String source) {
         TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.xfc", source)));
         ModuleIr ir = analyzer.analyze(unit);
-        ModuleIr folded = ConstantFolder.fold(ir);
-        return generator.generate(folded);
+        ir = ConstantFolder.fold(ir);
+        for (int i = 0; i < 2; i++) {
+            ir = ConstantFolder.propagateConstants(ir);
+            ir = ConstantFolder.fold(ir);
+        }
+        return generator.generate(ir);
     }
 
     private static Tms9900Module.NativeFunction function(Tms9900Module module, String name) {
