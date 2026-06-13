@@ -136,7 +136,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [ ] Stack adjustment folding: combine adjacent `AI R10, -n` / `AI R10, +m` adjustments where safe, especially around temporary expression saves.
 - [ ] Expression temporary reduction: avoid stack save/restore when simple expression operands can remain in registers.
 - [ ] Strength reduction: replace multiply/divide by powers of two with shifts where signedness semantics allow it.
-- [ ] Compare simplification: avoid materializing boolean values when a branch can consume the comparison directly.
+- [x] Compare simplification: avoid materializing boolean values when a branch can consume the comparison directly.
 - [ ] Local copy propagation: after copies such as `MOV R1, R2`, reuse the available register directly when safe instead of emitting extra shuffles.
 - [ ] Common literal/global address reuse: keep frequently reused literal or global addresses in a scratch register within a function when profitable.
 - [ ] Cross-bank call cleanup: avoid trampoline setup when final bank assignment shows the caller and callee are in the same bank, and verify whether the current backend already does this.
@@ -258,6 +258,17 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
     - Combined optimization: leaf functions with no used params, no locals, and no page-save needs emit no prologue/epilogue at all — just `B *R11`.
     - Example: `int main(char* args) { return 1; }` now emits `LI R1, >0001; B *R11` (was 11 instructions / 22 bytes, now 2 instructions / 4 bytes).
     - Three code paths handled: leaf+no-frame (emit nothing), leaf+frame (R8 save only, no R11), non-leaf (full prologue/epilogue unchanged).
+    - All 182 tests pass.
+
+### 2026-06-12 (continued)
+
+  - **Phase 9: Compare simplification.** When a comparison expression (`==`, `!=`, `<`, `<=`, `>`, `>=`) is used directly as a condition in `if`/`while`/`for`, `emitBranchIfZero` now emits the comparison operands and branches directly on the inverted TMS9900 condition instead of materializing a 0/1 boolean and re-checking it with `CI R1, 0; JEQ`.
+    - `==`/`!=` need a single inverted branch (JNE/JEQ).
+    - `<`/`>` require two instructions (JLT+JEQ / JGT+JEQ) because the false state covers two TMS9900 flag states.
+    - `<=`/`>=` need a single inverted branch (JLT/JGT).
+    - Savings: 4-5 instructions (8-10 bytes) per comparison-in-condition versus the old 7-instruction materialization.
+    - Example: `while (i < 5)` now emits `C R1,R2; JLT L1; JEQ L1` instead of `C R1,R2; JGT Ltrue; CLR R1; JMP Lend; Ltrue: LI R1,1; Lend: CI R1,0; JEQ L1`.
+    - Compound conditions (`&&`/`||` short-circuit) still materialize inner comparisons — a follow-up will extend the optimization into `emitLogicalBinary`.
     - All 182 tests pass.
 
 ### 2026-06-08

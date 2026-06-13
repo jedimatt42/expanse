@@ -2226,9 +2226,58 @@ public final class Tms9900CodeGenerator {
         }
 
         private void emitBranchIfZero(ExpressionIr condition, Label falseLabel) {
+            // When the condition is a comparison expression, branch directly on
+            // the comparison result instead of materializing a boolean and re-checking.
+            if (condition instanceof BinaryIr binary && isComparisonOperator(binary.operator())) {
+                IrType leftType = valueType(binary.left());
+                IrType rightType = valueType(binary.right());
+                if (!isDouble(leftType) && !isDouble(rightType)) {
+                    emitExpression(binary.left());
+                    pushResult();
+                    emitExpression(binary.right());
+                    popInto(REG_WORK);
+                    builder.emit(Asm.c(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+                    invertAndBranch(binary.operator(), falseLabel);
+                    return;
+                }
+            }
+            // Default: materialize the expression result and check for zero.
             emitExpression(condition);
             builder.emit(Asm.ci(REG_RESULT, 0), null);
             builder.emit(Asm.jeq(falseLabel.id()), null);
+        }
+
+        private static boolean isComparisonOperator(String op) {
+            return op.equals("==") || op.equals("!=") || op.equals("<")
+                || op.equals("<=") || op.equals(">") || op.equals(">=");
+        }
+
+        /** After C R1(left), R2(right) which computes R2 - R1, branch to falseLabel
+         *  when the comparison is false (= when the condition should skip the true body).
+         *
+         *  C sets: JGT if R2 > R1 (=left < right), JLT if R2 < R1 (=left > right),
+         *  JEQ if equal.  For single-condition operators the inverted check needs
+         *  two instructions when the true condition is the only single-TMS9900 flag
+         *  (i.e. for `<` and `>` the false condition covers two flag states). */
+        private void invertAndBranch(String operator, Label falseLabel) {
+            switch (operator) {
+                case "==" -> builder.emit(Asm.jne(falseLabel.id()), null);
+                case "!=" -> builder.emit(Asm.jeq(falseLabel.id()), null);
+                // left < right is TRUE when JGT.  FALSE = JLT (left > right) OR JEQ (left == right).
+                case "<"  -> {
+                    builder.emit(Asm.jlt(falseLabel.id()), null);
+                    builder.emit(Asm.jeq(falseLabel.id()), null);
+                }
+                // left <= right is FALSE when left > right = JLT.
+                case "<=" -> builder.emit(Asm.jlt(falseLabel.id()), null);
+                // left > right is TRUE when JLT.  FALSE = JGT (left < right) OR JEQ (left == right).
+                case ">"  -> {
+                    builder.emit(Asm.jgt(falseLabel.id()), null);
+                    builder.emit(Asm.jeq(falseLabel.id()), null);
+                }
+                // left >= right is FALSE when left < right = JGT.
+                case ">=" -> builder.emit(Asm.jgt(falseLabel.id()), null);
+            }
         }
 
         private void emitExpression(ExpressionIr expression) {

@@ -159,7 +159,7 @@ class GoldenValidationTest {
         assertTrue(artifacts.nativeModule().functions().stream().anyMatch(f -> f.name().equals("main")));
         assertTrue(artifacts.nativeModule().functions().stream()
             .flatMap(f -> f.instructions().stream())
-            .anyMatch(i -> i.mnemonic().equals("CI")));
+            .anyMatch(i -> i.mnemonic().equals("C") || i.mnemonic().equals("CI")));
         assertTrue(artifacts.nativeModule().functions().stream()
             .flatMap(f -> f.instructions().stream())
             .anyMatch(i -> i.mnemonic().startsWith("J")));
