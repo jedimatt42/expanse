@@ -41,6 +41,11 @@ public final class Lexer {
         "sizeof"
     );
 
+    private static final Set<String> THREE_CHAR_SYMBOLS = Set.of(
+        "<<=",
+        ">>="
+    );
+
     private static final Set<String> TWO_CHAR_SYMBOLS = Set.of(
         "==",
         "!=",
@@ -51,16 +56,21 @@ public final class Lexer {
         "*=",
         "/=",
         "%=",
+        "&=",
+        "|=",
+        "^=",
         "&&",
         "||",
         "++",
         "--",
-        "->"
+        "->",
+        "<<",
+        ">>"
     );
 
     private static final Set<Character> ONE_CHAR_SYMBOLS = Set.of(
         '(', ')', '{', '}', '[', ']', ',', ';',
-        ':', '=', '+', '-', '*', '/', '%', '!', '&', '<', '>', '.'
+        ':', '=', '+', '-', '*', '/', '%', '!', '&', '|', '^', '<', '>', '.', '~'
     );
 
     public List<Token> tokenize(SourceFile sourceFile) {
@@ -118,6 +128,13 @@ public final class Lexer {
                 int start = offset;
                 offset = scanQuotedLiteral(sourceFile, content, offset, '\'');
                 tokens.add(new Token(CHARACTER, content.substring(start, offset), start, sourceFile));
+                continue;
+            }
+
+            String threeChar = tryThreeCharSymbol(content, offset);
+            if (threeChar != null) {
+                tokens.add(new Token(SYMBOL, threeChar, offset, sourceFile));
+                offset += 3;
                 continue;
             }
 
@@ -235,6 +252,15 @@ public final class Lexer {
         }
 
         throw error(sourceFile, escapeIndex, "unsupported escape sequence '\\" + escaped + "'");
+    }
+
+    private static String tryThreeCharSymbol(String content, int offset) {
+        if (offset + 2 >= content.length()) {
+            return null;
+        }
+
+        String candidate = content.substring(offset, offset + 3);
+        return THREE_CHAR_SYMBOLS.contains(candidate) ? candidate : null;
     }
 
     private static String tryTwoCharSymbol(String content, int offset) {

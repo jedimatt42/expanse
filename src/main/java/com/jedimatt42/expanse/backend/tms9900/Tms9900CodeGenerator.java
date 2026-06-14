@@ -1349,6 +1349,7 @@ public final class Tms9900CodeGenerator {
             return switch (unary.operator()) {
                 case "+" -> evaluateConstantExpression(unary.operand(), symbolAddresses);
                 case "-" -> -evaluateConstantExpression(unary.operand(), symbolAddresses);
+                case "~" -> ~evaluateConstantExpression(unary.operand(), symbolAddresses);
                 case "&" -> evaluateAddressConstant(unary.operand(), symbolAddresses);
                 default -> throw new UnsupportedOperationException("Unsupported constant unary operator " + unary.operator());
             };
@@ -1362,6 +1363,11 @@ public final class Tms9900CodeGenerator {
                 case "*" -> left * right;
                 case "/" -> right == 0 ? 0 : left / right;
                 case "%" -> right == 0 ? 0 : left % right;
+                case "&" -> left & right;
+                case "|" -> left | right;
+                case "^" -> left ^ right;
+                case "<<" -> left << right;
+                case ">>" -> left >> right;
                 default -> throw new UnsupportedOperationException("Unsupported global initializer binary operator " + binary.operator());
             };
         }
@@ -2647,6 +2653,10 @@ public final class Tms9900CodeGenerator {
                     builder.emit(Asm.li(REG_RESULT, 1), null);
                     builder.mark(endLabel);
                 }
+                case "~" -> {
+                    emitExpression(unary.operand());
+                    builder.emit(Asm.inv(Asm.r(REG_RESULT)), null);
+                }
                 case "&" -> emitAddress(unary.operand());
                 case "*" -> {
                     IrType rawType = lvalueType(unary);
@@ -2746,19 +2756,25 @@ public final class Tms9900CodeGenerator {
                 return;
             }
 
+            if (tryEmitShiftBinary(binary)) {
+                return;
+            }
+
             emitExpression(binary.left());
             if (calleeSavedDepth14 == 0) {
-                calleeSavedDepth14++;
+                calleeSavedDepth14 = 1;
                 useCalleeSaved(REG_WORK2);
                 builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_WORK2)), "left->R14");
             } else {
+                calleeSavedDepth14++;
                 pushResult();
             }
             emitExpression(binary.right());
-            if (calleeSavedDepth14 > 0) {
+            if (calleeSavedDepth14 == 1) {
                 calleeSavedDepth14 = 0;
                 builder.emit(Asm.mov(Asm.r(REG_WORK2), Asm.r(REG_WORK)), "R14->R2");
             } else {
+                calleeSavedDepth14--;
                 popInto(REG_WORK);
             }
             emitBinaryOperation(binary.operator(), leftType, rightType);
@@ -2809,6 +2825,38 @@ public final class Tms9900CodeGenerator {
                 case "<=" -> emitComparisonResult(Asm::jlt, Asm::jmp);
                 case ">" -> emitComparisonResult(Asm::jlt, null);
                 case ">=" -> emitComparisonResult(Asm::jgt, Asm::jmp);
+                case "&" -> {
+                    builder.emit(Asm.inv(Asm.r(REG_WORK)), null);
+                    builder.emit(Asm.szc(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+                }
+                case "|" -> builder.emit(Asm.soc(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+                case "^" -> builder.emit(Asm.xor(Asm.r(REG_WORK), REG_RESULT), null);
+                case "<<" -> {
+                    Label done = builder.label();
+                    Label loop = builder.label();
+                    builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_TEMP)), null);
+                    builder.emit(Asm.mov(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+                    builder.emit(Asm.ci(REG_TEMP, 0), null);
+                    builder.emit(Asm.jle(done.id()), null);
+                    builder.mark(loop);
+                    builder.emit(Asm.sla(REG_RESULT, 1), null);
+                    builder.emit(Asm.dec(Asm.r(REG_TEMP)), null);
+                    builder.emit(Asm.jne(loop.id()), null);
+                    builder.mark(done);
+                }
+                case ">>" -> {
+                    Label done = builder.label();
+                    Label loop = builder.label();
+                    builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_TEMP)), null);
+                    builder.emit(Asm.mov(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+                    builder.emit(Asm.ci(REG_TEMP, 0), null);
+                    builder.emit(Asm.jle(done.id()), null);
+                    builder.mark(loop);
+                    builder.emit(Asm.sra(REG_RESULT, 1), null);
+                    builder.emit(Asm.dec(Asm.r(REG_TEMP)), null);
+                    builder.emit(Asm.jne(loop.id()), null);
+                    builder.mark(done);
+                }
                 default -> throw new UnsupportedOperationException("Unsupported binary operator " + operator);
             }
         }
@@ -2860,6 +2908,45 @@ public final class Tms9900CodeGenerator {
             }
 
             return false;
+        }
+
+        private boolean tryEmitShiftBinary(BinaryIr binary) {
+            String op = binary.operator();
+            if (!op.equals("<<") && !op.equals(">>")) {
+                return false;
+            }
+
+            Integer shift = extractIntegerLiteral(binary.right());
+            if (shift != null) {
+                emitExpression(binary.left());
+                if (shift > 0) {
+                    if (op.equals("<<")) {
+                        builder.emit(Asm.sla(REG_RESULT, shift), null);
+                    } else {
+                        builder.emit(Asm.sra(REG_RESULT, shift), null);
+                    }
+                }
+                return true;
+            }
+
+            emitExpression(binary.left());
+            pushResult();
+            emitExpression(binary.right());
+            popInto(REG_WORK);
+            Label loop = builder.label();
+            Label done = builder.label();
+            builder.emit(Asm.ci(REG_WORK, 0), null);
+            builder.emit(Asm.jle(done.id()), null);
+            builder.mark(loop);
+            if (op.equals("<<")) {
+                builder.emit(Asm.sla(REG_RESULT, 1), null);
+            } else {
+                builder.emit(Asm.sra(REG_RESULT, 1), null);
+            }
+            builder.emit(Asm.dec(Asm.r(REG_WORK)), null);
+            builder.emit(Asm.jne(loop.id()), null);
+            builder.mark(done);
+            return true;
         }
 
         private void emitSignedDivideByPowerOfTwo(int shift) {
@@ -4140,7 +4227,7 @@ public final class Tms9900CodeGenerator {
                 return switch (unary.operator()) {
                     case "+" -> valueType(unary.operand());
                     case "-" -> isDouble(valueType(unary.operand())) ? DOUBLE_TYPE : INT_TYPE;
-                    case "!", "++", "--" -> valueType(unary.operand());
+                    case "!", "++", "--", "~" -> valueType(unary.operand());
                     case "&" -> addressOf(lvalueType(unary.operand()));
                     case "*" -> decayIfNeeded(lvalueType(unary));
                     default -> throw new UnsupportedOperationException("Unsupported unary operator " + unary.operator());
@@ -4154,6 +4241,7 @@ public final class Tms9900CodeGenerator {
                     case "-" -> isPointerLike(left) && isNumeric(right) ? left : isDouble(left) || isDouble(right) ? DOUBLE_TYPE : INT_TYPE;
                     case "*", "/", "%" -> isDouble(left) || isDouble(right) ? DOUBLE_TYPE : INT_TYPE;
                     case "<", "<=", ">", ">=", "==", "!=", "&&", "||" -> BOOL_TYPE;
+                    case "&", "|", "^", "<<", ">>" -> INT_TYPE;
                     default -> throw new UnsupportedOperationException("Unsupported binary operator " + binary.operator());
                 };
             }

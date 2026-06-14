@@ -291,6 +291,81 @@ void test_arrays_ptr() {
     }
 }
 
+void test_bitwise() {
+    check_eq("bw & 0x00FF&0x00F0", 0x00F0, 0x00FF & 0x00F0);
+    check_eq("bw & 0xFF00&0x00FF", 0x0000, 0xFF00 & 0x00FF);
+    check_eq("bw & 0xAAAA&0x5555", 0x0000, 0xAAAA & 0x5555);
+    check_eq("bw | 0x00FF|0xFF00", 0xFFFF, 0x00FF | 0xFF00);
+    check_eq("bw | 0x0F00|0x00F0", 0x0FF0, 0x0F00 | 0x00F0);
+    check_eq("bw | 0x0000|0xFFFF", 0xFFFF, 0x0000 | 0xFFFF);
+    check_eq("bw ^ 0x00FF^0xFF00", 0xFFFF, 0x00FF ^ 0xFF00);
+    check_eq("bw ^ 0x0F0F^0x0FF0", 0x00FF, 0x0F0F ^ 0x0FF0);
+    check_eq("bw ^ 0xAAAA^0x5555", 0xFFFF, 0xAAAA ^ 0x5555);
+    check_eq("bw << 0x0001<<3", 0x0008, 0x0001 << 3);
+    check_eq("bw << 0x00FF<<4", 0x0FF0, 0x00FF << 4);
+    check_eq("bw << 0x0001<<0", 0x0001, 0x0001 << 0);
+    check_eq("bw >> 0x0FF0>>4", 0x00FF, 0x0FF0 >> 4);
+    check_eq("bw >> 0x00F0>>4", 0x000F, 0x00F0 >> 4);
+    check_eq("bw >> 0xF000>>12", 0xFFFF, 0xF000 >> 12);
+    check_eq("bw ~ ~0x0000", 0xFFFF, ~0x0000);
+    check_eq("bw ~ ~0xAAAA", 0x5555, ~0xAAAA);
+    check_eq("bw ~ ~0xFFFF", 0x0000, ~0xFFFF);
+    {
+        int a;
+        a = 0x00FF; a &= 0x0FF0;
+        check_eq("bw &=", 0x00F0, a);
+    }
+    {
+        int a;
+        a = 0x00F0; a |= 0x0F00;
+        check_eq("bw |=", 0x0FF0, a);
+    }
+    {
+        int a;
+        a = 0x0F0F; a ^= 0x0FF0;
+        check_eq("bw ^=", 0x00FF, a);
+    }
+    {
+        int a;
+        a = 0x0001; a <<= 3;
+        check_eq("bw <<=", 0x0008, a);
+    }
+    {
+        int a;
+        a = 0x0F00; a >>= 4;
+        check_eq("bw >>=", 0x00F0, a);
+    }
+    {
+        int a;
+        a = 0x000F;
+        a = a << 2;
+        check_eq("bw var <<", 0x003C, a);
+    }
+    {
+        int a;
+        a = 0x8000;
+        a = a >> 8;
+        check_eq("bw var >>", 0xFF80, a);
+    }
+    {
+        int a;
+        a = 0x0000;
+        a = ~a;
+        check_eq("bw var ~", 0xFFFF, a);
+    }
+    {
+        int a;
+        a = 0x000F;
+        a = a & 0x0007;
+        check_eq("bw var &", 0x0007, a);
+    }
+    check_eq("bw prec + before <<", 0x0018, 0x0005 + 0x0001 << 2);
+    check_eq("bw prec (<<) then +", 0x0009, 0x0005 + (0x0001 << 2));
+    check_eq("bw prec & before |", 0x0011, 0x0010 | 0x000F & 0x0001);
+    check_eq("bw prec (|) before &", 0x0001, (0x0010 | 0x000F) & 0x0001);
+    check_eq("bw prec ^ left assoc", 0x0000, 0x00FF ^ 0x00F0 ^ 0x000F);
+}
+
 void test_misc() {
     check_eq("sizeof int", 2, sizeof(int));
     check_eq("sizeof char", 1, sizeof(char));
@@ -339,6 +414,7 @@ int main(char* args) {
     test_inc_dec();
     test_ptr_inc_dec();
     test_compound();
+    test_bitwise();
     test_if();
     test_loops();
     test_arrays_ptr();

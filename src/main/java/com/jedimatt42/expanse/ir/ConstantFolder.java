@@ -278,6 +278,11 @@ public class ConstantFolder {
             case ">=" -> left >= right ? 1 : 0;
             case "&&" -> (left != 0 && right != 0) ? 1 : 0;
             case "||" -> (left != 0 || right != 0) ? 1 : 0;
+            case "&" -> left & right;
+            case "|" -> left | right;
+            case "^" -> left ^ right;
+            case "<<" -> left << right;
+            case ">>" -> left >> right;
             default -> left;
         };
     }

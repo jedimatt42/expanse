@@ -416,7 +416,7 @@ public final class SemanticAnalyzer {
             return isConstantExpression(cast.expression());
         }
         if (expression instanceof UnaryExpression unary) {
-            if (unary.operator().equals("+") || unary.operator().equals("-") || unary.operator().equals("!")) {
+            if (unary.operator().equals("+") || unary.operator().equals("-") || unary.operator().equals("!") || unary.operator().equals("~")) {
                 return isConstantExpression(unary.operand());
             }
             return false;
@@ -450,6 +450,7 @@ public final class SemanticAnalyzer {
                 case "+" -> operand;
                 case "-" -> -operand;
                 case "!" -> operand == 0 ? 1 : 0;
+                case "~" -> ~operand;
                 default -> throw error("unsupported unary operator in enum constant");
             };
         }
@@ -470,6 +471,11 @@ public final class SemanticAnalyzer {
                 case "!=" -> left != right ? 1 : 0;
                 case "&&" -> left != 0 && right != 0 ? 1 : 0;
                 case "||" -> left != 0 || right != 0 ? 1 : 0;
+                case "&" -> left & right;
+                case "|" -> left | right;
+                case "^" -> left ^ right;
+                case "<<" -> left << right;
+                case ">>" -> left >> right;
                 default -> throw error("unsupported binary operator in enum constant");
             };
         }
@@ -828,6 +834,7 @@ public final class SemanticAnalyzer {
                 case "+" -> operand;
                 case "-" -> -operand;
                 case "!" -> operand == 0 ? 1 : 0;
+                case "~" -> ~operand;
                 default -> throw error("case value must be an integer constant expression");
             };
         }
@@ -848,6 +855,11 @@ public final class SemanticAnalyzer {
                 case "!=" -> left != right ? 1 : 0;
                 case "&&" -> left != 0 && right != 0 ? 1 : 0;
                 case "||" -> left != 0 || right != 0 ? 1 : 0;
+                case "&" -> left & right;
+                case "|" -> left | right;
+                case "^" -> left ^ right;
+                case "<<" -> left << right;
+                case ">>" -> left >> right;
                 default -> throw error("case value must be an integer constant expression");
             };
         }
@@ -1059,6 +1071,13 @@ public final class SemanticAnalyzer {
                 }
                 yield ExpressionInfo.value(SemanticType.scalar("bool"));
             }
+            case "~" -> {
+                ExpressionInfo operand = analyzeExpression(unaryExpression.operand(), true);
+                if (!operand.type().isNumeric()) {
+                    throw error("unary '~' requires a numeric operand");
+                }
+                yield ExpressionInfo.value(SemanticType.scalar("int"));
+            }
             case "&" -> {
                 ExpressionInfo operand = analyzeExpression(unaryExpression.operand(), false);
                 if (!operand.addressable()) {
@@ -1115,6 +1134,12 @@ public final class SemanticAnalyzer {
                     throw error("logical operator '" + operator + "' requires scalar operands");
                 }
                 yield ExpressionInfo.value(SemanticType.scalar("bool"));
+            }
+            case "&", "|", "^", "<<", ">>" -> {
+                if (!left.type().isNumeric() || !right.type().isNumeric()) {
+                    throw error("operator '" + operator + "' requires numeric operands");
+                }
+                yield ExpressionInfo.value(SemanticType.scalar("int"));
             }
             default -> throw error("unsupported binary operator '" + operator + "'");
         };
@@ -1249,6 +1274,12 @@ public final class SemanticAnalyzer {
                 }
                 if (target.name().equals("double") || value.name().equals("double")) {
                     yield SemanticType.scalar("double");
+                }
+                yield SemanticType.scalar("int");
+            }
+            case "&=", "|=", "^=", "<<=", ">>=" -> {
+                if (!target.isNumeric() || !value.decayIfNeeded(true).isNumeric()) {
+                    throw error("operator '" + operator + "' requires numeric operands");
                 }
                 yield SemanticType.scalar("int");
             }

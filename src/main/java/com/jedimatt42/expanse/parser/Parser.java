@@ -513,7 +513,7 @@ public final class Parser {
 
     private Expression parseAssignmentExpression() {
         Expression left = parseLogicalOrExpression();
-        if (matchSymbol("=", "+=", "-=", "*=", "/=", "%=")) {
+        if (matchSymbol("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=")) {
             String operator = previous().lexeme();
             return new AssignmentExpression(left, operator, parseAssignmentExpression());
         }
@@ -525,7 +525,19 @@ public final class Parser {
     }
 
     private Expression parseLogicalAndExpression() {
-        return parseLeftAssociative(this::parseEqualityExpression, "&&");
+        return parseLeftAssociative(this::parseBitwiseOrExpression, "&&");
+    }
+
+    private Expression parseBitwiseOrExpression() {
+        return parseLeftAssociative(this::parseBitwiseXorExpression, "|");
+    }
+
+    private Expression parseBitwiseXorExpression() {
+        return parseLeftAssociative(this::parseBitwiseAndExpression, "^");
+    }
+
+    private Expression parseBitwiseAndExpression() {
+        return parseLeftAssociative(this::parseEqualityExpression, "&");
     }
 
     private Expression parseEqualityExpression() {
@@ -533,7 +545,11 @@ public final class Parser {
     }
 
     private Expression parseRelationalExpression() {
-        return parseLeftAssociative(this::parseAdditiveExpression, "<", "<=", ">", ">=");
+        return parseLeftAssociative(this::parseShiftExpression, "<", "<=", ">", ">=");
+    }
+
+    private Expression parseShiftExpression() {
+        return parseLeftAssociative(this::parseAdditiveExpression, "<<", ">>");
     }
 
     private Expression parseAdditiveExpression() {
@@ -564,7 +580,7 @@ public final class Parser {
             Expression expression = parseUnaryExpression();
             return new CastExpression(typeName, expression);
         }
-        if (matchSymbol("++", "--", "-", "!", "&", "*")) {
+        if (matchSymbol("++", "--", "-", "!", "~", "&", "*")) {
             return new UnaryExpression(previous().lexeme(), parseUnaryExpression());
         }
         return parsePostfixExpression();

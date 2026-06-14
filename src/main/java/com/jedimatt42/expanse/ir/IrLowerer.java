@@ -726,6 +726,7 @@ public final class IrLowerer {
                 case "+" -> operand;
                 case "-" -> -operand;
                 case "!" -> operand == 0 ? 1 : 0;
+                case "~" -> ~operand;
                 default -> throw new IllegalStateException("unsupported unary operator in enum constant");
             };
         }
@@ -746,6 +747,11 @@ public final class IrLowerer {
                 case "!=" -> left != right ? 1 : 0;
                 case "&&" -> left != 0 && right != 0 ? 1 : 0;
                 case "||" -> left != 0 || right != 0 ? 1 : 0;
+                case "&" -> left & right;
+                case "|" -> left | right;
+                case "^" -> left ^ right;
+                case "<<" -> left << right;
+                case ">>" -> left >> right;
                 default -> throw new IllegalStateException("unsupported binary operator in enum constant");
             };
         }
@@ -1035,6 +1041,7 @@ public final class IrLowerer {
                 case "+" -> value;
                 case "-" -> -value;
                 case "!" -> value == 0 ? 1 : 0;
+                case "~" -> ~value;
                 default -> throw new IllegalStateException("unsupported case constant operator " + unaryExpression.operator());
             };
         }
@@ -1055,6 +1062,11 @@ public final class IrLowerer {
                 case "!=" -> left != right ? 1 : 0;
                 case "&&" -> left != 0 && right != 0 ? 1 : 0;
                 case "||" -> left != 0 || right != 0 ? 1 : 0;
+                case "&" -> left & right;
+                case "|" -> left | right;
+                case "^" -> left ^ right;
+                case "<<" -> left << right;
+                case ">>" -> left >> right;
                 default -> throw new IllegalStateException("unsupported case constant operator " + binaryExpression.operator());
             };
         }

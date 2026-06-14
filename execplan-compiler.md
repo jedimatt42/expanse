@@ -348,6 +348,22 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
     - Branches (if/while/for/switch) reset variables modified in any branch.
     - 15 new focused tests. All 197 tests pass.
 
+### 2026-06-14
+
+  - **Bitwise operators implemented.** Added `&` (AND), `|` (OR), `^` (XOR), `<<` (shift left), `>>` (shift right), and `~` (bitwise NOT) across the full pipeline: lexer, parser, semantic analysis, IR, and TMS9900 code generation. Compound assignments `&=`, `|=`, `^=`, `<<=`, `>>=` are also supported.
+
+    **Lexer:** Added 3-char symbol support for `<<=`/`>>=`, 2-char tokens `<<`/`>>`/`&=`/`|=`/`^=`, and `~` to the 1-char symbol set.
+
+    **Parser:** Added C-precedence expression levels: `parseShiftExpression` (`<<`/`>>`), `parseBitwiseAndExpression` (`&`), `parseBitwiseXorExpression` (`^`), `parseBitwiseOrExpression` (`|`). Unary `~` added to `parseUnaryExpression`. Compound assignment operators added to `parseAssignmentExpression`.
+
+    **Semantic analyzer:** Type checking (numeric operands → `int` result), constant evaluation, case value evaluation, and compound assignment validation for all bitwise operators.
+
+    **IR layer:** Constant folding for `~`, `&`, `|`, `^`, `<<`, `>>` in enum constants, case values, and global initializers.
+
+    **TMS9900 backend:** Codegen uses `INV`+`SZC` (AND), `SOC` (OR), `XOR` (XOR), `SLA`/`SRA` (constant shifts), variable-shift loops (runtime shifts), and `INV` (NOT). Both direct and compound-assignment code paths covered. `valueType` switch entries added for all new operators. Global initializer constant evaluator updated.
+
+    All existing tests and examples continue to pass.
+
 ### 2026-06-13
 
   - **Frame pointer migration: R8→R9.** Investigation of GCC assembly output (`../fcmd/objects/*.s`) confirmed that `tms9900-gcc` treats R0–R8 as caller-saved (volatile) and R9–R15 as callee-saved. Since the FC API dispatch (GCC-compiled code) may clobber any volatile register, the old frame pointer in R8 required 4 bytes of save/restore around every external call. Migrating the frame pointer to R9 (callee-saved in GCC) eliminates that overhead — R9 survives FC API dispatch without intervention.
@@ -689,7 +705,7 @@ Version 1 should avoid a full register allocator. Start with:
 - arrays that fit in the directly addressable native memory model
 - string literals
 - `if`, `else`, `while`, `for`, `return`
-- unary and binary arithmetic
+- unary and binary arithmetic including bitwise operators (`&`, `|`, `^`, `<<`, `>>`, `~`)
 - `++`/`--` (pre/post increment and decrement)
 - comparisons
 - function calls

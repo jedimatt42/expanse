@@ -328,23 +328,40 @@ assignment-expression =
   | unary-expression , assignment-operator , assignment-expression ;
 
 assignment-operator =
-    "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
+    "=" | "+=" | "-=" | "*=" | "/=" | "%="
+  | "&=" | "|=" | "^=" | "<<=" | ">>=" ;
 
 logical-or-expression =
     logical-and-expression ,
     { "||" , logical-and-expression } ;
 
 logical-and-expression =
+    bitwise-or-expression ,
+    { "&&" , bitwise-or-expression } ;
+
+bitwise-or-expression =
+    bitwise-xor-expression ,
+    { "|" , bitwise-xor-expression } ;
+
+bitwise-xor-expression =
+    bitwise-and-expression ,
+    { "^" , bitwise-and-expression } ;
+
+bitwise-and-expression =
     equality-expression ,
-    { "&&" , equality-expression } ;
+    { "&" , equality-expression } ;
 
 equality-expression =
     relational-expression ,
     { ("==" | "!=") , relational-expression } ;
 
 relational-expression =
+    shift-expression ,
+    { ("<" | "<=" | ">" | ">=") , shift-expression } ;
+
+shift-expression =
     additive-expression ,
-    { ("<" | "<=" | ">" | ">=") , additive-expression } ;
+    { ("<<" | ">>") , additive-expression } ;
 
 additive-expression =
     multiplicative-expression ,
@@ -361,7 +378,7 @@ unary-expression =
   | "(" , type-specifier , ")" , unary-expression ;
 
 unary-operator =
-    "++" | "--" | "-" | "!" | "&" | "*" ;
+    "++" | "--" | "-" | "!" | "~" | "&" | "*" ;
 
 postfix-expression =
     primary-expression ,
