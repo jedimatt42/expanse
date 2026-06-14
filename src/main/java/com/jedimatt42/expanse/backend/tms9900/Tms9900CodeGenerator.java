@@ -1660,6 +1660,8 @@ public final class Tms9900CodeGenerator {
         private final Map<String, Integer> adapterAddrs;
         private final Map<String, Integer> parameterOffsets = new LinkedHashMap<>();
         private final Map<String, Integer> localOffsets = new LinkedHashMap<>();
+        private final Map<String, Integer> variableRegisters = new LinkedHashMap<>();
+        private final Set<String> addressTakenVars = new HashSet<>();
         private final Deque<Label> breakStack = new ArrayDeque<>();
         private final Deque<Label> continueStack = new ArrayDeque<>();
         private final Deque<SwitchDispatch> switchStack = new ArrayDeque<>();
@@ -1672,6 +1674,7 @@ public final class Tms9900CodeGenerator {
         private final Set<Integer> calleeSavedUsed = new LinkedHashSet<>();
         private final Map<Integer, Integer> calleeSavedOffsets = new LinkedHashMap<>();
         private int calleeSavedDepth14;
+        private static final int[] REG_ALLOC_POOL = {4, 5, 6, 7, 3};
         private int currentMappedPage;
 
         private FunctionEmitter(
@@ -1739,6 +1742,77 @@ public final class Tms9900CodeGenerator {
                 calleeSavedOffsets.put(reg, fpOffset);
                 fpOffset += 2;
             }
+
+            // ---- Register allocation for locals and parameters ----
+            // Only in leaf functions (no calls): no spill/restore overhead needed
+            if (isLeaf) {
+                collectAddressTakenVars(function.body());
+                int nextRegSlot = 0;
+                for (ParameterIr parameter : function.parameters()) {
+                    if (!referencedParams.contains(parameter.name())) continue;
+                    if (addressTakenVars.contains(parameter.name())) continue;
+                    if (!isRegisterAllocCandidate(parameter.type())) continue;
+                    if (nextRegSlot < REG_ALLOC_POOL.length) {
+                        variableRegisters.put(parameter.name(), REG_ALLOC_POOL[nextRegSlot++]);
+                    }
+                }
+                for (LocalIr local : function.locals()) {
+                    if (addressTakenVars.contains(local.name())) continue;
+                    if (!isRegisterAllocCandidate(local.type())) continue;
+                    if (nextRegSlot < REG_ALLOC_POOL.length) {
+                        variableRegisters.put(local.name(), REG_ALLOC_POOL[nextRegSlot++]);
+                    }
+                }
+            }
+        }
+
+        private boolean isRegisterAllocCandidate(IrType type) {
+            return type.pointerDepth() == 0 && type.arrayLengths().isEmpty()
+                && type.aggregateKind() == null && type.handleTarget() == null
+                && type.funcptrReturnType() == null
+                && (type.name().equals("int") || type.name().equals("char")
+                    || type.name().equals("bool"))
+                || (type.pointerDepth() > 0 && !isArray(type));
+        }
+
+        private void collectAddressTakenVars(BlockIr body) {
+            for (StatementIr stmt : body.statements()) {
+                collectAddressTakenInStatement(stmt);
+            }
+        }
+
+        private void collectAddressTakenInStatement(StatementIr stmt) {
+            if (stmt instanceof BlockIr b) { for (StatementIr s : b.statements()) collectAddressTakenInStatement(s); return; }
+            if (stmt instanceof IfIr i) { collectAddressTakenInExpr(i.condition()); collectAddressTakenInStatement(i.thenBranch()); if (i.elseBranch() != null) collectAddressTakenInStatement(i.elseBranch()); return; }
+            if (stmt instanceof SwitchIr s) { collectAddressTakenInExpr(s.expression()); collectAddressTakenInStatement(s.body()); return; }
+            if (stmt instanceof CaseIr c) { collectAddressTakenInStatement(c.statement()); return; }
+            if (stmt instanceof DefaultIr d) { collectAddressTakenInStatement(d.statement()); return; }
+            if (stmt instanceof WhileIr w) { collectAddressTakenInExpr(w.condition()); collectAddressTakenInStatement(w.body()); return; }
+            if (stmt instanceof ForIr f) { if (f.condition() != null) collectAddressTakenInExpr(f.condition()); if (f.update() != null) collectAddressTakenInExpr(f.update()); collectAddressTakenInStatement(f.body()); return; }
+            if (stmt instanceof ReturnIr r) { if (r.expression() != null) collectAddressTakenInExpr(r.expression()); return; }
+            if (stmt instanceof ExpressionStatementIr es) { collectAddressTakenInExpr(es.expression()); return; }
+            if (stmt instanceof VariableDeclarationStatementIr vds) {
+                for (VariableInitIr v : vds.declarations()) {
+                    if (v.initializer() instanceof ExpressionInitializerIr ei) collectAddressTakenInExpr(ei.expression());
+                }
+            }
+        }
+
+        private void collectAddressTakenInExpr(ExpressionIr expr) {
+            if (expr instanceof UnaryIr u && u.operator().equals("&") && u.operand() instanceof ReferenceIr ref) {
+                addressTakenVars.add(ref.name());
+                return;
+            }
+            if (expr instanceof UnaryIr u) { collectAddressTakenInExpr(u.operand()); return; }
+            if (expr instanceof BinaryIr b) { collectAddressTakenInExpr(b.left()); collectAddressTakenInExpr(b.right()); return; }
+            if (expr instanceof PostfixIr p) { collectAddressTakenInExpr(p.operand()); return; }
+            if (expr instanceof AssignmentIr a) { collectAddressTakenInExpr(a.target()); collectAddressTakenInExpr(a.value()); return; }
+            if (expr instanceof CastIr c) { collectAddressTakenInExpr(c.expression()); return; }
+            if (expr instanceof IndexIr i) { collectAddressTakenInExpr(i.target()); collectAddressTakenInExpr(i.index()); return; }
+            if (expr instanceof MemberAccessIr m) { collectAddressTakenInExpr(m.target()); return; }
+            if (expr instanceof CallIr c) { for (ExpressionIr a : c.arguments()) collectAddressTakenInExpr(a); return; }
+            if (expr instanceof IndirectCallIr ic) { collectAddressTakenInExpr(ic.callee()); for (ExpressionIr a : ic.arguments()) collectAddressTakenInExpr(a); return; }
+            if (expr instanceof CommaIr cm) { for (ExpressionIr e : cm.expressions()) collectAddressTakenInExpr(e); return; }
         }
 
         private static boolean containsCalls(BlockIr body) {
@@ -2064,6 +2138,15 @@ public final class Tms9900CodeGenerator {
                     slot++;
                     continue;
                 }
+                Integer reg = variableRegisters.get(parameter.name());
+                if (reg != null && slot < 7) {
+                    int incomingReg = argSlotToRegister(slot);
+                    if (incomingReg != reg) {
+                        builder.emit(Asm.mov(Asm.r(incomingReg), Asm.r(reg)), null);
+                    }
+                    slot++;
+                    continue;
+                }
                 IrType parameterType = parameterStorageType(parameter.type());
                 if (isDouble(parameterType)) {
                     if (slot < 7) {
@@ -2083,6 +2166,14 @@ public final class Tms9900CodeGenerator {
                         stackWordsUsed++;
                         slot++;
                     }
+                }
+            }
+            // Load register-allocated locals from frame to registers
+            for (LocalIr local : function.locals()) {
+                Integer reg = variableRegisters.get(local.name());
+                if (reg != null) {
+                    int offset = localOffsets.get(local.name());
+                    loadFromFrameIntoReg(local.type(), offset, reg);
                 }
             }
             if (pageSaveFrameOffset >= 0) {
@@ -2468,6 +2559,22 @@ public final class Tms9900CodeGenerator {
             IrType rawType = lvalueType(postfix.operand());
             ExpressionIr operand = postfix.operand();
             if (operand instanceof ReferenceIr ref && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)) {
+                Integer reg = variableRegisters.get(ref.name());
+                if (reg != null) {
+                    builder.emit(Asm.mov(Asm.r(reg), Asm.r(REG_RESULT)), null);
+                    pushResult();
+                    if (isPointerLike(rawType)) {
+                        int increment = storageSize(elementType(rawType));
+                        builder.emit(Asm.ai(reg,
+                            postfix.operator().equals("++") ? increment : -increment), null);
+                    } else if (postfix.operator().equals("++")) {
+                        builder.emit(Asm.inc(Asm.r(reg)), null);
+                    } else {
+                        builder.emit(Asm.dec(Asm.r(reg)), null);
+                    }
+                    popInto(REG_RESULT);
+                    return;
+                }
                 IrType storageType = ref.kind() == ReferenceKind.PARAMETER ? parameterStorageType(ref.type()) : ref.type();
                 int offset = ref.kind() == ReferenceKind.LOCAL ? localOffsets.get(ref.name()) : parameterOffsets.get(ref.name());
                 loadFromFrame(storageType, offset);
@@ -2564,6 +2671,20 @@ public final class Tms9900CodeGenerator {
                 IrType rawType = lvalueType(unary.operand());
                 ExpressionIr operand = unary.operand();
                 if (operand instanceof ReferenceIr ref && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)) {
+                    Integer reg = variableRegisters.get(ref.name());
+                    if (reg != null) {
+                        if (isPointerLike(rawType)) {
+                            int increment = storageSize(elementType(rawType));
+                            builder.emit(Asm.ai(reg,
+                                unary.operator().equals("++") ? increment : -increment), null);
+                        } else if (unary.operator().equals("++")) {
+                            builder.emit(Asm.inc(Asm.r(reg)), null);
+                        } else {
+                            builder.emit(Asm.dec(Asm.r(reg)), null);
+                        }
+                        builder.emit(Asm.mov(Asm.r(reg), Asm.r(REG_RESULT)), null);
+                        break;
+                    }
                     IrType storageType = ref.kind() == ReferenceKind.PARAMETER ? parameterStorageType(ref.type()) : ref.type();
                     int offset = ref.kind() == ReferenceKind.LOCAL ? localOffsets.get(ref.name()) : parameterOffsets.get(ref.name());
                     loadFromFrame(storageType, offset);
@@ -3285,6 +3406,11 @@ public final class Tms9900CodeGenerator {
                 && assignment.target() instanceof ReferenceIr ref
                 && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)) {
                 emitExpression(assignment.value());
+                Integer reg = variableRegisters.get(ref.name());
+                if (reg != null) {
+                    builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(reg)), null);
+                    return;
+                }
                 IrType storageType = ref.kind() == ReferenceKind.PARAMETER ? parameterStorageType(ref.type()) : ref.type();
                 int offset = ref.kind() == ReferenceKind.LOCAL ? localOffsets.get(ref.name()) : parameterOffsets.get(ref.name());
                 emitStoreToFrame(storageType, REG_RESULT, offset);
@@ -3329,6 +3455,36 @@ public final class Tms9900CodeGenerator {
          *  Slots 0-7 → R1-R8. */
         private int argSlotToRegister(int slot) {
             return REG_RESULT + slot;
+        }
+
+        private void spillRegisterVars() {
+            for (LocalIr local : function.locals()) {
+                Integer reg = variableRegisters.get(local.name());
+                if (reg != null) {
+                    emitStoreToFrame(local.type(), reg, localOffsets.get(local.name()));
+                }
+            }
+            for (ParameterIr param : function.parameters()) {
+                Integer reg = variableRegisters.get(param.name());
+                if (reg != null) {
+                    emitStoreToFrame(parameterStorageType(param.type()), reg, parameterOffsets.get(param.name()));
+                }
+            }
+        }
+
+        private void restoreRegisterVars() {
+            for (LocalIr local : function.locals()) {
+                Integer reg = variableRegisters.get(local.name());
+                if (reg != null) {
+                    loadFromFrameIntoReg(local.type(), localOffsets.get(local.name()), reg);
+                }
+            }
+            for (ParameterIr param : function.parameters()) {
+                Integer reg = variableRegisters.get(param.name());
+                if (reg != null) {
+                    loadFromFrameIntoReg(parameterStorageType(param.type()), parameterOffsets.get(param.name()), reg);
+                }
+            }
         }
 
         private void emitCall(CallIr call) {
@@ -3423,12 +3579,14 @@ public final class Tms9900CodeGenerator {
                     } else {
                         dispatchReg = REG_SCRATCH;
                     }
+                    spillRegisterVars();
                     builder.emit(Asm.li(REG_ORDINAL, importEntry.ordinal()), null);
                     builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(dispatchReg)), "fc_api dispatch pointer");
                     builder.emit(Asm.bl(Asm.ind(dispatchReg)), "fc_api");
                     if (hasEighthArg) {
                         popInto(REG_FRAME);
                     }
+                    restoreRegisterVars();
                     if (stagedBytes > 0) {
                         builder.emit(Asm.ai(REG_STACK, stagedBytes), "drop call args");
                     }
@@ -3466,12 +3624,14 @@ public final class Tms9900CodeGenerator {
                     } else {
                         dispatchReg = REG_SCRATCH;
                     }
+                    spillRegisterVars();
                     builder.emit(Asm.li(REG_ORDINAL, importEntry.ordinal()), null);
                     builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(dispatchReg)), "fc_api dispatch pointer");
                     builder.emit(Asm.bl(Asm.ind(dispatchReg)), "fc_api");
                     if (call.arguments().size() == 8) {
                         popInto(REG_FRAME);
                     }
+                    restoreRegisterVars();
                 }
                 return;
             }
@@ -3494,8 +3654,10 @@ public final class Tms9900CodeGenerator {
                 for (int i = 0; i < call.arguments().size(); i++) {
                     popInto(argSlotToRegister(i));
                 }
+                spillRegisterVars();
                 builder.emit(Asm.mov(Asm.absAddr(heapDispatch), Asm.r(REG_SCRATCH)), "heap dispatch " + call.functionName());
                 builder.emit(Asm.bl(Asm.ind(REG_SCRATCH)), call.functionName());
+                restoreRegisterVars();
                 return;
             }
 
@@ -3521,10 +3683,14 @@ public final class Tms9900CodeGenerator {
                     popInto(argSlotToRegister(i));
                 }
                 if (target.external()) {
+                    spillRegisterVars();
                     builder.emit(Asm.bl(Asm.sym(call.functionName())), call.functionName());
+                    restoreRegisterVars();
                     return;
                 }
+                spillRegisterVars();
                 builder.emit(Asm.bl(Asm.sym(call.functionName())), null);
+                restoreRegisterVars();
                 return;
             }
 
@@ -3604,8 +3770,10 @@ public final class Tms9900CodeGenerator {
             if (argCount > 0) {
                 popInto(REG_RESULT);
             }
+            spillRegisterVars();
             builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.r(REG_WORK)), "bank to work");
             emitTrampolineIndirectCall(REG_WORK, REG_SCRATCH);
+            restoreRegisterVars();
         }
 
         private void emitFuncPtrLiteral(FuncPtrLiteralIr literal) {
@@ -3645,10 +3813,20 @@ public final class Tms9900CodeGenerator {
                 return;
             }
             if (reference.kind() == ReferenceKind.LOCAL) {
+                Integer reg = variableRegisters.get(reference.name());
+                if (reg != null) {
+                    builder.emit(Asm.mov(Asm.r(reg), Asm.r(REG_RESULT)), null);
+                    return;
+                }
                 loadFromFrame(reference.type(), localOffsets.get(reference.name()));
                 return;
             }
             if (reference.kind() == ReferenceKind.PARAMETER) {
+                Integer reg = variableRegisters.get(reference.name());
+                if (reg != null) {
+                    builder.emit(Asm.mov(Asm.r(reg), Asm.r(REG_RESULT)), null);
+                    return;
+                }
                 loadFromFrame(parameterStorageType(reference.type()), parameterOffsets.get(reference.name()));
                 return;
             }
@@ -3710,10 +3888,20 @@ public final class Tms9900CodeGenerator {
             }
             if (target instanceof ReferenceIr ref) {
                 if (ref.kind() == ReferenceKind.LOCAL) {
+                    Integer reg = variableRegisters.get(ref.name());
+                    if (reg != null) {
+                        builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(reg)), null);
+                        return;
+                    }
                     emitStoreToFrame(type, REG_RESULT, localOffsets.get(ref.name()));
                     return;
                 }
                 if (ref.kind() == ReferenceKind.PARAMETER) {
+                    Integer reg = variableRegisters.get(ref.name());
+                    if (reg != null) {
+                        builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(reg)), null);
+                        return;
+                    }
                     emitStoreToFrame(parameterStorageType(ref.type()), REG_RESULT, parameterOffsets.get(ref.name()));
                     return;
                 }
@@ -3866,6 +4054,22 @@ public final class Tms9900CodeGenerator {
                 return;
             }
             builder.emit(Asm.mov(Asm.idx(frameOffset, REG_FRAME), Asm.r(REG_RESULT)), null);
+        }
+
+        private void loadFromFrameIntoReg(IrType type, int frameOffset, int targetReg) {
+            if (isByteSized(type)) {
+                builder.emit(Asm.movb(Asm.idx(frameOffset, REG_FRAME), Asm.r(targetReg)), null);
+                builder.emit(Asm.srl(targetReg, 8), null);
+                return;
+            }
+            if (isDouble(type)) {
+                builder.emit(Asm.mov(Asm.idx(frameOffset, REG_FRAME), Asm.r(targetReg)), null);
+                builder.emit(Asm.mov(Asm.idx(frameOffset + 2, REG_FRAME), Asm.r(targetReg + 1)), null);
+                builder.emit(Asm.mov(Asm.idx(frameOffset + 4, REG_FRAME), Asm.r(targetReg + 2)), null);
+                builder.emit(Asm.mov(Asm.idx(frameOffset + 6, REG_FRAME), Asm.r(targetReg + 3)), null);
+                return;
+            }
+            builder.emit(Asm.mov(Asm.idx(frameOffset, REG_FRAME), Asm.r(targetReg)), null);
         }
 
         private void emitCast(IrType fromType, IrType toType) {

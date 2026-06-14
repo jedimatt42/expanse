@@ -287,6 +287,22 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 ### 2026-06-13
 
+  - **Phase 9: Register allocation for leaf-function locals/parameters.** Replaced the load-from-frame/store-to-frame pattern for every variable access with proper register allocation in leaf functions (no calls → no spill/restore overhead):
+
+    **Allocation strategy:** Scalar locals/params (int, char, bool, pointer) in leaf functions are assigned to registers from a pool {R4, R5, R6, R7, R3}. Variables whose address is taken (`&var`) are excluded. Non-leaf functions keep the frame-only approach (no spill/restore cost at call sites).
+
+    **Prologue:** Params are moved from their incoming argument registers to allocated registers (e.g., `MOV R1, R4`). Locals are loaded from the frame. Frame saves for register-allocated params are skipped entirely.
+
+    **Reference loading:** `MOV Rvar, R1` replaces `MOV @offset(R9), R1` — no frame access.
+
+    **Assignment/store:** `MOV R1, Rvar` replaces `MOV R1, @offset(R9)` — no frame access.
+
+    **Increment/decrement (postfix and prefix):** `INC/DEC Rvar` operates directly on the register. No frame load or store needed. Postfix saves the old value to the stack (necessary for semantics).
+
+    **Spill/restore helpers** (`spillRegisterVars`/`restoreRegisterVars`) at call sites are present but unused in the current implementation (only leaf functions get registers).
+
+    Impact: `vdp_memcpy` in `examples/mouse.xfc` shrank from 282 bytes to 208 bytes (26% further, 60% total from original 526 bytes). The hot loop body now keeps `cnt` in R6 (`DEC R6`), `src` in R5 (`INC R5`), and `vdpwd` in R3 — zero frame traffic for loop-carried variables. All 205 tests pass, all 14 examples compile.
+
   - **Phase 9: Indexed frame addressing for local/parameter access.** Replaced the 4-instruction address-compute-and-dereference sequence (`MOV R9,R1; AI R1,offset; MOV R1,R8; MOV *R8,R1`) with single-instruction TMS9900 indexed addressing (`MOV @offset(R9), R1`) for all local/parameter variable access. Applied to five code paths:
 
     **`emitReferenceValue`** — reads of local/param values now emit `MOV @offset(R9), R1` (or `MOVB` + `SRL` for `char`) instead of computing the address in a scratch register. Saves 3 instructions (6 bytes) per scalar local/param read.
