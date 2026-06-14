@@ -98,6 +98,8 @@ public final class Tms9900CodeGenerator {
     private static final int REG_STACK = 10;
     private static final int REG_RETURN = 11;
     private static final int REG_SAMS = 12;
+    private static final int REG_WORK2 = 14;
+    private static final int REG_WORK3 = 15;
     private static final int[] EXTERNAL_CALL_SAVED_REGISTERS = {
         REG_FRAME
     };
@@ -1669,6 +1671,8 @@ public final class Tms9900CodeGenerator {
         private final boolean needsPageSave;
         private final boolean isLeaf;
         private final Set<String> referencedParams;
+        private final Set<Integer> calleeSavedUsed = new LinkedHashSet<>();
+        private final Map<Integer, Integer> calleeSavedOffsets = new LinkedHashMap<>();
         private int currentMappedPage;
 
         private FunctionEmitter(
@@ -1697,8 +1701,13 @@ public final class Tms9900CodeGenerator {
             this.isLeaf = !containsCalls(function.body());
             this.referencedParams = collectReferencedParams(function.body());
 
+            if (needsPageSave) {
+                useCalleeSaved(REG_SAMS);
+            }
+
             // Compute frame layout — only allocate space for referenced parameters
-            int offset = 2;
+            int savedRegsSize = calleeSavedUsed.size() * 2;
+            int offset = 2 + savedRegsSize;
             for (ParameterIr parameter : function.parameters()) {
                 if (referencedParams.contains(parameter.name())) {
                     IrType parameterType = parameterStorageType(parameter.type());
@@ -1721,6 +1730,12 @@ public final class Tms9900CodeGenerator {
             } else {
                 this.frameSize = baseFrameSize;
                 this.pageSaveFrameOffset = -1;
+            }
+
+            int fpOffset = 2;
+            for (int reg : calleeSavedUsed.stream().sorted().toList()) {
+                calleeSavedOffsets.put(reg, fpOffset);
+                fpOffset += 2;
             }
         }
 
@@ -1902,6 +1917,12 @@ public final class Tms9900CodeGenerator {
             }
         }
 
+        private void useCalleeSaved(int reg) {
+            if (reg >= 12 && reg <= 15) {
+                calleeSavedUsed.add(reg);
+            }
+        }
+
         private void emitFunction() {
             emitPrologue();
             emitBlock(function.body());
@@ -1912,11 +1933,12 @@ public final class Tms9900CodeGenerator {
         }
 
         private boolean hasFrame() {
-            // A frame is needed if any parameter is used, any locals exist, or page save is needed
+            // A frame is needed if any parameter is used, any locals exist,
+            // page save is needed, or callee-saved registers must be preserved
             for (ParameterIr p : function.parameters()) {
                 if (referencedParams.contains(p.name())) return true;
             }
-            return !function.locals().isEmpty() || needsPageSave;
+            return !function.locals().isEmpty() || needsPageSave || !calleeSavedUsed.isEmpty();
         }
 
         private void emitPrologue() {
@@ -1929,11 +1951,19 @@ public final class Tms9900CodeGenerator {
             if (isLeaf) {
                 // Leaf function with frame: save R8 (frame pointer) but not R11
                 builder.emit(Asm.ai(REG_STACK, -frameSize), null);
+                for (int reg : calleeSavedUsed.stream().sorted().toList()) {
+                    builder.emit(Asm.mov(Asm.r(reg),
+                        Asm.idx(calleeSavedOffsets.get(reg), REG_STACK)), null);
+                }
                 builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.ind(REG_STACK)), null);
                 builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_FRAME)), null);
             } else {
-                // Non-leaf function: save R8 and R11
+                // Non-leaf function: save extra callee-saved regs, R11, and R8
                 builder.emit(Asm.ai(REG_STACK, -(frameSize + 2)), null);
+                for (int reg : calleeSavedUsed.stream().sorted().toList()) {
+                    builder.emit(Asm.mov(Asm.r(reg),
+                        Asm.idx(calleeSavedOffsets.get(reg), REG_STACK)), null);
+                }
                 builder.emit(Asm.mov(Asm.r(REG_RETURN), Asm.idx(frameSize, REG_STACK)), null);
                 builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.ind(REG_STACK)), null);
                 builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_FRAME)), null);
@@ -2018,6 +2048,12 @@ public final class Tms9900CodeGenerator {
                 builder.emit(Asm.sbo(0), "enable_sams_mapper");
                 builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.absAddr(SAMS_MAPPER_BOT)), null);
                 builder.emit(Asm.sbz(0), "disable_sams_mapper");
+            }
+            var restoreRegs = calleeSavedOffsets.keySet().stream()
+                .sorted(Comparator.reverseOrder()).toList();
+            for (int reg : restoreRegs) {
+                builder.emit(Asm.mov(
+                    Asm.idx(calleeSavedOffsets.get(reg), REG_FRAME), Asm.r(reg)), null);
             }
             builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.r(REG_STACK)), null);
             builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(REG_FRAME)), null);
@@ -3787,10 +3823,10 @@ public final class Tms9900CodeGenerator {
             if (cruBase == 0) {
                 cruInstruction.run();
             } else {
-                builder.emit(Asm.mov(Asm.r(12), Asm.r(13)), "save R12");
+                pushRegister(12);
                 builder.emit(Asm.li(12, cruBase), "set CRU base for bit " + bit);
                 cruInstruction.run();
-                builder.emit(Asm.mov(Asm.r(13), Asm.r(12)), "restore R12");
+                popInto(12);
             }
         }
 
