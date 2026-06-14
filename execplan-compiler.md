@@ -125,7 +125,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 ### Phase 9: Broader Compiler Optimizations
 
 - [x] Leaf function optimization: if a function makes no calls, avoid saving `R11`; if it has no locals, spills, or page-save needs, consider omitting the frame entirely.
-- [x] Frame elision: skip setting up `R8` as a frame pointer for simple functions that only use registers and do not need stack-addressed locals.
+- [x] Frame elision: skip setting up `R9` as a frame pointer for simple functions that only use registers and do not need stack-addressed locals.
 - [~] Precise callee-save analysis: compute per-function register usage and save/restore only the actually clobbered registers. `R11` skip done for leaf functions. `R12-R15` callee-save tracking is now done via `useCalleeSaved()` with pre-scan and depth counter for `R14` usage. Full `R2-R9` tracking deferred.
 - [x] Constant folding: fold compile-time expressions such as `2 + 3`, `4 * 8`, `x + 0`, `x * 1`, and `x && 0` before code generation.
 - [x] Constant propagation: propagate simple known local values, such as `int x = 5; return x + 1;`, into later expressions.
@@ -305,6 +305,19 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
     - Does not propagate globals or parameters (only locals).
     - Branches (if/while/for/switch) reset variables modified in any branch.
     - 15 new focused tests. All 197 tests pass.
+
+### 2026-06-13
+
+  - **Frame pointer migration: R8→R9.** Investigation of GCC assembly output (`../fcmd/objects/*.s`) confirmed that `tms9900-gcc` treats R0–R8 as caller-saved (volatile) and R9–R15 as callee-saved. Since the FC API dispatch (GCC-compiled code) may clobber any volatile register, the old frame pointer in R8 required 4 bytes of save/restore around every external call. Migrating the frame pointer to R9 (callee-saved in GCC) eliminates that overhead — R9 survives FC API dispatch without intervention.
+
+    Changes:
+    - `REG_FRAME = 9`, `REG_SCRATCH = 8` (swapped).
+    - `EXTERNAL_CALL_SAVED_REGISTERS` removed. No register save/restore needed at external call sites — GCC preserves R9, and R8 is scratch.
+    - `argSlotToRegister` maps slots 0-7 → R1-R8 (was skipping R8 for frame pointer).
+    - 8-argument FC API calls load arg 8 directly into R8, using R9 for dispatch with save/restore (rare path).
+    - `saveRegisters`/`restoreRegisters` helpers removed (no longer used).
+
+    Benefit: 4 bytes saved per FC API call (the most common operation in FC API-heavy programs). Simpler calling convention — R1-R8 are contiguous argument registers matching the documented FC ABI. Frame pointer lives in a register GCC guarantees to preserve. All 198 tests pass.
 
 ### 2026-06-08
 

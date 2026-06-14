@@ -93,16 +93,13 @@ public final class Tms9900CodeGenerator {
     private static final int REG_RESULT = 1;
     private static final int REG_WORK = 2;
     private static final int REG_TEMP = 3;
-    private static final int REG_FRAME = 8;
-    private static final int REG_SCRATCH = 9;
+    private static final int REG_FRAME = 9;
+    private static final int REG_SCRATCH = 8;
     private static final int REG_STACK = 10;
     private static final int REG_RETURN = 11;
     private static final int REG_SAMS = 12;
     private static final int REG_WORK2 = 14;
     private static final int REG_WORK3 = 15;
-    private static final int[] EXTERNAL_CALL_SAVED_REGISTERS = {
-        REG_FRAME
-    };
     private final ApiRegistry apiRegistry = new ApiRegistry();
     private final Map<AggregateKey, AggregateLayoutInfo> aggregateLayouts = new HashMap<>();
     private final Set<AggregateKey> aggregateLayoutInProgress = new HashSet<>();
@@ -3188,10 +3185,11 @@ public final class Tms9900CodeGenerator {
             return ref.name();
         }
 
-        /** Map a sequential argument slot to a physical register, skipping R8 (frame pointer).
-         *  Slots 0-6 → R1-R7, slot 7 → R9. */
+        /** Map a sequential argument slot to a physical register.
+         *  With R9 as frame pointer, R8 is free for arg slot 7.
+         *  Slots 0-7 → R1-R8. */
         private int argSlotToRegister(int slot) {
-            return slot < 7 ? REG_RESULT + slot : REG_SCRATCH;
+            return REG_RESULT + slot;
         }
 
         private void emitCall(CallIr call) {
@@ -3277,17 +3275,21 @@ public final class Tms9900CodeGenerator {
                             storageOffset += 2;
                         }
                     }
-                    if (call.arguments().size() == 8) {
+                    boolean hasEighthArg = call.arguments().size() == 8;
+                    int dispatchReg;
+                    if (hasEighthArg) {
                         builder.emit(Asm.mov(Asm.idx(storageOffset, REG_STACK), Asm.r(REG_SCRATCH)), "fc_api arg8");
-                    }
-                    saveRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
-                    if (call.arguments().size() == 8) {
-                        builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.r(REG_FRAME)), "fc_api arg8");
+                        dispatchReg = REG_FRAME;
+                        pushRegister(REG_FRAME);
+                    } else {
+                        dispatchReg = REG_SCRATCH;
                     }
                     builder.emit(Asm.li(REG_ORDINAL, importEntry.ordinal()), null);
-                    builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(REG_SCRATCH)), "fc_api dispatch pointer");
-                    builder.emit(Asm.bl(Asm.ind(REG_SCRATCH)), "fc_api");
-                    restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
+                    builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(dispatchReg)), "fc_api dispatch pointer");
+                    builder.emit(Asm.bl(Asm.ind(dispatchReg)), "fc_api");
+                    if (hasEighthArg) {
+                        popInto(REG_FRAME);
+                    }
                     if (stagedBytes > 0) {
                         builder.emit(Asm.ai(REG_STACK, stagedBytes), "drop call args");
                     }
@@ -3317,17 +3319,20 @@ public final class Tms9900CodeGenerator {
                     for (int i = 0; i < registerArguments; i++) {
                         popInto(argSlotToRegister(i));
                     }
+                    int dispatchReg;
                     if (call.arguments().size() == 8) {
                         popInto(REG_SCRATCH);
-                    }
-                    saveRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
-                    if (call.arguments().size() == 8) {
-                        builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.r(REG_FRAME)), "fc_api arg8");
+                        dispatchReg = REG_FRAME;
+                        pushRegister(REG_FRAME);
+                    } else {
+                        dispatchReg = REG_SCRATCH;
                     }
                     builder.emit(Asm.li(REG_ORDINAL, importEntry.ordinal()), null);
-                    builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(REG_SCRATCH)), "fc_api dispatch pointer");
-                    builder.emit(Asm.bl(Asm.ind(REG_SCRATCH)), "fc_api");
-                    restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
+                    builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(dispatchReg)), "fc_api dispatch pointer");
+                    builder.emit(Asm.bl(Asm.ind(dispatchReg)), "fc_api");
+                    if (call.arguments().size() == 8) {
+                        popInto(REG_FRAME);
+                    }
                 }
                 return;
             }
@@ -3350,10 +3355,8 @@ public final class Tms9900CodeGenerator {
                 for (int i = 0; i < call.arguments().size(); i++) {
                     popInto(argSlotToRegister(i));
                 }
-                saveRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
                 builder.emit(Asm.mov(Asm.absAddr(heapDispatch), Asm.r(REG_SCRATCH)), "heap dispatch " + call.functionName());
                 builder.emit(Asm.bl(Asm.ind(REG_SCRATCH)), call.functionName());
-                restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
                 return;
             }
 
@@ -3379,9 +3382,7 @@ public final class Tms9900CodeGenerator {
                     popInto(argSlotToRegister(i));
                 }
                 if (target.external()) {
-                    saveRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
                     builder.emit(Asm.bl(Asm.sym(call.functionName())), call.functionName());
-                    restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
                     return;
                 }
                 builder.emit(Asm.bl(Asm.sym(call.functionName())), null);
@@ -3425,9 +3426,7 @@ public final class Tms9900CodeGenerator {
             }
 
             if (target.external()) {
-                saveRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
                 builder.emit(Asm.bl(Asm.sym(call.functionName())), call.functionName());
-                restoreRegisters(EXTERNAL_CALL_SAVED_REGISTERS);
                 if (stagedBytes > 0) {
                     builder.emit(Asm.ai(REG_STACK, stagedBytes), "drop call args");
                 }
@@ -3858,18 +3857,6 @@ public final class Tms9900CodeGenerator {
 
         private void popInto(int register) {
             builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(register)), null);
-        }
-
-        private void saveRegisters(int[] registers) {
-            for (int register : registers) {
-                pushRegister(register);
-            }
-        }
-
-        private void restoreRegisters(int[] registers) {
-            for (int i = registers.length - 1; i >= 0; i--) {
-                popInto(registers[i]);
-            }
         }
 
         private boolean isVoid(IrType type) {

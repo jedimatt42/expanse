@@ -10,12 +10,12 @@ It is intentionally small. Only the parts needed for backend bring-up are fixed 
 
 - `R10` is the active stack pointer in the Force Command execution environment.
 - `R0` is restricted by instruction usage and should not be part of the normal parameter-passing set.
-- `R9` is the frame-pointer register used by `tms9900-gcc` generated Force Command code.
-- `tms9900-gcc` generated code may use `R1-R8` and `R12-R15` as general registers. R12-R15 are callee-saved — if a function uses them it saves and restores them before returning.
+- `R9` is the frame-pointer register used by this compiler.
+- `tms9900-gcc` generated code may use `R1-R8` and `R12-R15` as general registers. R12-R15 are callee-saved — if a function uses them it saves and restores them before returning. R9 is also callee-saved in GCC convention, making it a safe choice for our frame pointer.
 - Native function calls pass arguments starting at `R1`; version 1 compiler-generated internal calls currently support up to `R7`, while FC API imports may also use `R8`.
 - `R1` is the primary return-value register.
 - Version 1 generated integer values should be 16-bit.
-- External-call boundaries must treat `R8` as caller-saved when entering GCC-based Force Command code. R12-R15 are callee-saved: GCC preserves them across calls.
+- External-call boundaries must treat `R0-R8` as caller-saved when entering GCC-based Force Command code. R9-R15 are callee-saved: GCC preserves them across calls.
 
 These rules are the starting point for version 1 generated code.
 
@@ -49,11 +49,11 @@ These rules are the starting point for version 1 generated code.
 
 ### Register Save Policy
 
-- Generated internal calls treat `R1-R7` and `R9` as caller-saved.
-- Generated functions preserve `R8` as the frame pointer, restore `R10` to the caller-visible stack position, and preserve `R11` as the link register.
+- Generated internal calls treat `R1-R7` as caller-saved.
+- Generated functions preserve `R9` as the frame pointer, restore `R10` to the caller-visible stack position, and preserve `R11` as the link register.
 - Generated functions treat `R12-R15` as callee-saved. They are saved in the prologue and restored in the epilogue if the function uses them.
 - The current backend does not rely on `R12` in normal generated code. CRU built-in functions use R12 as the base address register; when `needsPageSave` is true, R12 is saved/restored in the prologue/epilogue.
-- FC API call sites save `R8` (the frame pointer) before dispatching through Force Command and restore it after the call returns. R12-R15 need not be saved — they are callee-saved registers in GCC convention and FCMD's BLWP usage always restores via RTWP.
+- FC API call sites do not need to save the frame pointer — R9 is callee-saved in GCC convention and survives FC API dispatch. R0-R8 are caller-saved in GCC and may be clobbered, but the compiler uses R8 only as scratch. R12-R15 need not be saved — they are callee-saved registers in GCC convention and FCMD's BLWP usage always restores via RTWP.
 
 ### Scalar Type Representation in Registers
 
@@ -66,10 +66,10 @@ These rules are the starting point for version 1 generated code.
 
 ### Stack Frame Layout
 
-- After the function prologue, `R8` points at the base of the current frame.
-- `0(R8)` holds the caller frame pointer value that must be restored in the epilogue.
-- Parameters are copied from argument registers into positive offsets from `R8`.
-- Locals follow the parameter area at higher positive offsets from `R8`.
+- After the function prologue, `R9` points at the base of the current frame.
+- `0(R9)` holds the caller frame pointer value that must be restored in the epilogue.
+- Parameters are copied from argument registers into positive offsets from `R9`.
+- Locals follow the parameter area at higher positive offsets from `R9`.
 - `char` storage may occupy one byte, while word-sized values use two bytes.
 - The total frame size is rounded up to an even byte count so `R10` stays word-aligned for pushes, pops, and word loads/stores.
 
@@ -85,7 +85,7 @@ These rules are the starting point for version 1 generated code.
 
 - `extern` Force Command API calls should place arguments starting at `R1` unless a specific API requires a documented special case.
 - Pointer arguments are native 16-bit addresses.
-- R8 (the frame pointer) must be saved around external calls — the FC API dispatch may clobber it. R12-R15 need not be preserved: they are callee-saved registers in GCC convention and FCMD's BLWP usage always restores via RTWP.
+- The frame pointer (R9) is callee-saved in GCC convention so no save/restore is needed around FC API dispatch. R0-R8 are caller-saved and may be clobbered — the compiler uses R8 as a scratch register and does not rely on it across the call boundary. R12-R15 need not be preserved: they are callee-saved registers in GCC convention and FCMD's BLWP usage always restores via RTWP.
 - For `handle`-typed arguments, the compiler calls `__deref_handle` (dispatch at `0x2036`) on each handle during the argument push sequence and passes the resident 16-bit data address instead of the handle struct address. A compile-time error is raised if a single FC API call receives more than 2 `handle` arguments, enforced by the 2-slot SAMS heap LRU limit (heap windows at `0xE000` and `0xF000`). Non-handle arguments are passed normally.
 
 ## Deferred ABI Extensions

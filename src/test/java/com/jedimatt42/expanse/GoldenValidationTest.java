@@ -123,9 +123,9 @@ class GoldenValidationTest {
 
         int size = main.instructions().size();
         assertEquals("MOV", main.instructions().get(size - 5).mnemonic());
-        assertEquals(List.of("R8", "R10"), main.instructions().get(size - 5).operands());
+        assertEquals(List.of("R9", "R10"), main.instructions().get(size - 5).operands());
         assertEquals("MOV", main.instructions().get(size - 4).mnemonic());
-        assertEquals(List.of("*R10+", "R8"), main.instructions().get(size - 4).operands());
+        assertEquals(List.of("*R10+", "R9"), main.instructions().get(size - 4).operands());
         assertEquals("INCT", main.instructions().get(size - 3).mnemonic());
         assertEquals(List.of("R10"), main.instructions().get(size - 3).operands());
         assertEquals("MOV", main.instructions().get(size - 2).mnemonic());
@@ -282,14 +282,11 @@ class GoldenValidationTest {
             .findFirst()
             .orElseThrow();
 
-        // R8 (frame pointer) is saved/restored around external calls — FC API dispatch may clobber it
+        // R9 (frame pointer) is callee-saved by GCC, so it survives FC API dispatch without save/restore
         assertContainsSequence(main, List.of(
-            instruction("DECT", "R10"),
-            instruction("MOV", "R8", "*R10"),
             instruction("LI", "R0", ">0001"),
-            instruction("MOV", "@>2000", "R9"),
-            instruction("BL", "*R9"),
-            instruction("MOV", "*R10+", "R8")
+            instruction("MOV", "@>2000", "R8"),
+            instruction("BL", "*R8")
         ));
     }
 

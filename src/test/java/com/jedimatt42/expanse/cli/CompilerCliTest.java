@@ -61,8 +61,8 @@ class CompilerCliTest {
         String dump = output.toString(StandardCharsets.UTF_8);
         assertTrue(dump.contains("module entryOffset=0x0000"));
         assertTrue(dump.contains("fc_term_puts ordinal=1"));
-        assertTrue(dump.contains("MOV @>2000, R9 ; fc_api dispatch pointer"));
-        assertTrue(dump.contains("BL *R9 ; fc_api"));
+        assertTrue(dump.contains("MOV @>2000, R8 ; fc_api dispatch pointer"));
+        assertTrue(dump.contains("BL *R8 ; fc_api"));
         assertTrue(dump.contains("\"hi\\n\""));
     }
 

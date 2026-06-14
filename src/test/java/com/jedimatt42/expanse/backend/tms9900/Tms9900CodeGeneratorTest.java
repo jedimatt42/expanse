@@ -44,21 +44,18 @@ class Tms9900CodeGeneratorTest {
         assertStartsWith(main, List.of(
             instruction("AI", "R10", ">FFFA"),
             instruction("MOV", "R11", "@>0004(R10)"),
-            instruction("MOV", "R8", "*R10"),
-            instruction("MOV", "R10", "R8")
+            instruction("MOV", "R9", "*R10"),
+            instruction("MOV", "R10", "R9")
         ));
         assertContainsSequence(main, List.of(
-            instruction("DECT", "R10"),
-            instruction("MOV", "R8", "*R10"),
             instruction("LI", "R0", ">0001"),
-            instruction("MOV", "@>2000", "R9"),
-            instruction("BL", "*R9"),
-            instruction("MOV", "*R10+", "R8")
+            instruction("MOV", "@>2000", "R8"),
+            instruction("BL", "*R8")
         ));
         // frameSize=4, epilogue skips R11 restore area with INCT R10
         assertEndsWith(main, List.of(
-            instruction("MOV", "R8", "R10"),
-            instruction("MOV", "*R10+", "R8"),
+            instruction("MOV", "R9", "R10"),
+            instruction("MOV", "*R10+", "R9"),
             instruction("INCT", "R10"),
             instruction("MOV", "*R10+", "R11"),
             instruction("B", "*R11")
@@ -137,19 +134,19 @@ class Tms9900CodeGeneratorTest {
         // helper has used param, no calls → leaf with frame
         assertStartsWith(helper, List.of(
             instruction("AI", "R10", ">FFFC"),
-            instruction("MOV", "R8", "*R10")
+            instruction("MOV", "R9", "*R10")
         ));
         assertEndsWith(helper, List.of(
-            instruction("MOV", "R8", "R10"),
-            instruction("MOV", "*R10+", "R8"),
+            instruction("MOV", "R9", "R10"),
+            instruction("MOV", "*R10+", "R9"),
             instruction("INCT", "R10"),
             instruction("B", "*R11")
         ));
         assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("BL") && instruction.operands().equals(List.of("@helper"))));
-        // main has unused param, makes call → non-leaf with frameSize=2 (saved R8 only)
+        // main has unused param, makes call → non-leaf with frameSize=2 (saved R9 only)
         assertEndsWith(main, List.of(
-            instruction("MOV", "R8", "R10"),
-            instruction("MOV", "*R10+", "R8"),
+            instruction("MOV", "R9", "R10"),
+            instruction("MOV", "*R10+", "R9"),
             instruction("MOV", "*R10+", "R11"),
             instruction("B", "*R11")
         ));
@@ -171,10 +168,9 @@ class Tms9900CodeGeneratorTest {
             instruction("MOV", "*R10+", "R5"),
             instruction("MOV", "*R10+", "R6"),
             instruction("MOV", "*R10+", "R7"),
-            instruction("MOV", "*R10+", "R9"),
+            instruction("MOV", "*R10+", "R8"),
             instruction("DECT", "R10"),
-            instruction("MOV", "R8", "*R10"),
-            instruction("MOV", "R9", "R8"),
+            instruction("MOV", "R9", "*R10"),
             instruction("LI", "R0", ">00C8"),
             instruction("MOV", "@>2000", "R9"),
             instruction("BL", "*R9")
@@ -192,7 +188,7 @@ class Tms9900CodeGeneratorTest {
         assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("MPY")));
         assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("DIV")));
         assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("A")));
-        assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("MOV") && instruction.operands().contains("*R9")));
+        assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("MOV") && instruction.operands().contains("*R8")));
     }
 
     @Test
@@ -364,8 +360,8 @@ class Tms9900CodeGeneratorTest {
         Tms9900Module module = generator.generate(new ModuleIr(List.of(mainFunc), List.of()));
         Tms9900Module.NativeFunction main = function(module, "main");
         assertContainsSequence(main, List.of(
-            instruction("MOV", "@>2038", "R9"),
-            instruction("BL", "*R9")
+            instruction("MOV", "@>2038", "R8"),
+            instruction("BL", "*R8")
         ));
     }
 
@@ -389,8 +385,8 @@ class Tms9900CodeGeneratorTest {
         Tms9900Module module = generator.generate(new ModuleIr(List.of(mainFunc), List.of()));
         Tms9900Module.NativeFunction main = function(module, "main");
         assertContainsSequence(main, List.of(
-            instruction("MOV", "@>203C", "R9"),
-            instruction("BL", "*R9")
+            instruction("MOV", "@>203C", "R8"),
+            instruction("BL", "*R8")
         ));
     }
 
@@ -411,8 +407,8 @@ class Tms9900CodeGeneratorTest {
         Tms9900Module module = generator.generate(new ModuleIr(List.of(mainFunc), List.of()));
         Tms9900Module.NativeFunction main = function(module, "main");
         assertContainsSequence(main, List.of(
-            instruction("MOV", "@>203A", "R9"),
-            instruction("BL", "*R9")
+            instruction("MOV", "@>203A", "R8"),
+            instruction("BL", "*R8")
         ));
     }
 
@@ -462,12 +458,12 @@ class Tms9900CodeGeneratorTest {
         Tms9900Module.NativeFunction second = function(module, "second");
         Tms9900Module.NativeFunction main = function(module, "main");
 
-        // param x unused, param y referenced → only y is stored, at offset 2 (after saved R8)
+        // param x unused, param y referenced → only y is stored, at offset 2 (after saved R9)
         assertContainsSequence(second, List.of(
-            instruction("MOV", "*R2", "@>0002(R8)"),
-            instruction("MOV", "@>0002(R2)", "@>0004(R8)"),
-            instruction("MOV", "@>0004(R2)", "@>0006(R8)"),
-            instruction("MOV", "@>0006(R2)", "@>0008(R8)")
+            instruction("MOV", "*R2", "@>0002(R9)"),
+            instruction("MOV", "@>0002(R2)", "@>0004(R9)"),
+            instruction("MOV", "@>0004(R2)", "@>0006(R9)"),
+            instruction("MOV", "@>0006(R2)", "@>0008(R9)")
         ));
         assertContainsSequence(main, List.of(
             instruction("MOV", "R10", "R1"),
