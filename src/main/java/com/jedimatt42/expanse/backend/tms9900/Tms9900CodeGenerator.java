@@ -2466,22 +2466,33 @@ public final class Tms9900CodeGenerator {
             }
         if (expression instanceof PostfixIr postfix) {
             IrType rawType = lvalueType(postfix.operand());
-            emitAddress(postfix.operand());
+            ExpressionIr operand = postfix.operand();
+            if (operand instanceof ReferenceIr ref && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)) {
+                IrType storageType = ref.kind() == ReferenceKind.PARAMETER ? parameterStorageType(ref.type()) : ref.type();
+                int offset = ref.kind() == ReferenceKind.LOCAL ? localOffsets.get(ref.name()) : parameterOffsets.get(ref.name());
+                loadFromFrame(storageType, offset);
+                pushResult();
+                if (isPointerLike(rawType)) {
+                    int increment = storageSize(elementType(rawType));
+                    builder.emit(Asm.ai(REG_RESULT,
+                        postfix.operator().equals("++") ? increment : -increment), null);
+                } else if (postfix.operator().equals("++")) {
+                    builder.emit(Asm.inc(Asm.r(REG_RESULT)), null);
+                } else {
+                    builder.emit(Asm.dec(Asm.r(REG_RESULT)), null);
+                }
+                emitStoreToFrame(storageType, REG_RESULT, offset);
+                popInto(REG_RESULT);
+                return;
+            }
+            emitAddress(operand);
             builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
             emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
             pushResult();
             if (isPointerLike(rawType)) {
                 int increment = storageSize(elementType(rawType));
-                if (increment == 1) {
-                    if (postfix.operator().equals("++")) {
-                        builder.emit(Asm.inc(Asm.r(REG_RESULT)), null);
-                    } else {
-                        builder.emit(Asm.dec(Asm.r(REG_RESULT)), null);
-                    }
-                    } else {
-                    builder.emit(Asm.ai(REG_RESULT,
-                        postfix.operator().equals("++") ? increment : -increment), null);
-                }
+                builder.emit(Asm.ai(REG_RESULT,
+                    postfix.operator().equals("++") ? increment : -increment), null);
             } else {
                 if (postfix.operator().equals("++")) {
                     builder.emit(Asm.inc(Asm.r(REG_RESULT)), null);
@@ -2551,7 +2562,24 @@ public final class Tms9900CodeGenerator {
                 }
             case "++", "--" -> {
                 IrType rawType = lvalueType(unary.operand());
-                emitAddress(unary.operand());
+                ExpressionIr operand = unary.operand();
+                if (operand instanceof ReferenceIr ref && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)) {
+                    IrType storageType = ref.kind() == ReferenceKind.PARAMETER ? parameterStorageType(ref.type()) : ref.type();
+                    int offset = ref.kind() == ReferenceKind.LOCAL ? localOffsets.get(ref.name()) : parameterOffsets.get(ref.name());
+                    loadFromFrame(storageType, offset);
+                    if (isPointerLike(rawType)) {
+                        int increment = storageSize(elementType(rawType));
+                        builder.emit(Asm.ai(REG_RESULT,
+                            unary.operator().equals("++") ? increment : -increment), null);
+                    } else if (unary.operator().equals("++")) {
+                        builder.emit(Asm.inc(Asm.r(REG_RESULT)), null);
+                    } else {
+                        builder.emit(Asm.dec(Asm.r(REG_RESULT)), null);
+                    }
+                    emitStoreToFrame(storageType, REG_RESULT, offset);
+                    break;
+                }
+                emitAddress(operand);
                 builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
                 emitLoadFromAddress(rawType, REG_SCRATCH, REG_RESULT);
                 if (isPointerLike(rawType)) {
@@ -3253,6 +3281,16 @@ public final class Tms9900CodeGenerator {
                 popInto(REG_FRAME);
                 return;
             }
+            if (assignment.operator().equals("=")
+                && assignment.target() instanceof ReferenceIr ref
+                && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)) {
+                emitExpression(assignment.value());
+                IrType storageType = ref.kind() == ReferenceKind.PARAMETER ? parameterStorageType(ref.type()) : ref.type();
+                int offset = ref.kind() == ReferenceKind.LOCAL ? localOffsets.get(ref.name()) : parameterOffsets.get(ref.name());
+                emitStoreToFrame(storageType, REG_RESULT, offset);
+                return;
+            }
+
             emitAddress(assignment.target());
             pushResult();
 
@@ -3606,11 +3644,17 @@ public final class Tms9900CodeGenerator {
                 emitAddress(reference);
                 return;
             }
+            if (reference.kind() == ReferenceKind.LOCAL) {
+                loadFromFrame(reference.type(), localOffsets.get(reference.name()));
+                return;
+            }
+            if (reference.kind() == ReferenceKind.PARAMETER) {
+                loadFromFrame(parameterStorageType(reference.type()), parameterOffsets.get(reference.name()));
+                return;
+            }
             emitAddress(reference);
             builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
-            emitLoadFromAddress(reference.kind() == ReferenceKind.PARAMETER
-                ? parameterStorageType(reference.type())
-                : reference.type(), REG_SCRATCH, REG_RESULT);
+            emitLoadFromAddress(reference.type(), REG_SCRATCH, REG_RESULT);
         }
 
         private void emitIndexedValue(IndexIr index) {
@@ -3663,6 +3707,16 @@ public final class Tms9900CodeGenerator {
                 popDoubleInto(REG_RESULT);
                 emitStoreToAddress(type, REG_SCRATCH, REG_RESULT);
                 return;
+            }
+            if (target instanceof ReferenceIr ref) {
+                if (ref.kind() == ReferenceKind.LOCAL) {
+                    emitStoreToFrame(type, REG_RESULT, localOffsets.get(ref.name()));
+                    return;
+                }
+                if (ref.kind() == ReferenceKind.PARAMETER) {
+                    emitStoreToFrame(parameterStorageType(ref.type()), REG_RESULT, parameterOffsets.get(ref.name()));
+                    return;
+                }
             }
             pushResult();
             emitAddress(target);
@@ -3796,6 +3850,22 @@ public final class Tms9900CodeGenerator {
                 return;
             }
             builder.emit(Asm.mov(Asm.r(sourceRegister), Asm.idx(frameOffset, REG_FRAME)), null);
+        }
+
+        private void loadFromFrame(IrType type, int frameOffset) {
+            if (isByteSized(type)) {
+                builder.emit(Asm.movb(Asm.idx(frameOffset, REG_FRAME), Asm.r(REG_RESULT)), null);
+                builder.emit(Asm.srl(REG_RESULT, 8), null);
+                return;
+            }
+            if (isDouble(type)) {
+                builder.emit(Asm.mov(Asm.idx(frameOffset, REG_FRAME), Asm.r(REG_RESULT)), null);
+                builder.emit(Asm.mov(Asm.idx(frameOffset + 2, REG_FRAME), Asm.r(REG_RESULT + 1)), null);
+                builder.emit(Asm.mov(Asm.idx(frameOffset + 4, REG_FRAME), Asm.r(REG_RESULT + 2)), null);
+                builder.emit(Asm.mov(Asm.idx(frameOffset + 6, REG_FRAME), Asm.r(REG_RESULT + 3)), null);
+                return;
+            }
+            builder.emit(Asm.mov(Asm.idx(frameOffset, REG_FRAME), Asm.r(REG_RESULT)), null);
         }
 
         private void emitCast(IrType fromType, IrType toType) {

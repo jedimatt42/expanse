@@ -287,6 +287,22 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 ### 2026-06-13
 
+  - **Phase 9: Indexed frame addressing for local/parameter access.** Replaced the 4-instruction address-compute-and-dereference sequence (`MOV R9,R1; AI R1,offset; MOV R1,R8; MOV *R8,R1`) with single-instruction TMS9900 indexed addressing (`MOV @offset(R9), R1`) for all local/parameter variable access. Applied to five code paths:
+
+    **`emitReferenceValue`** — reads of local/param values now emit `MOV @offset(R9), R1` (or `MOVB` + `SRL` for `char`) instead of computing the address in a scratch register. Saves 3 instructions (6 bytes) per scalar local/param read.
+
+    **`storeLValue`** — writes to local/param targets now emit `MOV R1, @offset(R9)` (or `MOVB` for `char`) via `emitStoreToFrame`. Saves 4 instructions (8 bytes) per scalar local/param write by eliminating pushResult/emitAddress/popInto/emitStoreToAddress.
+
+    **`emitAssignment`** — simple assignment `x = value` for local/param targets now bypasses address computation entirely, emitting `emitExpression(value)` + `emitStoreToFrame`. Saves 3 instructions (6 bytes).
+
+    **PostfixIr `++`/`--`** — postfix increment/decrement now detects local/param operands and uses `loadFromFrame` + `emitStoreToFrame` directly. Saves 4 instructions (8 bytes) per postfix operation.
+
+    **UnaryIr prefix `++`/`--`** — prefix increment/decrement uses the same direct frame access pattern. Saves 4 instructions (8 bytes) per prefix operation.
+
+    New helper `loadFromFrame(IrType, int offset)` mirrors the existing `emitStoreToFrame` with the TMS9900 `@offset(R9)` indexed addressing mode. Handles `char` (byte), `int`/pointer (word), and `double` (4-word) types.
+
+    Impact: `vdp_memcpy` in `examples/mouse.xfc` shrank from 338 bytes to 282 bytes (17% further, 46% total) — the loop body now loads/stores `cnt` and `src` via single indexed instructions. All 209 tests pass.
+
   - **Phase 9: Strength reduction for multiply/divide/modulo by powers of two.** Three optimization passes added to `Tms9900CodeGenerator.FunctionEmitter`:
 
     **`tryEmitStrengthReducedBinary`** — checked in `emitBinary()` before the normal operand evaluation path. For `x * 2^k`, emits `SLA Rx, k` instead of the full `MPY` + sign-fixup sequence (~6 instructions → 1). For `x / 2^k` on unsigned types, emits `SRL Rx, k`; on signed int, emits the branchless correction `(x + ((x>>15) & (2^k-1))) >> k` (~25 instructions → 5). For `x % 2^k` on unsigned types, emits `ANDI Rx, mask`; on signed int, emits a branch with `ANDI` + conditional adjustment (~25 instructions → 8).
