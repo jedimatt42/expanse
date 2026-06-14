@@ -20,8 +20,11 @@ int spritePatternAddr;
 void vdp_memcpy(int addr, char* src, int cnt) {
     char* vdpwa = (char*)0x8C02;
     char* vdpwd = (char*)0x8C00;
-    *vdpwa = addr - (addr / 256) * 256;
-    *vdpwa = addr / 256 + 0x40;
+    // write lo byte
+    *vdpwa = addr & 0x00FF;
+    // write hi byte with write flag
+    *vdpwa = ((addr & 0xFF00) >> 8) | 0x40;
+    
     while (cnt-- > 0) {
         // Note: for every write to vdpwd, the vdpwa register auto increments.
         *vdpwd = *src++;
