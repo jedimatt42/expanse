@@ -33,7 +33,16 @@ public final class Asm {
     }
 
     public static Statement mov(Tms9900Assembler.Operand source, Tms9900Assembler.Operand destination) {
+        if (source instanceof Tms9900Assembler.RegisterOperand srcReg
+            && destination instanceof Tms9900Assembler.RegisterOperand dstReg
+            && srcReg.register() == dstReg.register()) {
+            return empty();
+        }
         return dual(Tms9900Assembler.Mnemonic.MOV, source, destination);
+    }
+
+    public static Statement empty() {
+        return new Statement("NOP", List.of(), new Tms9900Assembler.EncodedInstruction(List.of(), List.of()));
     }
 
     public static Statement movb(Tms9900Assembler.Operand source, Tms9900Assembler.Operand destination) {

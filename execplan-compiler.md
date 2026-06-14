@@ -130,16 +130,68 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Constant folding: fold compile-time expressions such as `2 + 3`, `4 * 8`, `x + 0`, `x * 1`, and `x && 0` before code generation.
 - [x] Constant propagation: propagate simple known local values, such as `int x = 5; return x + 1;`, into later expressions.
 - [x] Unreachable code detection: emit a compile-time error for unreachable statements after `return`, `break`, and `continue` instead of silently removing them.
-- [ ] Branch cleanup: remove branches to the immediately following label, collapse jump-to-jump chains, and invert conditions where that removes unnecessary unconditional branches.
 - [x] Instruction-selection peepholes: `DECT Rn`, `CLR Rn`, `INC`/`DEC`/`INCT` emitted instead of `AI`/`LI` equivalents.
-- [ ] Redundant move removal: remove `MOV Rn, Rn` and eliminate back-to-back moves that cancel each other or are overwritten before use.
-- [ ] Stack adjustment folding: combine adjacent `AI R10, -n` / `AI R10, +m` adjustments where safe, especially around temporary expression saves.
 - [x] Expression temporary reduction: avoid stack save/restore when simple expression operands can remain in registers. Binary left operands save to `R14` instead of the stack (with fallback for recursion). Single-argument calls no longer push/pop R1 — the argument is already in the correct register.
 - [x] Strength reduction: replace multiply/divide by powers of two with shifts where signedness semantics allow it.
 - [x] Compare simplification: avoid materializing boolean values when a branch can consume the comparison directly.
-- [ ] Local copy propagation: after copies such as `MOV R1, R2`, reuse the available register directly when safe instead of emitting extra shuffles.
-- [ ] Common literal/global address reuse: keep frequently reused literal or global addresses in a scratch register within a function when profitable. `R14`/`R15` are now available as callee-saved candidates — they survive FC API dispatch without extra save/restore at call sites.
 - [x] Cross-bank call cleanup: avoid trampoline setup when final bank assignment shows the caller and callee are in the same bank, and verify whether the current backend already does this.
+
+### Phase 9: R1 Detour Elimination & Peephole Passes
+
+Deferred items from the original Broader Compiler Optimizations phase (branch cleanup, redundant move removal,
+stack adjustment folding, local copy propagation, common literal reuse) are now addressed by two new
+parallel optimization tracks. See `docs/emission-time-optimizations.md` and `docs/peephole-optimizer.md`
+for full design detail.
+
+**Path A — Smarter emission-time fixes** (`docs/emission-time-optimizations.md`)
+
+Targeted, low-risk changes in `Tms9900CodeGenerator.FunctionEmitter` to avoid generating wasteful
+R1-through patterns at the source. No new pass — just smarter code emission.
+
+- [x] Binary left-operand R1 detour: when the left operand of a binary expression is a register-allocated
+      variable or a simple local/param reference, load it directly to R14 instead of going through
+      `REG_RESULT` (R1). Eliminates `MOV R4,R1; MOV R1,R14` → `MOV R4,R14`.
+- [x] Comparison left-operand R1 detour: in `emitBranchIfZero`, when the comparison left operand is a
+      register-allocated variable, load it directly to R2 instead of R1→stack→R2. Eliminates
+      `MOV R4,R1; push; emitRight; pop R2` → `MOV R4,R2; emitRight; C R1,R2`.
+- [x] Assignment value detour: in `emitAssignment` for register-allocated targets, skip the R1 round-trip
+      when the value is already computed in a register that can be moved directly.
+- [x] Postfix inc/dec detour: in postfix `++`/`--` for register-allocated variables, avoid loading to R1
+      then saving to stack — load to stack directly.
+- [x] Prefix inc/dec detour: in prefix `++`/`--` on register-allocated variables, operate on the register
+      directly without going through R1 _(already optimal — no change needed)._
+- [x] `Asm.mov` self-move guard: add register-operand identity check to `Asm.mov()` to suppress
+      `MOV Rn,Rn` at the source.
+- [x] Comparison right-operand load: when the right operand of a `emitBranchIfZero` comparison is a
+      register-allocated value, load it into R2 directly without the push/pop pair
+      _(covered by comparison left-operand detour — no separate change needed)._
+
+**Path B — Post-generation peephole optimizer** (`docs/peephole-optimizer.md`)
+
+A general optimization pass that runs on the `FunctionBuilder`'s decoded instruction sequence
+between emission and `finalize()`. Catches patterns missed by emission-time fixes, handles
+arbitrary instruction sequences, and subsumes all previously deferred peephole items.
+
+- [ ] Design and document the peephole pass architecture (instruction decode, basic-block boundaries,
+      dataflow state, rewrite rules).
+- [ ] Implement instruction decoder: reconstruct structured `DecodedInstruction` records from raw word
+      arrays using mnemonic boundaries from `InstructionSeed`.
+- [ ] Implement basic-block analysis: compute block boundaries from label positions and branch
+      instructions.
+- [ ] Implement local copy propagation within basic blocks: forward-track register assignments,
+      substitute available copies into later operands.
+- [ ] Implement dead-store elimination: backward-track register liveness, remove stores whose target
+      is dead before the next use.
+- [ ] Implement redundant move elimination: `MOV Ra,Rb; MOV Rb,Rc` → `MOV Ra,Rc` when Rb dies; identity
+      swap `MOV Ra,Rb; MOV Rb,Ra` → eliminate both.
+- [ ] Implement branch cleanup: `JMP L; L:` elimination, jump-to-jump chain collapsing.
+- [ ] Implement stack adjustment folding: combine adjacent `AI R10,-N; AI R10,+M` into single
+      `AI R10,N-M` where safe.
+- [ ] Implement re-encoding: optimized `DecodedInstruction` list → new `words` array + updated
+      `InstructionSeed` list + adjusted label offsets.
+- [ ] Integration: call `optimize()` in `FunctionBuilder.finalize()` before patch resolution.
+- [ ] Testing: unit tests for each rewrite rule; golden tests for end-to-end output reduction.
+- [ ] Emulator validation: verify all examples produce the same output under MAME.
 
 ### Phase 10: Extending built-ins and the FC API
 
@@ -375,6 +427,51 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
     **Single-argument call push/pop elimination:** For function calls with exactly one argument, the `pushResult()`/`popInto(R1)` pair was redundant — the argument is already in R1 and that's where it belongs. All three call paths (internal/external, FC API, heap intrinsics) now skip the save/restore when `argc == 1`. Saves 2 instructions (4 bytes) per single-argument call.
 
     All 200+ tests pass.
+
+### 2026-06-14 (continued)
+
+  - **Phase 9: R1 Detour Elimination & Peephole Passes planned.** Two parallel optimization tracks
+    designed to eliminate wasteful R1-through patterns in the code generator and add a general
+    post-generation peephole optimizer. Deferred items (branch cleanup, redundant move removal,
+    stack adjustment folding, local copy propagation, common literal reuse) are subsumed by the
+    two-path approach. Full design docs at `docs/emission-time-optimizations.md` and
+    `docs/peephole-optimizer.md`.
+
+    **Path A — Smarter emission-time fixes:** Targeted changes in `FunctionEmitter` to avoid
+    generating wasteful `MOV R4,R1; MOV R1,R14` patterns at the source. Covers binary left-operand
+    loads, comparison operand setup, assignment value moves, postfix/prefix inc/dec, and self-move
+    suppression in `Asm.mov()`.
+
+    **Path B — Post-generation peephole optimizer:** A general pass running on the decoded
+    instruction sequence between emission and `finalize()`. Implements instruction decoding,
+    basic-block analysis, local copy propagation, dead-store elimination, redundant move removal,
+    branch cleanup, and stack adjustment folding.
+
+  - **Path A (Emission-Time Optimizations) implemented.** Five emission-time fixes applied
+    to `FunctionEmitter` and `Asm.java`:
+
+    **Binary left-operand R1 detour** (`emitBinary`): When the left operand is a register-allocated
+    variable, an integer/boolean literal, or a frame-based local/param, load it directly to R14
+    instead of going through R1. Eliminates `MOV R4,R1; MOV R1,R14` → `MOV R4,R14`.
+
+    **Comparison left-operand R2 detour** (`emitBranchIfZero`): When the comparison left operand
+    is a register-allocated variable or frame-based local/param, load it directly to R2 instead
+    of R1→stack→R2. Eliminates the push/pop pair (2 instructions, 4 bytes) per comparison.
+
+    **Assignment value detour** (`emitAssignment`): When the right-hand side of a simple assignment
+    (`=`) is a register-allocated variable and the target is also register-allocated, emit `MOV Rsrc,Rdst`
+    directly instead of `MOV Rsrc,R1; MOV R1,Rdst`. Handles the same-register case via the self-move
+    guard (no-op).
+
+    **Postfix inc/dec detour** (`PostfixIr`): Changed from `MOV Rreg,R1; pushResult()` to
+    `pushRegister(reg)` — saves the old value directly from the register to the stack, eliminating
+    the `MOV Rreg,R1` detour. Saves 1 instruction (2 bytes) per postfix inc/dec on register-allocated
+    variables.
+
+    **Self-move guard** (`Asm.mov`): Added `if (src instanceof RegisterOperand && dst instanceof RegisterOperand && same register) return empty()`. The `empty()` statement has zero encoded words,
+    and `FunctionBuilder.emit()` skips it. `FunctionBuilder.emit()` updated with an empty-word guard.
+
+    All 220+ tests pass.
 
 ### 2026-06-13
 

@@ -1,6 +1,8 @@
 package com.jedimatt42.expanse.backend.tms9900;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -385,5 +387,18 @@ class AsmTest {
     }
 
     private record PatchExpectation(Tms9900Assembler.PatchKind kind, int wordOffset, String symbol, int labelId) {
+    }
+
+    @Test
+    void selfMoveReturnsEmptyStatement() {
+        Asm.Statement stmt = Asm.mov(Asm.r(4), Asm.r(4));
+        assertTrue(stmt.encoded().words().isEmpty(), "MOV R4,R4 should produce empty instruction");
+    }
+
+    @Test
+    void movSameRegisterButDifferentOperandTypesEmitsInstruction() {
+        // MOV *R4,R4 is a valid instruction (memory-to-register) and should NOT be elided
+        Asm.Statement stmt = Asm.mov(Asm.ind(4), Asm.r(4));
+        assertFalse(stmt.encoded().words().isEmpty(), "MOV *R4,R4 should emit an instruction");
     }
 }

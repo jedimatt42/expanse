@@ -691,4 +691,101 @@ class Tms9900CodeGeneratorTest {
         assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("STCR")),
             "Should emit STCR for cru_read");
     }
+
+    // --- Path A emission-time optimization tests ---
+
+    @Test
+    void binaryLeftRegisterVarLoadsDirectlyToR14() {
+        Tms9900Module module = generate("int f(int a, int b) { return a + b; }");
+        Tms9900Module.NativeFunction f = function(module, "f");
+        assertContainsSequence(f, List.of(
+            instruction("MOV", "R4", "R14"),
+            instruction("MOV", "R5", "R1"),
+            instruction("MOV", "R14", "R2"),
+            instruction("A", "R2", "R1")
+        ));
+        assertDoesNotContainSequence(f, List.of(
+            instruction("MOV", "R4", "R1"),
+            instruction("MOV", "R1", "R14")
+        ));
+    }
+
+    @Test
+    void binaryLeftIntegerLiteralLoadsDirectlyToR14() {
+        Tms9900Module module = generate("int f(int a) { return 42 + a; }");
+        Tms9900Module.NativeFunction f = function(module, "f");
+        assertContainsSequence(f, List.of(
+            instruction("LI", "R14", ">002A"),
+            instruction("MOV", "R4", "R1"),
+            instruction("MOV", "R14", "R2"),
+            instruction("A", "R2", "R1")
+        ));
+    }
+
+    @Test
+    void comparisonLeftRegisterVarLoadsDirectlyToR2() {
+        Tms9900Module module = generate(
+            "int f(int a, int b) { if (a > b) return 1; return 0; }"
+        );
+        Tms9900Module.NativeFunction f = function(module, "f");
+        assertContainsSequence(f, List.of(
+            instruction("MOV", "R4", "R2"),
+            instruction("MOV", "R5", "R1"),
+            instruction("C", "R1", "R2")
+        ));
+        assertDoesNotContainSequence(f, List.of(
+            instruction("AI", "R10", ">FFFE"),
+            instruction("MOV", "R1", "*R10"),
+            instruction("MOV", "R5", "R1"),
+            instruction("MOV", "*R10+", "R2")
+        ));
+    }
+
+    @Test
+    void assignmentFromRegisterVarUsesDirectMove() {
+        Tms9900Module module = generate("int f(int a, int b) { int x; int y; x = a; y = b; return x + y; }");
+        Tms9900Module.NativeFunction f = function(module, "f");
+        // a is in R4, x is in R6 → direct MOV R4, R6
+        // b is in R5, y is in R7 → direct MOV R5, R7
+        assertContainsSequence(f, List.of(
+            instruction("MOV", "R4", "R6"),
+            instruction("MOV", "R5", "R7")
+        ));
+    }
+
+    @Test
+    void postfixIncDecSavesDirectlyFromRegister() {
+        Tms9900Module module = generate("int f(int a) { a++; return a; }");
+        Tms9900Module.NativeFunction f = function(module, "f");
+        // Should push R4 directly, not MOV R4,R1 then push
+        assertContainsSequence(f, List.of(
+            instruction("DECT", "R10"),
+            instruction("MOV", "R4", "*R10"),
+            instruction("INC", "R4"),
+            instruction("MOV", "*R10+", "R1")
+        ));
+        // Should NOT have MOV R4,R1 before the stack push
+        assertDoesNotContainSequence(f, List.of(
+            instruction("MOV", "R4", "R1"),
+            instruction("DECT", "R10")
+        ));
+    }
+
+    // --- assertion helpers ---
+
+    private static void assertDoesNotContainSequence(Tms9900Module.NativeFunction function, List<List<String>> unexpected) {
+        List<List<String>> actual = function.instructions().stream().map(Tms9900CodeGeneratorTest::instructionShape).toList();
+        for (int start = 0; start <= actual.size() - unexpected.size(); start++) {
+            boolean matches = true;
+            for (int i = 0; i < unexpected.size(); i++) {
+                if (!actual.get(start + i).equals(unexpected.get(i))) {
+                    matches = false;
+                    break;
+                }
+            }
+            if (matches) {
+                throw new AssertionError("Unexpected instruction sequence found: " + unexpected);
+            }
+        }
+    }
 }

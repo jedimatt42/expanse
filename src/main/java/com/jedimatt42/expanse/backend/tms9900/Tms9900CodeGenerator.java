@@ -2472,11 +2472,31 @@ public final class Tms9900CodeGenerator {
                 IrType leftType = valueType(binary.left());
                 IrType rightType = valueType(binary.right());
                 if (!isDouble(leftType) && !isDouble(rightType)) {
-                    emitExpression(binary.left());
-                    pushResult();
-                    emitExpression(binary.right());
-                    popInto(REG_WORK);
-                    builder.emit(Asm.c(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+                    // If the left operand is a register-allocated local/param, load directly
+                    // to R2 instead of going through R1 -> stack -> R2.
+                    ExpressionIr left = binary.left();
+                    if (left instanceof ReferenceIr ref
+                        && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)) {
+                        Integer reg = variableRegisters.get(ref.name());
+                        if (reg != null) {
+                            builder.emit(Asm.mov(Asm.r(reg), Asm.r(REG_WORK)), "left->R2");
+                        } else {
+                            int offset = ref.kind() == ReferenceKind.LOCAL
+                                ? localOffsets.get(ref.name())
+                                : parameterOffsets.get(ref.name());
+                            IrType storageType = ref.kind() == ReferenceKind.PARAMETER
+                                ? parameterStorageType(ref.type()) : ref.type();
+                            loadFromFrameIntoReg(storageType, offset, REG_WORK);
+                        }
+                        emitExpression(binary.right());
+                        builder.emit(Asm.c(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+                    } else {
+                        emitExpression(binary.left());
+                        pushResult();
+                        emitExpression(binary.right());
+                        popInto(REG_WORK);
+                        builder.emit(Asm.c(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+                    }
                     invertAndBranch(binary.operator(), falseLabel);
                     return;
                 }
@@ -2589,8 +2609,7 @@ public final class Tms9900CodeGenerator {
             if (operand instanceof ReferenceIr ref && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)) {
                 Integer reg = variableRegisters.get(ref.name());
                 if (reg != null) {
-                    builder.emit(Asm.mov(Asm.r(reg), Asm.r(REG_RESULT)), null);
-                    pushResult();
+                    pushRegister(reg);
                     if (isPointerLike(rawType)) {
                         int increment = storageSize(elementType(rawType));
                         builder.emit(Asm.ai(reg,
@@ -2782,16 +2801,37 @@ public final class Tms9900CodeGenerator {
                 return;
             }
 
-            emitExpression(binary.left());
-            if (calleeSavedDepth14 == 0) {
+            if (calleeSavedDepth14 == 0 && calleeSavedUsed.contains(REG_WORK2)) {
                 calleeSavedDepth14 = 1;
-                if (calleeSavedUsed.contains(REG_WORK2)) {
-                    builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_WORK2)), "left->R14");
+                ExpressionIr left = binary.left();
+                if (left instanceof ReferenceIr ref
+                    && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)) {
+                    Integer reg = variableRegisters.get(ref.name());
+                    if (reg != null) {
+                        builder.emit(Asm.mov(Asm.r(reg), Asm.r(REG_WORK2)), "left->R14");
+                    } else {
+                        int offset = ref.kind() == ReferenceKind.LOCAL
+                            ? localOffsets.get(ref.name())
+                            : parameterOffsets.get(ref.name());
+                        IrType storageType = ref.kind() == ReferenceKind.PARAMETER
+                            ? parameterStorageType(ref.type()) : ref.type();
+                        loadFromFrameIntoReg(storageType, offset, REG_WORK2);
+                    }
+                } else if (left instanceof IntegerLiteralIr lit) {
+                    builder.emit(Asm.li(REG_WORK2, parseNumeric(lit.lexeme())), "left->R14");
+                } else if (left instanceof BooleanLiteralIr bool) {
+                    builder.emit(Asm.li(REG_WORK2, bool.value() ? 1 : 0), "left->R14");
                 } else {
-                    pushResult();
+                    emitExpression(left);
+                    builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_WORK2)), "left->R14");
                 }
+            } else if (calleeSavedDepth14 == 0) {
+                calleeSavedDepth14 = 1;
+                emitExpression(binary.left());
+                pushResult();
             } else {
                 calleeSavedDepth14++;
+                emitExpression(binary.left());
                 pushResult();
             }
             emitExpression(binary.right());
@@ -3521,10 +3561,18 @@ public final class Tms9900CodeGenerator {
             if (assignment.operator().equals("=")
                 && assignment.target() instanceof ReferenceIr ref
                 && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)) {
+                Integer dstReg = variableRegisters.get(ref.name());
+                // If the value is also a register-allocated variable, move directly.
+                if (assignment.value() instanceof ReferenceIr valueRef) {
+                    Integer srcReg = variableRegisters.get(valueRef.name());
+                    if (srcReg != null && dstReg != null) {
+                        builder.emit(Asm.mov(Asm.r(srcReg), Asm.r(dstReg)), null);
+                        return;
+                    }
+                }
                 emitExpression(assignment.value());
-                Integer reg = variableRegisters.get(ref.name());
-                if (reg != null) {
-                    builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(reg)), null);
+                if (dstReg != null) {
+                    builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(dstReg)), null);
                     return;
                 }
                 IrType storageType = ref.kind() == ReferenceKind.PARAMETER ? parameterStorageType(ref.type()) : ref.type();
@@ -4492,6 +4540,9 @@ public final class Tms9900CodeGenerator {
         }
 
         private void emit(Asm.Statement statement, String comment) {
+            if (statement.encoded().words().isEmpty()) {
+                return;
+            }
             int start = words.size();
             appendEncoded(start, statement.encoded());
             instructions.add(new InstructionSeed(start * 2, words.size() - start, statement.mnemonic(), statement.operands(), comment));
