@@ -364,6 +364,8 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
     All existing tests and examples continue to pass.
 
+  - **Void return cleanup:** Removed unnecessary `CLR R1` from both void-function return paths — the implicit fall-through at the end of `emitFunction()` and the explicit `return;` statement in `emitStatement()`. R1 is the return-value register, but void functions have no return value, so clearing it wastes 2 bytes per void return. All tests pass.
+
   - **Phase 9: Precise callee-save analysis.** Three improvements to reduce redundant register save/restore:
 
     **R14 pre-scan refined (`containsBinaryNeedingTemp`):** The old `containsBinaryExpr` registered R14 as callee-saved for any binary expression, even those that don't use R14 (logical `&&`/`||`, shifts `<<`/`>>`, and strength-reduced `*`/`/`/`%` by power-of-two constants). Functions with only these expression types now skip the 2-word R14 save/restore in prologue/epilogue.

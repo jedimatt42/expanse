@@ -2120,7 +2120,6 @@ public final class Tms9900CodeGenerator {
             emitPrologue();
             emitBlock(function.body());
             if (isVoid(function.returnType())) {
-                builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
                 emitEpilogue();
             }
         }
@@ -2356,9 +2355,7 @@ public final class Tms9900CodeGenerator {
                 return;
             }
             if (statement instanceof ReturnIr returnIr) {
-                if (returnIr.expression() == null) {
-                    builder.emit(Asm.clr(Asm.r(REG_RESULT)), null);
-                } else {
+                if (returnIr.expression() != null) {
                     emitExpression(returnIr.expression());
                 }
                 emitEpilogue();
