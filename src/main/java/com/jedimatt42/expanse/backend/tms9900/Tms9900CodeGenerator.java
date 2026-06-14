@@ -2593,6 +2593,10 @@ public final class Tms9900CodeGenerator {
                 return;
             }
 
+            if (tryEmitStrengthReducedBinary(binary, leftType, rightType)) {
+                return;
+            }
+
             emitExpression(binary.left());
             if (calleeSavedDepth14 == 0) {
                 calleeSavedDepth14++;
@@ -2658,6 +2662,98 @@ public final class Tms9900CodeGenerator {
                 case ">=" -> emitComparisonResult(Asm::jgt, Asm::jmp);
                 default -> throw new UnsupportedOperationException("Unsupported binary operator " + operator);
             }
+        }
+
+        // ---- Strength reduction: mul/div/mod by powers of two ----
+
+        private boolean tryEmitStrengthReducedBinary(BinaryIr binary, IrType leftType, IrType rightType) {
+            String op = binary.operator();
+
+            if (op.equals("*")) {
+                Integer rightConst = extractIntegerLiteral(binary.right());
+                if (rightConst != null && isPowerOfTwo(rightConst)) {
+                    emitExpression(binary.left());
+                    builder.emit(Asm.sla(REG_RESULT, log2(rightConst)), null);
+                    return true;
+                }
+                Integer leftConst = extractIntegerLiteral(binary.left());
+                if (leftConst != null && isPowerOfTwo(leftConst)) {
+                    emitExpression(binary.right());
+                    builder.emit(Asm.sla(REG_RESULT, log2(leftConst)), null);
+                    return true;
+                }
+                return false;
+            }
+
+            if (op.equals("/") || op.equals("%")) {
+                Integer rightConst = extractIntegerLiteral(binary.right());
+                if (rightConst != null && isPowerOfTwo(rightConst) && rightConst > 1) {
+                    emitExpression(binary.left());
+                    boolean isUnsigned = leftType.name().equals("char") || leftType.name().equals("bool");
+                    int shift = log2(rightConst);
+                    if (op.equals("/")) {
+                        if (isUnsigned) {
+                            builder.emit(Asm.srl(REG_RESULT, shift), null);
+                        } else {
+                            emitSignedDivideByPowerOfTwo(shift);
+                        }
+                    } else {
+                        int mask = rightConst - 1;
+                        if (isUnsigned) {
+                            builder.emit(Asm.andi(REG_RESULT, mask), null);
+                        } else {
+                            emitSignedModuloByPowerOfTwo(shift, mask);
+                        }
+                    }
+                    return true;
+                }
+                return false;
+            }
+
+            return false;
+        }
+
+        private void emitSignedDivideByPowerOfTwo(int shift) {
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+            builder.emit(Asm.sra(REG_WORK, 15), null);
+            int mask = (1 << shift) - 1;
+            builder.emit(Asm.andi(REG_WORK, mask), null);
+            builder.emit(Asm.a(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
+            builder.emit(Asm.sra(REG_RESULT, shift), null);
+        }
+
+        private void emitSignedModuloByPowerOfTwo(int shift, int mask) {
+            Label done = builder.label();
+            Label negative = builder.label();
+            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+            builder.emit(Asm.andi(REG_RESULT, mask), null);
+            builder.emit(Asm.ci(REG_RESULT, 0), null);
+            builder.emit(Asm.jeq(done.id()), null);
+            builder.emit(Asm.ci(REG_WORK, 0), null);
+            builder.emit(Asm.jlt(negative.id()), null);
+            builder.emit(Asm.jmp(done.id()), null);
+            builder.mark(negative);
+            builder.emit(Asm.ai(REG_RESULT, -(1 << shift)), null);
+            builder.mark(done);
+        }
+
+        private static Integer extractIntegerLiteral(ExpressionIr expr) {
+            if (expr instanceof IntegerLiteralIr lit) {
+                try {
+                    return Integer.parseInt(lit.lexeme());
+                } catch (NumberFormatException e) {
+                    return null;
+                }
+            }
+            return null;
+        }
+
+        private static boolean isPowerOfTwo(int n) {
+            return n > 0 && (n & (n - 1)) == 0;
+        }
+
+        private static int log2(int n) {
+            return 31 - Integer.numberOfLeadingZeros(n);
         }
 
         private void emitFloatBinary(BinaryIr binary, IrType leftType, IrType rightType) {
@@ -2970,6 +3066,10 @@ public final class Tms9900CodeGenerator {
 
         private void emitMultiplyRegisterByConstant(int register, int factor) {
             if (factor <= 1) {
+                return;
+            }
+            if (isPowerOfTwo(factor)) {
+                builder.emit(Asm.sla(register, log2(factor)), null);
                 return;
             }
             builder.emit(Asm.mov(Asm.r(register), Asm.r(REG_SCRATCH)), null);

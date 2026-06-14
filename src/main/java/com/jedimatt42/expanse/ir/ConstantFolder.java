@@ -223,6 +223,14 @@ public class ConstantFolder {
         if (isZero(left) && operator.equals("+")) return right;
         if (isOne(right) && (operator.equals("*") || operator.equals("/"))) return left;
         if (isOne(left) && operator.equals("*")) return right;
+        // x * 0 → 0
+        if (operator.equals("*") && (isZero(left) || isZero(right))) {
+            return new ModuleIr.IntegerLiteralIr("0");
+        }
+        // x % 1 → 0
+        if (operator.equals("%") && isOne(right)) {
+            return new ModuleIr.IntegerLiteralIr("0");
+        }
 
         // 0 && x → 0: safe — short-circuit never evaluates x
         if (isZero(left) && operator.equals("&&")) return left;

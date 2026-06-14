@@ -46,6 +46,24 @@ class ConstantFolderTest {
     }
 
     @Test
+    void foldsMultiplyByZero() {
+        ModuleIr ir = optimize("int main() { return 42 * 0; }");
+        ModuleIr.FunctionIr main = ir.functions().get(0);
+        ModuleIr.ReturnIr ret = assertInstanceOf(ModuleIr.ReturnIr.class, main.body().statements().get(0));
+        ModuleIr.IntegerLiteralIr lit = assertInstanceOf(ModuleIr.IntegerLiteralIr.class, ret.expression());
+        assertEquals("0", lit.lexeme());
+    }
+
+    @Test
+    void foldsModuloByOne() {
+        ModuleIr ir = optimize("int main() { return 99 % 1; }");
+        ModuleIr.FunctionIr main = ir.functions().get(0);
+        ModuleIr.ReturnIr ret = assertInstanceOf(ModuleIr.ReturnIr.class, main.body().statements().get(0));
+        ModuleIr.IntegerLiteralIr lit = assertInstanceOf(ModuleIr.IntegerLiteralIr.class, ret.expression());
+        assertEquals("0", lit.lexeme());
+    }
+
+    @Test
     void propagatesLocalVarDeclIntoReturn() {
         ModuleIr ir = optimize("int main() { int x = 5; return x; }");
         ModuleIr.FunctionIr main = ir.functions().get(0);

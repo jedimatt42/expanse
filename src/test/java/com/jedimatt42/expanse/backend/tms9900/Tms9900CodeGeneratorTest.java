@@ -2,6 +2,7 @@ package com.jedimatt42.expanse.backend.tms9900;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -189,6 +190,57 @@ class Tms9900CodeGeneratorTest {
         assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("DIV")));
         assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("A")));
         assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("MOV") && instruction.operands().contains("*R8")));
+    }
+
+    @Test
+    void strengthReducesMultiplyByPowerOfTwo() {
+        Tms9900Module module = generate(
+            "int f(int x) { return x * 8; } int main(char* args) { return f(3); }"
+        );
+        Tms9900Module.NativeFunction f = function(module, "f");
+        assertTrue(f.instructions().stream().anyMatch(i -> i.mnemonic().equals("SLA")));
+        assertFalse(f.instructions().stream().anyMatch(i -> i.mnemonic().equals("MPY")));
+    }
+
+    @Test
+    void strengthReducesSignedDivideByPowerOfTwo() {
+        Tms9900Module module = generate(
+            "int f(int x) { return x / 16; } int main(char* args) { return f(100); }"
+        );
+        Tms9900Module.NativeFunction f = function(module, "f");
+        assertTrue(f.instructions().stream().anyMatch(i -> i.mnemonic().equals("SRA")));
+        assertFalse(f.instructions().stream().anyMatch(i -> i.mnemonic().equals("DIV")));
+    }
+
+    @Test
+    void strengthReducesSignedModuloByPowerOfTwo() {
+        Tms9900Module module = generate(
+            "int f(int x) { return x % 16; } int main(char* args) { return f(100); }"
+        );
+        Tms9900Module.NativeFunction f = function(module, "f");
+        assertTrue(f.instructions().stream().anyMatch(i -> i.mnemonic().equals("ANDI")));
+        assertFalse(f.instructions().stream().anyMatch(i -> i.mnemonic().equals("DIV")));
+    }
+
+    @Test
+    void leavesNonPowerOfTwoMulDivModUnchanged() {
+        Tms9900Module module = generate(
+            "int f(int x) { return (x * 3) / 5 + (x % 7); } int main(char* args) { return f(10); }"
+        );
+        Tms9900Module.NativeFunction f = function(module, "f");
+        long mpyCount = f.instructions().stream().filter(i -> i.mnemonic().equals("MPY")).count();
+        long divCount = f.instructions().stream().filter(i -> i.mnemonic().equals("DIV")).count();
+        assertTrue(mpyCount > 0, "MPY should be used for x*3");
+        assertTrue(divCount > 0, "DIV should be used for /5 and %7");
+    }
+
+    @Test
+    void strengthReducesPointerArithmeticForPowerOfTwoSizes() {
+        Tms9900Module module = generate(
+            "int values[4]; int main(char* args) { int* p = values + 3; return *p; }"
+        );
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SLA")));
     }
 
     @Test

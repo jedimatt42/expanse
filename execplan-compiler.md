@@ -135,7 +135,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [ ] Redundant move removal: remove `MOV Rn, Rn` and eliminate back-to-back moves that cancel each other or are overwritten before use.
 - [ ] Stack adjustment folding: combine adjacent `AI R10, -n` / `AI R10, +m` adjustments where safe, especially around temporary expression saves.
 - [~] Expression temporary reduction: avoid stack save/restore when simple expression operands can remain in registers. Binary left operands now save to `R14` instead of the stack (with fallback for recursion).
-- [ ] Strength reduction: replace multiply/divide by powers of two with shifts where signedness semantics allow it.
+- [x] Strength reduction: replace multiply/divide by powers of two with shifts where signedness semantics allow it.
 - [x] Compare simplification: avoid materializing boolean values when a branch can consume the comparison directly.
 - [ ] Local copy propagation: after copies such as `MOV R1, R2`, reuse the available register directly when safe instead of emitting extra shuffles.
 - [ ] Common literal/global address reuse: keep frequently reused literal or global addresses in a scratch register within a function when profitable. `R14`/`R15` are now available as callee-saved candidates — they survive FC API dispatch without extra save/restore at call sites.
@@ -286,6 +286,16 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
     - All 182 tests pass.
 
 ### 2026-06-13
+
+  - **Phase 9: Strength reduction for multiply/divide/modulo by powers of two.** Three optimization passes added to `Tms9900CodeGenerator.FunctionEmitter`:
+
+    **`tryEmitStrengthReducedBinary`** — checked in `emitBinary()` before the normal operand evaluation path. For `x * 2^k`, emits `SLA Rx, k` instead of the full `MPY` + sign-fixup sequence (~6 instructions → 1). For `x / 2^k` on unsigned types, emits `SRL Rx, k`; on signed int, emits the branchless correction `(x + ((x>>15) & (2^k-1))) >> k` (~25 instructions → 5). For `x % 2^k` on unsigned types, emits `ANDI Rx, mask`; on signed int, emits a branch with `ANDI` + conditional adjustment (~25 instructions → 8).
+
+    **`emitMultiplyRegisterByConstant`** — optimized to use `SLA R, log2(factor)` for power-of-two pointer scaling sizes (2, 4, 8, etc.) instead of repeated addition.
+
+    **`ConstantFolder.foldBinary`** — added `x * 0 → 0` and `x % 1 → 0` constant folding.
+
+    Impact: `vdp_memcpy` in `examples/mouse.xfc` shrank from 526 bytes to 338 bytes (36% smaller) by replacing two `addr / 256` DIV sequences and two `* 256` MPY sequences. All 209 tests pass.
 
   - **ABI clarification: R12-R15 are callee-saved general-purpose registers.** Investigation of `../fcmd/trampoline.asm`, `../fcmd/api.asm`, and GCC docs confirmed that GCC treats `R12-R15` as general-purpose callee-saved registers — if a GCC function uses them it saves and restores them before returning. Updated `docs/tms9900-abi.md` across all sections to reflect this (lines 14, 18, 54-55, 87).
 
