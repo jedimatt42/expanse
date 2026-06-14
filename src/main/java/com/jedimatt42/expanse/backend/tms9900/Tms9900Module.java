@@ -2,6 +2,7 @@ package com.jedimatt42.expanse.backend.tms9900;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 
 public record Tms9900Module(
     int entryOffset,
@@ -75,10 +76,12 @@ public record Tms9900Module(
         int localCount,
         int bankId,
         int entryOffset,
-        List<NativeInstruction> instructions
+        List<NativeInstruction> instructions,
+        Map<Integer, String> labels
     ) {
         public NativeFunction {
             instructions = List.copyOf(instructions);
+            labels = Map.copyOf(labels);
         }
     }
 

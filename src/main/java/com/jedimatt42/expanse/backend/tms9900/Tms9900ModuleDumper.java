@@ -1,5 +1,9 @@
 package com.jedimatt42.expanse.backend.tms9900;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 public final class Tms9900ModuleDumper {
@@ -114,15 +118,27 @@ public final class Tms9900ModuleDumper {
                     .append(" entry=")
                     .append(String.format("0x%04X", baseAddr + function.entryOffset()))
                     .append('\n');
+                List<Map.Entry<Integer, String>> sortedLabels = new ArrayList<>(function.labels().entrySet());
+                sortedLabels.sort(Comparator.comparingInt(Map.Entry::getKey));
+                int labelIdx = 0;
                 for (Tms9900Module.NativeInstruction instruction : function.instructions()) {
+                    while (labelIdx < sortedLabels.size() && sortedLabels.get(labelIdx).getKey() <= instruction.offset()) {
+                        out.append("                    ")
+                            .append(sortedLabels.get(labelIdx).getValue())
+                            .append(":\n");
+                        labelIdx++;
+                    }
+                    String wordsStr = instruction.words().stream()
+                        .map(word -> String.format("%04X", word))
+                        .collect(Collectors.joining(" "));
                     out.append("    ")
                         .append(String.format("%04X", baseAddr + function.entryOffset() + instruction.offset()))
                         .append(": ")
-                        .append(instruction.words().stream().map(word -> String.format("%04X", word)).collect(Collectors.joining(" ")))
+                        .append(String.format("%-14s", wordsStr))
                         .append("  ")
-                        .append(instruction.mnemonic());
+                        .append(String.format("%-5s", instruction.mnemonic()));
                     if (!instruction.operands().isEmpty()) {
-                        out.append(' ').append(String.join(", ", instruction.operands()));
+                        out.append(String.join(", ", instruction.operands()));
                     }
                     if (instruction.comment() != null && !instruction.comment().isEmpty()) {
                         out.append(" ; ").append(instruction.comment());

@@ -468,7 +468,8 @@ public final class Tms9900CodeGenerator {
                     builder.localCount,
                     bankId,
                     builder.entryOffset,
-                    finalized.instructions()
+                    finalized.instructions(),
+                    finalized.labels()
                 ));
                 bankOffset += finalized.bytes().length;
             }
@@ -4073,26 +4074,6 @@ public final class Tms9900CodeGenerator {
             }
             expanded = expandedList.stream().mapToInt(Integer::intValue).toArray();
 
-            // Recompute base address for labels based on expansion shift
-            // The baseAddress may have shifted due to expansions before each label
-            int[] labelAddressInExpanded = new int[labels.size() + 1];
-            int[] cumulativeLabelShift = new int[labels.size() + 1];
-            int expWordCursor = 0;
-            int expFixupIdx = 0;
-            int cumulativeShift = 0;
-            for (int w = 0; w < words.size(); w++) {
-                // Check if this word was a fixup site
-                if (expFixupIdx < fixups.size() && w == fixups.get(expFixupIdx).wordIndex) {
-                    int oldWords = 1;
-                    int newWords = fixups.get(expFixupIdx).mnemonic.equals("JMP") ? 2 : 3;
-                    cumulativeShift += newWords - oldWords;
-                    expWordCursor += newWords;
-                    expFixupIdx++;
-                } else {
-                    expWordCursor++;
-                }
-            }
-
             byte[] bytes = new byte[expanded.length * 2];
             for (int i = 0; i < expanded.length; i++) {
                 bytes[i * 2] = (byte) ((expanded[i] >>> 8) & 0xFF);
@@ -4101,13 +4082,9 @@ public final class Tms9900CodeGenerator {
 
             List<Tms9900Module.NativeInstruction> finalizedInstructions = new ArrayList<>();
             // Recompute instruction offsets accounting for expansions
-            int[] insnShift = new int[instructionMnemonics.length];
-            expFixupIdx = 0;
-            int expInsnWordCursor = 0;
             for (int i = 0; i < instructionMnemonics.length; i++) {
                 int oldStart = instructionWordStarts[i];
                 int oldCount = instructionWordCounts[i];
-                // Count expansions before this instruction's start
                 int shift = 0;
                 for (LongBranchFixup f : fixups) {
                     if (f.wordIndex < oldStart) {
@@ -4127,7 +4104,22 @@ public final class Tms9900CodeGenerator {
                     i < instructions.size() ? instructions.get(i).operands : List.of(),
                     i < instructions.size() ? instructions.get(i).comment : null));
             }
-            return new FinalizedFunction(bytes, finalizedInstructions);
+
+            // Compute label positions in expanded output
+            Map<Integer, String> expandedLabels = new LinkedHashMap<>();
+            for (var e : labels.entrySet()) {
+                int labelByteOffset = e.getValue();
+                int labelWord = labelByteOffset / 2;
+                int shift = 0;
+                for (LongBranchFixup f : fixups) {
+                    if (f.wordIndex < labelWord) {
+                        shift += f.mnemonic.equals("JMP") ? 1 : 2;
+                    }
+                }
+                int newOffset = (labelWord + shift) * 2;
+                expandedLabels.put(newOffset, "L" + e.getKey());
+            }
+            return new FinalizedFunction(bytes, finalizedInstructions, expandedLabels);
         }
 
         private static String formatImmediate(int value, String symbol) {
@@ -4157,7 +4149,7 @@ public final class Tms9900CodeGenerator {
     private record GlobalLayout(GlobalIr global, int storageOffset, int storageSize) {
     }
 
-    private record FinalizedFunction(byte[] bytes, List<Tms9900Module.NativeInstruction> instructions) {
+    private record FinalizedFunction(byte[] bytes, List<Tms9900Module.NativeInstruction> instructions, Map<Integer, String> labels) {
     }
 
     private record SizeEntry(String name, int size) {
