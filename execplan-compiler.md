@@ -126,7 +126,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 - [x] Leaf function optimization: if a function makes no calls, avoid saving `R11`; if it has no locals, spills, or page-save needs, consider omitting the frame entirely.
 - [x] Frame elision: skip setting up `R8` as a frame pointer for simple functions that only use registers and do not need stack-addressed locals.
-- [~] Precise callee-save analysis: compute per-function register usage and save/restore only the actually clobbered `R2-R9`/`R11` registers (R11 skip done; full R2-R9 tracking deferred).
+- [~] Precise callee-save analysis: compute per-function register usage and save/restore only the actually clobbered registers. `R11` skip done for leaf functions. `R12-R15` callee-save tracking is now done via `useCalleeSaved()` with pre-scan and depth counter for `R14` usage. Full `R2-R9` tracking deferred.
 - [x] Constant folding: fold compile-time expressions such as `2 + 3`, `4 * 8`, `x + 0`, `x * 1`, and `x && 0` before code generation.
 - [x] Constant propagation: propagate simple known local values, such as `int x = 5; return x + 1;`, into later expressions.
 - [x] Unreachable code detection: emit a compile-time error for unreachable statements after `return`, `break`, and `continue` instead of silently removing them.
@@ -134,11 +134,11 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Instruction-selection peepholes: `DECT Rn`, `CLR Rn`, `INC`/`DEC`/`INCT` emitted instead of `AI`/`LI` equivalents.
 - [ ] Redundant move removal: remove `MOV Rn, Rn` and eliminate back-to-back moves that cancel each other or are overwritten before use.
 - [ ] Stack adjustment folding: combine adjacent `AI R10, -n` / `AI R10, +m` adjustments where safe, especially around temporary expression saves.
-- [ ] Expression temporary reduction: avoid stack save/restore when simple expression operands can remain in registers.
+- [~] Expression temporary reduction: avoid stack save/restore when simple expression operands can remain in registers. Binary left operands now save to `R14` instead of the stack (with fallback for recursion).
 - [ ] Strength reduction: replace multiply/divide by powers of two with shifts where signedness semantics allow it.
 - [x] Compare simplification: avoid materializing boolean values when a branch can consume the comparison directly.
 - [ ] Local copy propagation: after copies such as `MOV R1, R2`, reuse the available register directly when safe instead of emitting extra shuffles.
-- [ ] Common literal/global address reuse: keep frequently reused literal or global addresses in a scratch register within a function when profitable.
+- [ ] Common literal/global address reuse: keep frequently reused literal or global addresses in a scratch register within a function when profitable. `R14`/`R15` are now available as callee-saved candidates — they survive FC API dispatch without extra save/restore at call sites.
 - [x] Cross-bank call cleanup: avoid trampoline setup when final bank assignment shows the caller and callee are in the same bank, and verify whether the current backend already does this.
 
 ### Phase 10: Extending built-ins and the FC API
@@ -176,7 +176,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - The retired bytecode package and its tests have been removed from the active codebase.
 - `docs/bytecode-spec.md` and the TI runtime assets have been removed as part of the native-code pivot.
 - `docs/architecture.md` now describes the direct TMS9900 code-generation architecture.
-- `docs/tms9900-abi.md` now records the native ABI baseline, including register-save policy, frame layout, startup wrapper preservation, `R10` as stack pointer, `R1-R7` internal argument passing, and `R1` 16-bit return values.
+- `docs/tms9900-abi.md` now records the native ABI baseline, including register-save policy, frame layout, startup wrapper preservation, `R10` as stack pointer, `R1-R7` internal argument passing, and `R1` 16-bit return values. `R12-R15` are documented as callee-saved registers — GCC preserves them across FC API dispatch, and the compiler saves/restores them in prologue/epilogue when used.
 - The native backend now supports indexed array access, pointer arithmetic, `*`, `/`, `%`, logical `&&` and `||`, compound assignments, and non-scalar global initializers for arrays and `char` strings.
 - `examples/langtest.xfc` replaces the 29 ad-hoc example files with a comprehensive 76-test language feature suite. Each test prints a test number and title, with PASS/FAIL state. Tests cover arithmetic, comparisons, logical operators (including short-circuit), precedence, inc/dec, compound assignment, if/else/else-if, while/for loops, break/continue, nested loops, arrays, pointers, sizeof, casts, char, function calls, globals, and locals.
 - Per-API-section test files: `examples/str.xfc` (30 string API tests), `examples/sams.xfc` (5 SAMS memory API tests), `examples/term.xfc` (7 terminal/display API tests).
@@ -286,6 +286,14 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
     - All 182 tests pass.
 
 ### 2026-06-13
+
+  - **ABI clarification: R12-R15 are callee-saved general-purpose registers.** Investigation of `../fcmd/trampoline.asm`, `../fcmd/api.asm`, and GCC docs confirmed that GCC treats `R12-R15` as general-purpose callee-saved registers — if a GCC function uses them it saves and restores them before returning. Updated `docs/tms9900-abi.md` across all sections to reflect this (lines 14, 18, 54-55, 87).
+
+  - **Scope A: CRU R13 clobber fixed.** `emitCruWithR12Setup` was using `R13` as a throw-away temp to save/restore `R12` across CRU operations, but `R13` is a callee-saved register. Changed to use stack push/pop instead, removing a latent register-corruption bug.
+
+  - **Scope B: R14/R15 callee-save infrastructure.** Added `REG_WORK2` (R14), `REG_WORK3` (R15) constants, `calleeSavedUsed` / `calleeSavedOffsets` tracking, `useCalleeSaved()` registration, and prologue/epilogue save/restore loops for callee-saved registers. `R12` is auto-registered when `needsPageSave` is true. Frame layout accounts for extra saved-register space. `hasFrame()` triggers when callee-saved registers are used.
+
+  - **B8: R14 used as binary left-operand register.** `emitBinary` now saves the left operand to `R14` instead of the stack (via `DECT R10; MOV R1, *R10`). A pre-scan in the constructor detects binary expressions in the function body and registers `R14` as callee-saved at construction time, so the prologue allocates save space. A depth counter (`calleeSavedDepth14`) handles recursive binary expressions by falling back to the stack. Saves 2 bytes per binary expression and eliminates stack traffic. All 197 tests pass, 14 examples compile, emulator validation confirms correct behavior.
 
   - **Phase 9: Constant propagation implemented.** New `ConstantFolder.propagateConstants()` pass runs after folding: tracks local variables initialized or assigned to literal values and substitutes the constant at each reference site. Runs in a fixed-point loop with folding (2 rounds) to handle chained propagation. Key behaviors:
     - Propagates from declaration: `int x = 5; return x;` → `return 5;`
