@@ -1712,7 +1712,7 @@ public final class Tms9900CodeGenerator {
             if (needsPageSave) {
                 useCalleeSaved(REG_SAMS);
             }
-            if (containsBinaryExpr(function.body())) {
+            if (containsBinaryNeedingTemp(function.body())) {
                 useCalleeSaved(REG_WORK2);
             }
 
@@ -1897,90 +1897,115 @@ public final class Tms9900CodeGenerator {
             return false;
         }
 
-        private static boolean containsBinaryExpr(BlockIr body) {
+        private static boolean containsBinaryNeedingTemp(BlockIr body) {
             for (StatementIr stmt : body.statements()) {
-                if (statementContainsBinaryExpr(stmt)) return true;
+                if (statementNeedsBinaryTemp(stmt)) return true;
             }
             return false;
         }
 
-        private static boolean statementContainsBinaryExpr(StatementIr stmt) {
+        private static boolean statementNeedsBinaryTemp(StatementIr stmt) {
             if (stmt instanceof BlockIr b) {
-                return containsBinaryExpr(b);
+                return containsBinaryNeedingTemp(b);
             }
             if (stmt instanceof IfIr i) {
-                return expressionContainsBinaryExpr(i.condition())
-                    || statementContainsBinaryExpr(i.thenBranch())
-                    || (i.elseBranch() != null && statementContainsBinaryExpr(i.elseBranch()));
+                return expressionNeedsBinaryTemp(i.condition())
+                    || statementNeedsBinaryTemp(i.thenBranch())
+                    || (i.elseBranch() != null && statementNeedsBinaryTemp(i.elseBranch()));
             }
             if (stmt instanceof SwitchIr s) {
-                return expressionContainsBinaryExpr(s.expression())
-                    || statementContainsBinaryExpr(s.body());
+                return expressionNeedsBinaryTemp(s.expression())
+                    || statementNeedsBinaryTemp(s.body());
             }
             if (stmt instanceof CaseIr c) {
-                return statementContainsBinaryExpr(c.statement());
+                return statementNeedsBinaryTemp(c.statement());
             }
             if (stmt instanceof DefaultIr d) {
-                return statementContainsBinaryExpr(d.statement());
+                return statementNeedsBinaryTemp(d.statement());
             }
             if (stmt instanceof WhileIr w) {
-                return expressionContainsBinaryExpr(w.condition())
-                    || statementContainsBinaryExpr(w.body());
+                return expressionNeedsBinaryTemp(w.condition())
+                    || statementNeedsBinaryTemp(w.body());
             }
             if (stmt instanceof ForIr f) {
-                return (f.condition() != null && expressionContainsBinaryExpr(f.condition()))
-                    || (f.update() != null && expressionContainsBinaryExpr(f.update()))
-                    || statementContainsBinaryExpr(f.body());
+                return (f.condition() != null && expressionNeedsBinaryTemp(f.condition()))
+                    || (f.update() != null && expressionNeedsBinaryTemp(f.update()))
+                    || statementNeedsBinaryTemp(f.body());
             }
             if (stmt instanceof ReturnIr r) {
-                return r.expression() != null && expressionContainsBinaryExpr(r.expression());
+                return r.expression() != null && expressionNeedsBinaryTemp(r.expression());
             }
             if (stmt instanceof ExpressionStatementIr es) {
-                return expressionContainsBinaryExpr(es.expression());
+                return expressionNeedsBinaryTemp(es.expression());
             }
             if (stmt instanceof VariableDeclarationStatementIr vds) {
                 for (VariableInitIr v : vds.declarations()) {
-                    if (initializerContainsBinaryExpr(v.initializer())) return true;
+                    if (initializerNeedsBinaryTemp(v.initializer())) return true;
                 }
             }
             return false;
         }
 
-        private static boolean expressionContainsBinaryExpr(ExpressionIr expr) {
-            if (expr instanceof BinaryIr) return true;
-            if (expr instanceof UnaryIr u) return expressionContainsBinaryExpr(u.operand());
-            if (expr instanceof PostfixIr p) return expressionContainsBinaryExpr(p.operand());
-            if (expr instanceof AssignmentIr a) return expressionContainsBinaryExpr(a.target()) || expressionContainsBinaryExpr(a.value());
-            if (expr instanceof IndexIr i) return expressionContainsBinaryExpr(i.target()) || expressionContainsBinaryExpr(i.index());
-            if (expr instanceof MemberAccessIr m) return expressionContainsBinaryExpr(m.target());
+        private static boolean expressionNeedsBinaryTemp(ExpressionIr expr) {
+            if (expr instanceof BinaryIr b) {
+                return binaryNeedsTemp(b)
+                    || expressionNeedsBinaryTemp(b.left())
+                    || expressionNeedsBinaryTemp(b.right());
+            }
+            if (expr instanceof UnaryIr u) return expressionNeedsBinaryTemp(u.operand());
+            if (expr instanceof PostfixIr p) return expressionNeedsBinaryTemp(p.operand());
+            if (expr instanceof AssignmentIr a) return expressionNeedsBinaryTemp(a.target()) || expressionNeedsBinaryTemp(a.value());
+            if (expr instanceof IndexIr i) return expressionNeedsBinaryTemp(i.target()) || expressionNeedsBinaryTemp(i.index());
+            if (expr instanceof MemberAccessIr m) return expressionNeedsBinaryTemp(m.target());
             if (expr instanceof CommaIr cm) {
                 for (ExpressionIr e : cm.expressions()) {
-                    if (expressionContainsBinaryExpr(e)) return true;
+                    if (expressionNeedsBinaryTemp(e)) return true;
                 }
             }
-            if (expr instanceof CastIr c) return expressionContainsBinaryExpr(c.expression());
+            if (expr instanceof CastIr c) return expressionNeedsBinaryTemp(c.expression());
             if (expr instanceof CallIr call) {
                 for (ExpressionIr arg : call.arguments()) {
-                    if (expressionContainsBinaryExpr(arg)) return true;
+                    if (expressionNeedsBinaryTemp(arg)) return true;
                 }
             }
             if (expr instanceof IndirectCallIr ic) {
-                if (expressionContainsBinaryExpr(ic.callee())) return true;
+                if (expressionNeedsBinaryTemp(ic.callee())) return true;
                 for (ExpressionIr arg : ic.arguments()) {
-                    if (expressionContainsBinaryExpr(arg)) return true;
+                    if (expressionNeedsBinaryTemp(arg)) return true;
                 }
             }
             return false;
         }
 
-        private static boolean initializerContainsBinaryExpr(InitializerIr init) {
-            if (init instanceof ExpressionInitializerIr e) return expressionContainsBinaryExpr(e.expression());
+        private static boolean initializerNeedsBinaryTemp(InitializerIr init) {
+            if (init instanceof ExpressionInitializerIr e) return expressionNeedsBinaryTemp(e.expression());
             if (init instanceof InitializerListIr list) {
                 for (InitializerIr nested : list.initializers()) {
-                    if (initializerContainsBinaryExpr(nested)) return true;
+                    if (initializerNeedsBinaryTemp(nested)) return true;
                 }
             }
             return false;
+        }
+
+        /** True if this binary expression will use the R14 temp register.
+         *  Logical ops (&&/||), shifts (<< / >>), and strength-reduced
+         *  mul/div/mod by power-of-two constants bypass R14 entirely. */
+        private static boolean binaryNeedsTemp(BinaryIr binary) {
+            String op = binary.operator();
+            if (op.equals("&&") || op.equals("||") || op.equals("<<") || op.equals(">>"))
+                return false;
+            if (op.equals("*")) {
+                Integer rightConst = extractIntegerLiteral(binary.right());
+                if (rightConst != null && isPowerOfTwo(rightConst)) return false;
+                Integer leftConst = extractIntegerLiteral(binary.left());
+                if (leftConst != null && isPowerOfTwo(leftConst)) return false;
+            }
+            if (op.equals("/") || op.equals("%")) {
+                Integer rightConst = extractIntegerLiteral(binary.right());
+                if (rightConst != null && isPowerOfTwo(rightConst) && rightConst > 1)
+                    return false;
+            }
+            return true;
         }
 
         private static <T> Set<String> collectReferencedParams(BlockIr body) {
@@ -2763,8 +2788,11 @@ public final class Tms9900CodeGenerator {
             emitExpression(binary.left());
             if (calleeSavedDepth14 == 0) {
                 calleeSavedDepth14 = 1;
-                useCalleeSaved(REG_WORK2);
-                builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_WORK2)), "left->R14");
+                if (calleeSavedUsed.contains(REG_WORK2)) {
+                    builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_WORK2)), "left->R14");
+                } else {
+                    pushResult();
+                }
             } else {
                 calleeSavedDepth14++;
                 pushResult();
@@ -2772,7 +2800,11 @@ public final class Tms9900CodeGenerator {
             emitExpression(binary.right());
             if (calleeSavedDepth14 == 1) {
                 calleeSavedDepth14 = 0;
-                builder.emit(Asm.mov(Asm.r(REG_WORK2), Asm.r(REG_WORK)), "R14->R2");
+                if (calleeSavedUsed.contains(REG_WORK2)) {
+                    builder.emit(Asm.mov(Asm.r(REG_WORK2), Asm.r(REG_WORK)), "R14->R2");
+                } else {
+                    popInto(REG_WORK);
+                }
             } else {
                 calleeSavedDepth14--;
                 popInto(REG_WORK);
@@ -3678,9 +3710,36 @@ public final class Tms9900CodeGenerator {
                         builder.emit(Asm.ai(REG_STACK, stagedBytes), "drop call args");
                     }
                 } else {
-                    for (int i = call.arguments().size() - 1; i >= 0; i--) {
-                        ExpressionIr arg = call.arguments().get(i);
-                        if (i < apiParamTypes.size() && apiParamTypes.get(i).startsWith("funcptr<")
+                    int argc = call.arguments().size();
+                    if (argc > 1) {
+                        for (int i = argc - 1; i >= 0; i--) {
+                            ExpressionIr arg = call.arguments().get(i);
+                            if (i < apiParamTypes.size() && apiParamTypes.get(i).startsWith("funcptr<")
+                                && (arg instanceof FuncPtrLiteralIr || isFuncPtrFuncRef(arg))) {
+                                String funcName = arg instanceof FuncPtrLiteralIr fpl
+                                    ? fpl.functionName() : funcRefName((ReferenceIr)arg);
+                                Integer addr = adapterAddrs.get(funcName);
+                                if (addr != null) {
+                                    builder.emit(Asm.li(REG_RESULT, addr), "cb_adapter_" + funcName);
+                                } else {
+                                    emitExpression(arg);
+                                }
+                            } else if (isHandle(valueType(arg))) {
+                                emitAddress(arg);
+                                builder.emit(Asm.mov(Asm.absAddr(FC_CC_DEREF_HANDLE_DISPATCH), Asm.r(REG_WORK)), null);
+                                builder.emit(Asm.bl(Asm.ind(REG_WORK)), "handle deref arg");
+                            } else {
+                                emitExpression(arg);
+                            }
+                            pushResult();
+                        }
+                        int registerArguments = Math.min(argc, 7);
+                        for (int i = 0; i < registerArguments; i++) {
+                            popInto(argSlotToRegister(i));
+                        }
+                    } else if (argc == 1) {
+                        ExpressionIr arg = call.arguments().get(0);
+                        if (0 < apiParamTypes.size() && apiParamTypes.get(0).startsWith("funcptr<")
                             && (arg instanceof FuncPtrLiteralIr || isFuncPtrFuncRef(arg))) {
                             String funcName = arg instanceof FuncPtrLiteralIr fpl
                                 ? fpl.functionName() : funcRefName((ReferenceIr)arg);
@@ -3697,11 +3756,6 @@ public final class Tms9900CodeGenerator {
                         } else {
                             emitExpression(arg);
                         }
-                        pushResult();
-                    }
-                    int registerArguments = Math.min(call.arguments().size(), 7);
-                    for (int i = 0; i < registerArguments; i++) {
-                        popInto(argSlotToRegister(i));
                     }
                     int dispatchReg;
                     if (call.arguments().size() == 8) {
@@ -3730,16 +3784,25 @@ public final class Tms9900CodeGenerator {
 
             int heapDispatch = heapIntrinsicDispatch(call.functionName());
             if (heapDispatch >= 0) {
-                for (int i = call.arguments().size() - 1; i >= 0; i--) {
-                    ExpressionIr arg = call.arguments().get(i);
+                int argc = call.arguments().size();
+                if (argc > 1) {
+                    for (int i = argc - 1; i >= 0; i--) {
+                        ExpressionIr arg = call.arguments().get(i);
+                        if (isDouble(valueType(arg))) {
+                            throw new UnsupportedOperationException("Heap intrinsic double arguments are not supported");
+                        }
+                        emitExpression(arg);
+                        pushResult();
+                    }
+                    for (int i = 0; i < argc; i++) {
+                        popInto(argSlotToRegister(i));
+                    }
+                } else if (argc == 1) {
+                    ExpressionIr arg = call.arguments().get(0);
                     if (isDouble(valueType(arg))) {
                         throw new UnsupportedOperationException("Heap intrinsic double arguments are not supported");
                     }
                     emitExpression(arg);
-                    pushResult();
-                }
-                for (int i = 0; i < call.arguments().size(); i++) {
-                    popInto(argSlotToRegister(i));
                 }
                 spillRegisterVars();
                 builder.emit(Asm.mov(Asm.absAddr(heapDispatch), Asm.r(REG_SCRATCH)), "heap dispatch " + call.functionName());
@@ -3762,12 +3825,17 @@ public final class Tms9900CodeGenerator {
             }
 
             if (!hasDoubleArgument) {
-                for (int i = call.arguments().size() - 1; i >= 0; i--) {
-                    emitExpression(call.arguments().get(i));
-                    pushResult();
-                }
-                for (int i = 0; i < call.arguments().size(); i++) {
-                    popInto(argSlotToRegister(i));
+                int argc = call.arguments().size();
+                if (argc > 1) {
+                    for (int i = argc - 1; i >= 0; i--) {
+                        emitExpression(call.arguments().get(i));
+                        pushResult();
+                    }
+                    for (int i = 0; i < argc; i++) {
+                        popInto(argSlotToRegister(i));
+                    }
+                } else if (argc == 1) {
+                    emitExpression(call.arguments().get(0));
                 }
                 if (target.external()) {
                     spillRegisterVars();

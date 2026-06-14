@@ -126,7 +126,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 - [x] Leaf function optimization: if a function makes no calls, avoid saving `R11`; if it has no locals, spills, or page-save needs, consider omitting the frame entirely.
 - [x] Frame elision: skip setting up `R9` as a frame pointer for simple functions that only use registers and do not need stack-addressed locals.
-- [~] Precise callee-save analysis: compute per-function register usage and save/restore only the actually clobbered registers. `R11` skip done for leaf functions. `R12-R15` callee-save tracking is now done via `useCalleeSaved()` with pre-scan and depth counter for `R14` usage. Full `R2-R9` tracking deferred.
+- [x] Precise callee-save analysis: compute per-function register usage and save/restore only the actually clobbered registers. R11 skip done for leaf functions. R12-R15 callee-save tracking via `useCalleeSaved()` with pre-scans. R14 pre-scan refined from `containsBinaryExpr` (any binary) to `containsBinaryNeedingTemp` — only registers R14 when the function contains binary expressions that actually go through the R14 path (not logical `&&`/`||`, not `<<`/`>>`, not strength-reduced `*`/`/`/`%`). Fixed a latent bug where `useCalleeSaved(REG_WORK2)` in `emitBinary` was called after prologue emission, meaning R14 would never be saved/restored if the pre-scan missed it; now falls back to stack-based temp saving instead. Single-argument call push/pop elimination: when a call has exactly one argument, the `pushResult`/`popInto(R1)` pairs are skipped entirely since the value is already in R1 — saves 2 instructions (4 bytes) per single-argument call across all internal, external, FC API, and heap intrinsic call paths.
 - [x] Constant folding: fold compile-time expressions such as `2 + 3`, `4 * 8`, `x + 0`, `x * 1`, and `x && 0` before code generation.
 - [x] Constant propagation: propagate simple known local values, such as `int x = 5; return x + 1;`, into later expressions.
 - [x] Unreachable code detection: emit a compile-time error for unreachable statements after `return`, `break`, and `continue` instead of silently removing them.
@@ -134,7 +134,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Instruction-selection peepholes: `DECT Rn`, `CLR Rn`, `INC`/`DEC`/`INCT` emitted instead of `AI`/`LI` equivalents.
 - [ ] Redundant move removal: remove `MOV Rn, Rn` and eliminate back-to-back moves that cancel each other or are overwritten before use.
 - [ ] Stack adjustment folding: combine adjacent `AI R10, -n` / `AI R10, +m` adjustments where safe, especially around temporary expression saves.
-- [~] Expression temporary reduction: avoid stack save/restore when simple expression operands can remain in registers. Binary left operands now save to `R14` instead of the stack (with fallback for recursion).
+- [x] Expression temporary reduction: avoid stack save/restore when simple expression operands can remain in registers. Binary left operands save to `R14` instead of the stack (with fallback for recursion). Single-argument calls no longer push/pop R1 — the argument is already in the correct register.
 - [x] Strength reduction: replace multiply/divide by powers of two with shifts where signedness semantics allow it.
 - [x] Compare simplification: avoid materializing boolean values when a branch can consume the comparison directly.
 - [ ] Local copy propagation: after copies such as `MOV R1, R2`, reuse the available register directly when safe instead of emitting extra shuffles.
@@ -363,6 +363,16 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
     **TMS9900 backend:** Codegen uses `INV`+`SZC` (AND), `SOC` (OR), `XOR` (XOR), `SLA`/`SRA` (constant shifts), variable-shift loops (runtime shifts), and `INV` (NOT). Both direct and compound-assignment code paths covered. `valueType` switch entries added for all new operators. Global initializer constant evaluator updated.
 
     All existing tests and examples continue to pass.
+
+  - **Phase 9: Precise callee-save analysis.** Three improvements to reduce redundant register save/restore:
+
+    **R14 pre-scan refined (`containsBinaryNeedingTemp`):** The old `containsBinaryExpr` registered R14 as callee-saved for any binary expression, even those that don't use R14 (logical `&&`/`||`, shifts `<<`/`>>`, and strength-reduced `*`/`/`/`%` by power-of-two constants). Functions with only these expression types now skip the 2-word R14 save/restore in prologue/epilogue.
+
+    **`emitBinary` R14 safety-net bugfix:** The `useCalleeSaved(REG_WORK2)` call in `emitBinary` ran after prologue emission, meaning if the pre-scan missed a binary expression, R14 would be registered but never have a frame save/restore slot. Fixed by checking `calleeSavedUsed.contains(REG_WORK2)` at emit time and falling back to the stack-based temp when R14 wasn't pre-registered.
+
+    **Single-argument call push/pop elimination:** For function calls with exactly one argument, the `pushResult()`/`popInto(R1)` pair was redundant — the argument is already in R1 and that's where it belongs. All three call paths (internal/external, FC API, heap intrinsics) now skip the save/restore when `argc == 1`. Saves 2 instructions (4 bytes) per single-argument call.
+
+    All 200+ tests pass.
 
 ### 2026-06-13
 
