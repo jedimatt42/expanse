@@ -1673,6 +1673,7 @@ public final class Tms9900CodeGenerator {
         private final Set<String> referencedParams;
         private final Set<Integer> calleeSavedUsed = new LinkedHashSet<>();
         private final Map<Integer, Integer> calleeSavedOffsets = new LinkedHashMap<>();
+        private int calleeSavedDepth14;
         private int currentMappedPage;
 
         private FunctionEmitter(
@@ -1703,6 +1704,9 @@ public final class Tms9900CodeGenerator {
 
             if (needsPageSave) {
                 useCalleeSaved(REG_SAMS);
+            }
+            if (containsBinaryExpr(function.body())) {
+                useCalleeSaved(REG_WORK2);
             }
 
             // Compute frame layout — only allocate space for referenced parameters
@@ -1810,6 +1814,92 @@ public final class Tms9900CodeGenerator {
             if (init instanceof InitializerListIr list) {
                 for (InitializerIr nested : list.initializers()) {
                     if (initializerContainsCalls(nested)) return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean containsBinaryExpr(BlockIr body) {
+            for (StatementIr stmt : body.statements()) {
+                if (statementContainsBinaryExpr(stmt)) return true;
+            }
+            return false;
+        }
+
+        private static boolean statementContainsBinaryExpr(StatementIr stmt) {
+            if (stmt instanceof BlockIr b) {
+                return containsBinaryExpr(b);
+            }
+            if (stmt instanceof IfIr i) {
+                return expressionContainsBinaryExpr(i.condition())
+                    || statementContainsBinaryExpr(i.thenBranch())
+                    || (i.elseBranch() != null && statementContainsBinaryExpr(i.elseBranch()));
+            }
+            if (stmt instanceof SwitchIr s) {
+                return expressionContainsBinaryExpr(s.expression())
+                    || statementContainsBinaryExpr(s.body());
+            }
+            if (stmt instanceof CaseIr c) {
+                return statementContainsBinaryExpr(c.statement());
+            }
+            if (stmt instanceof DefaultIr d) {
+                return statementContainsBinaryExpr(d.statement());
+            }
+            if (stmt instanceof WhileIr w) {
+                return expressionContainsBinaryExpr(w.condition())
+                    || statementContainsBinaryExpr(w.body());
+            }
+            if (stmt instanceof ForIr f) {
+                return (f.condition() != null && expressionContainsBinaryExpr(f.condition()))
+                    || (f.update() != null && expressionContainsBinaryExpr(f.update()))
+                    || statementContainsBinaryExpr(f.body());
+            }
+            if (stmt instanceof ReturnIr r) {
+                return r.expression() != null && expressionContainsBinaryExpr(r.expression());
+            }
+            if (stmt instanceof ExpressionStatementIr es) {
+                return expressionContainsBinaryExpr(es.expression());
+            }
+            if (stmt instanceof VariableDeclarationStatementIr vds) {
+                for (VariableInitIr v : vds.declarations()) {
+                    if (initializerContainsBinaryExpr(v.initializer())) return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean expressionContainsBinaryExpr(ExpressionIr expr) {
+            if (expr instanceof BinaryIr) return true;
+            if (expr instanceof UnaryIr u) return expressionContainsBinaryExpr(u.operand());
+            if (expr instanceof PostfixIr p) return expressionContainsBinaryExpr(p.operand());
+            if (expr instanceof AssignmentIr a) return expressionContainsBinaryExpr(a.target()) || expressionContainsBinaryExpr(a.value());
+            if (expr instanceof IndexIr i) return expressionContainsBinaryExpr(i.target()) || expressionContainsBinaryExpr(i.index());
+            if (expr instanceof MemberAccessIr m) return expressionContainsBinaryExpr(m.target());
+            if (expr instanceof CommaIr cm) {
+                for (ExpressionIr e : cm.expressions()) {
+                    if (expressionContainsBinaryExpr(e)) return true;
+                }
+            }
+            if (expr instanceof CastIr c) return expressionContainsBinaryExpr(c.expression());
+            if (expr instanceof CallIr call) {
+                for (ExpressionIr arg : call.arguments()) {
+                    if (expressionContainsBinaryExpr(arg)) return true;
+                }
+            }
+            if (expr instanceof IndirectCallIr ic) {
+                if (expressionContainsBinaryExpr(ic.callee())) return true;
+                for (ExpressionIr arg : ic.arguments()) {
+                    if (expressionContainsBinaryExpr(arg)) return true;
+                }
+            }
+            return false;
+        }
+
+        private static boolean initializerContainsBinaryExpr(InitializerIr init) {
+            if (init instanceof ExpressionInitializerIr e) return expressionContainsBinaryExpr(e.expression());
+            if (init instanceof InitializerListIr list) {
+                for (InitializerIr nested : list.initializers()) {
+                    if (initializerContainsBinaryExpr(nested)) return true;
                 }
             }
             return false;
@@ -2506,9 +2596,20 @@ public final class Tms9900CodeGenerator {
             }
 
             emitExpression(binary.left());
-            pushResult();
+            if (calleeSavedDepth14 == 0) {
+                calleeSavedDepth14++;
+                useCalleeSaved(REG_WORK2);
+                builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_WORK2)), "left->R14");
+            } else {
+                pushResult();
+            }
             emitExpression(binary.right());
-            popInto(REG_WORK);
+            if (calleeSavedDepth14 > 0) {
+                calleeSavedDepth14 = 0;
+                builder.emit(Asm.mov(Asm.r(REG_WORK2), Asm.r(REG_WORK)), "R14->R2");
+            } else {
+                popInto(REG_WORK);
+            }
             emitBinaryOperation(binary.operator(), leftType, rightType);
         }
 
