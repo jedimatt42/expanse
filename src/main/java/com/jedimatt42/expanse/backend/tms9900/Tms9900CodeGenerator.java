@@ -4708,10 +4708,10 @@ public final class Tms9900CodeGenerator {
         }
     }
 
-    private record InstructionSeed(int offset, int wordCount, String mnemonic, List<String> operands, String comment) {
+    record InstructionSeed(int offset, int wordCount, String mnemonic, List<String> operands, String comment) {
     }
 
-    private record Patch(Tms9900Assembler.PatchKind kind, int wordIndex, String symbol, int labelId) {
+    record Patch(Tms9900Assembler.PatchKind kind, int wordIndex, String symbol, int labelId) {
     }
 
     private record Label(int id) {

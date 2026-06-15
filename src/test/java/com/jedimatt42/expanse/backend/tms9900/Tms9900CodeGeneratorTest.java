@@ -728,11 +728,13 @@ class Tms9900CodeGeneratorTest {
             "int f(int a, int b) { if (a > b) return 1; return 0; }"
         );
         Tms9900Module.NativeFunction f = function(module, "f");
+        // Path A loads left operand to R2 directly
         assertContainsSequence(f, List.of(
             instruction("MOV", "R4", "R2"),
             instruction("MOV", "R5", "R1"),
             instruction("C", "R1", "R2")
         ));
+        // Should NOT have push/pop pair for the left operand
         assertDoesNotContainSequence(f, List.of(
             instruction("AI", "R10", ">FFFE"),
             instruction("MOV", "R1", "*R10"),
