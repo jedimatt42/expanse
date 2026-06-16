@@ -3,24 +3,13 @@ package com.jedimatt42.expanse.backend.tms9900;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-/**
- * Post-generation peephole optimizer that runs on the FunctionBuilder's decoded
- * instruction sequence between emission and finalize().
- *
- * Applies local rewrite rules within basic blocks: copy propagation,
- * dead-store elimination, redundant move removal, branch-to-next cleanup,
- * and stack adjustment folding.
- */
 public final class PeepholeOptimizer {
 
     private PeepholeOptimizer() {}
-
-    // ── Decoded instruction model ──────────────────────────────────────
 
     private record DecodedInstruction(
         int wordIndex,
@@ -34,30 +23,54 @@ public final class PeepholeOptimizer {
         boolean isLoad,
         boolean isBranch,
         boolean hasPatch,
-        int labelId,         // -1 if not a label target
-        Integer labelRef,    // referenced label ID (branches) or null
+        int labelId,
+        Integer labelRef,
         boolean removed,
-        List<String> operands, // original operand strings from InstructionSeed
+        List<String> operands,
         String comment
     ) {
         boolean isSideEffectFree() {
             return isRegReg || mnemonic.equals("LI") || mnemonic.equals("CLR")
                 || (mnemonic.equals("AI") && immediate == 0);
         }
-    }
 
-    // ── Available value tracking (reserved for future copy propagation) ─
+        boolean writesRegister(int reg) {
+            if (dstReg() != reg) return false;
+            if (isStore()) return false;
+            if (mnemonic.equals("C") || mnemonic.equals("CB") || mnemonic.equals("CI")) return false;
+            return true;
+        }
+
+        boolean readsRegister(int reg) {
+            if (srcReg() == reg && srcReg() >= 0) return true;
+            if (dstReg() == reg && (
+                isStore() || mnemonic.equals("C") || mnemonic.equals("CB") || mnemonic.equals("CI")
+                || mnemonic.equals("SRA") || mnemonic.equals("SRL")
+                || mnemonic.equals("SLA") || mnemonic.equals("SRC")
+                || mnemonic.equals("INC") || mnemonic.equals("DEC")
+                || mnemonic.equals("NEG") || mnemonic.equals("INV")
+                || mnemonic.equals("INCT") || mnemonic.equals("DECT")
+                || mnemonic.equals("SWPB")
+                || mnemonic.equals("A") || mnemonic.equals("S")
+                || mnemonic.equals("AB") || mnemonic.equals("SB")
+                || mnemonic.equals("SOC") || mnemonic.equals("SOCB")
+                || mnemonic.equals("SZC") || mnemonic.equals("SZCB")
+                || mnemonic.equals("XOR") || mnemonic.equals("COC")
+                || mnemonic.equals("CZC")
+                // Register-immediate ALU ops read their destination (read-modify-write),
+                // except LI which overwrites the register entirely
+                || mnemonic.equals("AI") || mnemonic.equals("ANDI")
+                || mnemonic.equals("ORI"))) return true;
+            return false;
+        }
+    }
 
     private sealed interface AvailableValue {}
     private record Constant(int value) implements AvailableValue {}
     private record RegisterCopy(int sourceRegister) implements AvailableValue {}
     private record Unknown() implements AvailableValue {}
 
-    // ── Basic block ────────────────────────────────────────────────────
-
     private record Block(int startIdx, int endIdx) {}
-
-    // ── Public entry point ─────────────────────────────────────────────
 
     public static void optimize(
         List<Integer> words,
@@ -85,27 +98,22 @@ public final class PeepholeOptimizer {
         applyPatches(decoded, words, instructions, labels, patches);
     }
 
-    // ── Stage 1: Instruction decoding ──────────────────────────────────
-
     private static List<DecodedInstruction> decode(
         List<Integer> words,
         List<Tms9900CodeGenerator.InstructionSeed> seeds,
         Map<Integer, Integer> labels,
         List<Tms9900CodeGenerator.Patch> patches
     ) {
-        // Build a set of word indices that have patches referencing them
         Set<Integer> patchedWords = new HashSet<>();
         for (Tms9900CodeGenerator.Patch p : patches) {
             patchedWords.add(p.wordIndex());
         }
 
-        // labels: labelId → byteOffset. Invert to get wordIndex → labelId.
         Map<Integer, Integer> wordToLabel = new HashMap<>();
         for (var entry : labels.entrySet()) {
             wordToLabel.put(entry.getValue() / 2, entry.getKey());
         }
 
-        // Map word index → referenced label ID for branch patches
         Map<Integer, Integer> wordToLabelRef = new HashMap<>();
         for (Tms9900CodeGenerator.Patch p : patches) {
             if (p.kind() == Tms9900Assembler.PatchKind.RELATIVE_BYTE) {
@@ -198,8 +206,6 @@ public final class PeepholeOptimizer {
             } else if (mnem.equals("STST") || mnem.equals("STWP")) {
                 dstReg = opcode & 0xF;
             }
-            // SBO, SBZ, TB, LIMI, LWPI, RTWP, IDLE, RSET, CKOF, CKON, LREX:
-            // no register tracking needed
 
             result.add(new DecodedInstruction(
                 wi, wc, mnem, srcReg, dstReg, imm,
@@ -209,8 +215,6 @@ public final class PeepholeOptimizer {
         }
         return result;
     }
-
-    // ── Stage 2: Basic-block analysis ─────────────────────────────────
 
     private static List<Block> findBlocks(List<DecodedInstruction> decoded) {
         Set<Integer> leaders = new HashSet<>();
@@ -245,6 +249,12 @@ public final class PeepholeOptimizer {
                 blocks.add(new Block(start, end));
             }
         }
+        if (!sortedLeaders.isEmpty()) {
+            int start = sortedLeaders.get(sortedLeaders.size() - 1);
+            if (start < decoded.size()) {
+                blocks.add(new Block(start, decoded.size()));
+            }
+        }
         return blocks;
     }
 
@@ -257,15 +267,13 @@ public final class PeepholeOptimizer {
         return -1;
     }
 
-    // ── Stage 3+4: Dataflow + rewrite within a basic block ────────────
-
     private static boolean optimizeBlock(
         List<DecodedInstruction> decoded, Block block, List<Integer> words
     ) {
         boolean changed = false;
         changed |= applyBranchToNext(decoded, block);
-        // Stack folding disabled — being debugged for LANGTEST crash
-        // changed |= applyStackAdjustFolding(decoded, block, words);
+        changed |= applyCopyPropagation(decoded, block, words);
+        changed |= applyDeadMovElimination(decoded, block);
         return changed;
     }
 
@@ -276,7 +284,6 @@ public final class PeepholeOptimizer {
         for (int i = block.startIdx(); i < block.endIdx(); i++) {
             DecodedInstruction inst = decoded.get(i);
             if (inst.removed() || !inst.isBranch() || inst.labelRef() == null) continue;
-            // Don't remove a branch that is itself a jump target
             if (inst.labelId() >= 0) continue;
 
             int targetIdx = findInstructionByLabel(decoded, inst.labelRef());
@@ -290,16 +297,120 @@ public final class PeepholeOptimizer {
         return changed;
     }
 
-    // ── Rules R1, R3, R8: Copy propagation + dead-store elimination ───
+    // ── Rule R1: Copy propagation (forward) ──────────────────────────
 
-    // ── Dead-store elimination (disabled, kept for reference) ─────────
+    private static boolean applyCopyPropagation(
+        List<DecodedInstruction> decoded, Block block, List<Integer> words
+    ) {
+        Map<Integer, Integer> copyOf = new HashMap<>();
+        boolean changed = false;
+
+        for (int i = block.startIdx(); i < block.endIdx(); i++) {
+            DecodedInstruction inst = decoded.get(i);
+            if (inst.removed()) continue;
+
+            // Phase 1: Use current copyOf state for this instruction
+            if ((inst.mnemonic().equals("MOV") || inst.mnemonic().equals("MOVB"))
+                    && inst.isRegReg() && !inst.hasPatch()) {
+                int src = inst.srcReg();
+                int dst = inst.dstReg();
+
+                if (src == dst) {
+                    decoded.set(i, markRemoved(inst));
+                    changed = true;
+                    continue;
+                }
+
+                Integer effectiveSrcObj = copyOf.get(src);
+                int effectiveSrc = (effectiveSrcObj != null) ? effectiveSrcObj : src;
+
+                if (effectiveSrc != src) {
+                    if (effectiveSrc == dst) {
+                        // MOV Rb,Rc where Rb is a copy of Rc → self-move → eliminate
+                        decoded.set(i, markRemoved(inst));
+                        changed = true;
+                        continue;
+                    }
+
+                    // Rewrite MOV Rb,Rc → MOV Ra,Rc
+                    // MOV encoding: bits 3-0 = source register, bits 9-6 = dest register
+                    int wordIdx = inst.wordIndex();
+                    int word = words.get(wordIdx);
+                    int newWord = (word & 0xFFF0) | effectiveSrc;
+                    words.set(wordIdx, newWord);
+
+                    decoded.set(i, new DecodedInstruction(
+                        wordIdx, inst.wordCount(), inst.mnemonic(),
+                        effectiveSrc, dst, inst.immediate(),
+                        true, false, false,
+                        false, false, inst.labelId(), null,
+                        false, inst.operands(), inst.comment()
+                    ));
+                    changed = true;
+                    inst = decoded.get(i);
+                }
+            }
+
+            // Phase 2: Kill copy tracking for registers this instruction writes
+            if (inst.dstReg() >= 0 && inst.writesRegister(inst.dstReg())) {
+                int killReg = inst.dstReg();
+                copyOf.remove(killReg);
+                copyOf.values().removeIf(v -> v == killReg);
+            }
+
+            // Phase 3: Track new copies created by this instruction
+            if ((inst.mnemonic().equals("MOV") || inst.mnemonic().equals("MOVB"))
+                    && inst.isRegReg() && !inst.removed()
+                    && inst.dstReg() != inst.srcReg()) {
+                copyOf.put(inst.dstReg(), inst.srcReg());
+            }
+        }
+
+        return changed;
+    }
+
+    // ── Dead MOV elimination (forward, overwrite-based) ──────────────
+
+    private static boolean applyDeadMovElimination(
+        List<DecodedInstruction> decoded, Block block
+    ) {
+        boolean changed = false;
+
+        for (int i = block.startIdx(); i < block.endIdx(); i++) {
+            DecodedInstruction inst = decoded.get(i);
+            if (inst.removed()) continue;
+            if (!inst.mnemonic().equals("MOV") && !inst.mnemonic().equals("MOVB")) continue;
+            if (!inst.isRegReg() || inst.hasPatch()) continue;
+            if (inst.srcReg() == inst.dstReg()) continue;
+
+            int dst = inst.dstReg();
+            if (dst < 0) continue;
+
+            // Scan forward within the block to see if dst is overwritten before being read
+            for (int j = i + 1; j < block.endIdx(); j++) {
+                DecodedInstruction next = decoded.get(j);
+                if (next.removed()) continue;
+
+                if (next.readsRegister(dst)) {
+                    break;
+                }
+                if (next.writesRegister(dst)) {
+                    decoded.set(i, markRemoved(inst));
+                    changed = true;
+                    break;
+                }
+            }
+        }
+
+        return changed;
+    }
+
+    // ── Rule R4: Branch-to-next elimination ───────────────────────────
 
     private static boolean applyDeadStoreElimination(
         List<DecodedInstruction> decoded, Block block
     ) {
         Set<Integer> live = new HashSet<>();
-        // The frame pointer (R9) and stack pointer (R10) are always live —
-        // they may be used by frame-relative accesses in other blocks.
         live.add(9);
         live.add(10);
         boolean changed = false;
@@ -308,22 +419,17 @@ public final class PeepholeOptimizer {
             DecodedInstruction inst = decoded.get(i);
             if (inst.removed()) continue;
 
-            // Determine which registers this instruction reads and writes.
             boolean writesDst = inst.dstReg() >= 0 && !inst.isStore()
                 && !inst.mnemonic().equals("C") && !inst.mnemonic().equals("CB");
             boolean readsDst = inst.dstReg() >= 0 && (inst.isStore()
                 || inst.mnemonic().equals("C") || inst.mnemonic().equals("CB")
-                // Shift instructions read their destination (read-modify-write)
                 || inst.mnemonic().equals("SRA") || inst.mnemonic().equals("SRL")
                 || inst.mnemonic().equals("SLA") || inst.mnemonic().equals("SRC")
-                // Single-operand ALU ops read their destination
                 || inst.mnemonic().equals("INC") || inst.mnemonic().equals("DEC")
                 || inst.mnemonic().equals("NEG") || inst.mnemonic().equals("INV")
                 || inst.mnemonic().equals("INCT") || inst.mnemonic().equals("DECT")
                 || inst.mnemonic().equals("SWPB"));
 
-            // If destination register is dead after this instruction,
-            // and the instruction has no side effects, remove it.
             if (inst.dstReg() >= 0 && writesDst && !live.contains(inst.dstReg())
                 && inst.isSideEffectFree() && inst.labelId() < 0) {
                 decoded.set(i, markRemoved(inst));
@@ -331,26 +437,20 @@ public final class PeepholeOptimizer {
                 continue;
             }
 
-            // Update liveness going backward:
-            // 1. Kill the value this instruction writes
             if (writesDst) {
                 live.remove(inst.dstReg());
             }
-            // 2. Registers read by this instruction must be live BEFORE it
             if (readsDst) {
                 live.add(inst.dstReg());
             }
-            // 3. Source register is always read
             if (inst.srcReg() >= 0) {
                 live.add(inst.srcReg());
             }
-            // 4. Register-immediate instructions read their destination
             if (inst.mnemonic().equals("LI") || inst.mnemonic().equals("AI")
                 || inst.mnemonic().equals("CI") || inst.mnemonic().equals("ANDI")
                 || inst.mnemonic().equals("ORI")) {
                 live.add(inst.dstReg());
             }
-            // 5. B *R11 is a function return: R1 is the return value
             if (inst.mnemonic().equals("B") && (inst.srcReg() == 11 || inst.dstReg() == 11)) {
                 live.add(1);
             }
@@ -369,7 +469,6 @@ public final class PeepholeOptimizer {
             DecodedInstruction b = decoded.get(i + 1);
             if (a.removed() || b.removed()) continue;
 
-            // AI R10,N; AI R10,M → AI R10,N+M
             if (a.mnemonic().equals("AI") && a.dstReg() == 10 && !a.hasPatch()
                 && b.mnemonic().equals("AI") && b.dstReg() == 10 && !b.hasPatch()) {
                 if (!isStackAdjustSafe(decoded, block, i, i + 1)) continue;
@@ -386,9 +485,6 @@ public final class PeepholeOptimizer {
                 }
                 continue;
             }
-
-            // DECT R10; AI R10,M and AI R10,N; DECT R10:
-            // Disabled — requires wordCount changes that complicate re-encoding.
         }
         return changed;
     }
@@ -396,16 +492,13 @@ public final class PeepholeOptimizer {
     private static boolean isStackAdjustSafe(
         List<DecodedInstruction> decoded, Block block, int idxA, int idxB
     ) {
-        // Never fold across or at label boundaries
         if (decoded.get(idxA).labelId() >= 0 || decoded.get(idxB).labelId() >= 0) {
             return false;
         }
-        // Check no instruction between A and B reads or writes R10
         for (int i = idxA + 1; i < idxB; i++) {
             DecodedInstruction inst = decoded.get(i);
             if (inst.removed()) continue;
             if (inst.dstReg() == 10 || inst.srcReg() == 10) return false;
-            // Also reject if there's a label between them
             if (inst.labelId() >= 0) return false;
         }
         return true;
@@ -414,8 +507,6 @@ public final class PeepholeOptimizer {
     private static int extendSign16(int value) {
         return (short)(value & 0xFFFF);
     }
-
-    // ── Helper: mark instruction as removed ───────────────────────────
 
     private static DecodedInstruction markRemoved(DecodedInstruction inst) {
         return new DecodedInstruction(
@@ -427,7 +518,6 @@ public final class PeepholeOptimizer {
         );
     }
 
-    /** Build a folded AI instruction after stack adjustment merging. */
     private static DecodedInstruction foldedAi(DecodedInstruction template, int total) {
         List<String> ops = List.of("R10", String.format(">%04X", total & 0xFFFF));
         return new DecodedInstruction(
@@ -438,14 +528,6 @@ public final class PeepholeOptimizer {
         );
     }
 
-    // ── Stage 5: Re-encoding ──────────────────────────────────────────
-
-    // ── Stage 5: In-place patching (no word removal) ─────────────────
-
-    /** Apply changes to the words/instructions/patches in place without
-     *  removing words from the array. Branch-to-next replaces the branch
-     *  word with JMP $+2 (a single-word NOP equivalent) and removes the
-     *  branch's patch. Stack folding modifies AI immediate words in place. */
     private static void applyPatches(
         List<DecodedInstruction> decoded,
         List<Integer> words,
@@ -453,29 +535,23 @@ public final class PeepholeOptimizer {
         Map<Integer, Integer> labels,
         List<Tms9900CodeGenerator.Patch> patches
     ) {
-        // Collect which instruction indices were removed/modified
         Set<Integer> removedSeeds = new HashSet<>();
         Map<Integer, String> newMnemonics = new HashMap<>();
         Map<Integer, List<String>> newOperands = new HashMap<>();
 
         for (DecodedInstruction inst : decoded) {
             if (inst.removed()) {
-                // Replace this instruction's seed with a NOP marker
                 removedSeeds.add(inst.wordIndex());
-                // On TMS9900, JMP $+2 (opcode 0x1000, displacement 0)
-                // is the standard single-word no-op.
                 for (int w = inst.wordIndex(); w < inst.wordIndex() + inst.wordCount(); w++) {
                     if (w < words.size()) {
                         words.set(w, 0x1000); // JMP $+2
                     }
                 }
-                // Remove any patches for this instruction's range
                 patches.removeIf(p -> p.wordIndex() >= inst.wordIndex()
                     && p.wordIndex() < inst.wordIndex() + inst.wordCount());
                 continue;
             }
 
-            // Stack folding: rewrite AI immediate
             if (inst.mnemonic().equals("AI") && "folded".equals(inst.comment())) {
                 int immWordIdx = inst.wordIndex() + 1;
                 if (immWordIdx < words.size()) {
@@ -484,12 +560,10 @@ public final class PeepholeOptimizer {
             }
         }
 
-        // Update InstructionSeed entries to match
         List<Tms9900CodeGenerator.InstructionSeed> newSeeds = new ArrayList<>();
         for (Tms9900CodeGenerator.InstructionSeed seed : instructions) {
             int wi = seed.offset() / 2;
             if (removedSeeds.contains(wi)) {
-                // Replace with NOP seed
                 newSeeds.add(new Tms9900CodeGenerator.InstructionSeed(
                     seed.offset(), 1, "JMP", List.of("$+2"), "nop"
                 ));

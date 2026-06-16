@@ -181,8 +181,9 @@ arbitrary instruction sequences, and subsumes all previously deferred peephole i
 - [x] Implement dead-store elimination: backward-track register liveness, remove stores whose target
       is dead before the next use _(disabled — correct implementation requires inter-block dataflow
       analysis; re-enable after CFG-based liveness propagation)_.
-- [ ] Implement redundant move elimination: `MOV Ra,Rb; MOV Rb,Rc` → `MOV Ra,Rc` when Rb dies; identity
-      swap `MOV Ra,Rb; MOV Rb,Ra` → eliminate both _(disabled — depends on copy propagation)_.
+- [x] Implement redundant move elimination: `MOV Ra,Rb; MOV Rb,Rc` → `MOV Ra,Rc` when Rb dies; identity
+      swap `MOV Ra,Rb; MOV Rb,Ra` → eliminate both _(forward copy propagation +
+      safe overwrite-based dead MOV elimination + self-move removal)_.
 - [x] Implement branch cleanup: `JMP L; L:` elimination _(uses in-place JMP $+2 NOP replacement instead
       of word removal to avoid label/patch offset corruption)_.
 - [x] Implement stack adjustment folding: combine adjacent `AI R10,-N; AI R10,+M` into single
@@ -519,6 +520,51 @@ arbitrary instruction sequences, and subsumes all previously deferred peephole i
     within basic blocks.
 
     All 220+ tests pass.
+
+### 2026-06-14 (continued)
+
+  - **Redundant move elimination implemented.** Three passes added to `PeepholeOptimizer`:
+
+    **Forward copy propagation:** Tracks register-to-register copies (`copyOf[dst] = src`) within each
+    basic block. When `MOV Rb,Rc` is encountered and Rb is tracked as a copy of Ra, rewrites the
+    instruction to `MOV Ra,Rc` by patching the opcode word in-place in `words[]`. Self-moves
+    (`MOV Rn,Rn`) detected either directly or after a rewrite (e.g., `MOV Rb,Rc` where Rb is a copy
+    of Rc → `MOV Rc,Rc`) are eliminated immediately. Copy state is killed when the written register
+    is modified.
+
+    **Safe dead-MOV elimination:** Forward scan within each basic block removes `MOV Ra,Rb` when Rb
+    is overwritten by a subsequent instruction before any read of Rb. Only uses the "overwritten"
+    criterion (not liveness-based) to guarantee safety without inter-block dataflow analysis.
+    `readsRegister()` correctly classifies read-modify-write instructions (`A`, `S`, `SOC`, `SZC`,
+    `AI`, `ANDI`, `ORI`, shifts, single-operand ALU ops) so a MOV is kept when the overwriting
+    instruction reads the register first.
+
+    **Self-move elimination:** `MOV Rn,Rn` removed — handled by copy propagation's `src==dst` check.
+
+    Combined effect:
+    - `MOV R4,R1; MOV R1,R14; LI R1,>00FF` → `MOV R4,R14; LI R1,>00FF` (chain collapse + dead elim)
+    - `MOV R4,R1; MOV R1,R4` → `MOV R4,R1` (swap collapsed, self-move eliminated)
+    - `MOV R9,R10` in function epilogues eliminated when R9 was set from R10 in the prologue and
+      neither R9 nor R10 was modified in between.
+    - `MOV R1,R4` prologue copies that feed `MOV R4,R1` in the body are collapsed to self-moves
+      and eliminated.
+
+    **Integration:** `PeepholeOptimizer.optimize()` is now called at the start of
+    `FunctionBuilder.finalize()`, before any patch resolution or branch expansion. The optimizer
+    modifies `words[]` and `InstructionSeed[]` in-place, replacing removed instructions with
+    `JMP $+2` NOPs to preserve all label/patch offsets.
+
+    **Tests:** 14 focused tests in new `PeepholeOptimizerTest` covering copy propagation, chain
+    collapse, identity swap elimination, dead-MOV elimination, self-move removal, branch-to-next
+    elimination, patched-instruction safety, and cross-block safety. 4 golden/codegen tests updated
+    to account for eliminated epilogue MOV R9,R10. All 226 tests pass.
+
+  - **Bug fix: CI (compare immediate) misclassified in peephole optimizer.** `writesRegister()`
+    incorrectly returned `true` for `CI` (it doesn't write its register), and `readsRegister()`
+    didn't include `CI` at all. This caused dead-MOV elimination to remove `MOV R1,R3` before
+    `CI R3,0` in shift/variable-shift code, corrupting the shift count and causing LANGTEST
+    failures for `cmpd *=`, `/=`, `%=`, `bw <<=`, `bw >>=`. Fixed by adding `CI` to both the
+    write-exclusion list and the read-inclusion list. All 228 tests pass.
 
 ### 2026-06-13
 

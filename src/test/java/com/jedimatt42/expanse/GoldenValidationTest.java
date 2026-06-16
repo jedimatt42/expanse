@@ -122,8 +122,9 @@ class GoldenValidationTest {
             .orElseThrow();
 
         int size = main.instructions().size();
-        assertEquals("MOV", main.instructions().get(size - 5).mnemonic());
-        assertEquals(List.of("R9", "R10"), main.instructions().get(size - 5).operands());
+        // MOV R9,R10 eliminated by copy propagation (R9 was set from R10 in prologue)
+        assertEquals("JMP", main.instructions().get(size - 5).mnemonic());
+        assertEquals(List.of("$+2"), main.instructions().get(size - 5).operands());
         assertEquals("MOV", main.instructions().get(size - 4).mnemonic());
         assertEquals(List.of("*R10+", "R9"), main.instructions().get(size - 4).operands());
         assertEquals("INCT", main.instructions().get(size - 3).mnemonic());

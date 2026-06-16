@@ -1,6 +1,7 @@
 package com.jedimatt42.expanse.backend.tms9900;
 
 import com.jedimatt42.expanse.api.ApiRegistry;
+import com.jedimatt42.expanse.backend.tms9900.PeepholeOptimizer;
 import com.jedimatt42.expanse.api.ApiSymbol;
 import com.jedimatt42.expanse.ast.AggregateKind;
 import com.jedimatt42.expanse.ir.ModuleIr;
@@ -4558,6 +4559,8 @@ public final class Tms9900CodeGenerator {
         private record LongBranchFixup(int wordIndex, int targetAddress, String mnemonic) {}
 
         private FinalizedFunction finalize(Map<String, Integer> symbolAddresses) {
+            PeepholeOptimizer.optimize(words, instructions, labels, patches);
+
             int[] resolved = words.stream().mapToInt(Integer::intValue).toArray();
             int baseAddress = symbolAddresses.getOrDefault(name, 0xA008);
 
