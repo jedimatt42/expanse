@@ -201,6 +201,19 @@ arbitrary instruction sequences, and subsumes all previously deferred peephole i
 - [ ] Add built-in enums for the sets of constants in fcsdk/kscan.h.
 - [ ] Add built-in enum for the Vocab constants in fcsdk/vocab.h
 
+### Phase 11: Advanced Optimization Passes
+
+The following passes are needed to lower patterns like `examples/mouse.xfc`'s `vdp_memcpy` to optimal TMS9900. See the 2026-06-15 change-log entry for detailed analysis.
+
+- [ ] **VDP address-write idiom recognition.** Add a target-specific lowering rule in `FunctionEmitter` that detects the common VDP register-setup pattern: `addr & 0xFF` → `MOVB` (write LSB), `((addr & 0xFF00) >> 8) | 0x40` → `SWPB`/`MOVB`/`ORI` (write MSB with write flag). This requires either an IR pattern matcher or a custom emission helper that replaces the general `&`/`>>`/`|` expression tree with the fused `SWPB`/`ORI >4000` / `MOVB` / `MOVB` sequence when the target address is `0x8C02` (VDP write-address port).
+
+- [ ] **Loop inversion.** Transform `while (cnt-- > 0) { body }` to test-at-bottom form with a guard branch before entry. Currently `emitWhile` generates an unconditional `JMP` back to the top for every iteration. Loop inversion restructures to `if (cnt == 0) goto done; do { body } while (--cnt != 0)` — an IR-to-IR transform or at the `emitWhile` call site when the condition is post-decrement.
+
+- [ ] **Re-enable dead store elimination with CFG-based liveness.** The peephole optimizer's DCE pass is disabled because it lacks inter-block dataflow analysis. Implement proper control-flow graph propagation of register liveness across basic blocks, then re-enable dead-store elimination to remove unused local pointer variables like `vdpwa`/`vdpwd`.
+
+- [ ] **Fold bitwise AND + shift + OR into single fused `SWPB`/`ORI` sequence.** Even outside the VDP address-write context, patterns like `(x & 0xFF00) >> 8` followed by `x & 0xFF` can be lowered to `SWPB` + `MOVB` on TMS9900. Add an IR combine pass that detects complementary byte-extract patterns and emits the SWPB-based sequence instead of separate AND/shift instructions.
+
+- [ ] **Emulator validation for all Phase 11 optimizations.** Verify that `examples/mouse.xfc` and all other examples produce identical output under MAME after the new passes are enabled.
 
 ## Confirmed Decisions
 
@@ -400,6 +413,19 @@ arbitrary instruction sequences, and subsumes all previously deferred peephole i
     - Does not propagate globals or parameters (only locals).
     - Branches (if/while/for/switch) reset variables modified in any branch.
     - 15 new focused tests. All 197 tests pass.
+
+### 2026-06-15
+
+  - **Optimization algorithm analysis for `vdp_memcpy`-style patterns.** Reviewed what compiler passes are needed to lower a `while`-loop VDP register-setup function like `examples/mouse.xfc`'s `vdp_memcpy` to optimal TMS9900. The required pass pipeline:
+
+    1. **Constant propagation + folding** — `0x8C02`/`0x8C00` resolve to immediate addresses, eliminating the `vdpwa`/`vdpwd` pointer variables entirely.
+    2. **Dead store elimination** — `vdpwa`/`vdpwd` locals are stored but never read → removed.
+    3. **Tree pattern matching (instruction selection)** — match `(addr & 0xFF)` → `MOVB R1,@mem` (high byte of R1 to memory), `((addr & 0xFF00) >> 8)` → `SWPB` + `MOVB` + `ORI >4000` fused as a combined VDP address-write idiom. The hardest pass — requires a machine-description-driven instruction selector (LLVM TableGen or GCC MD pattern style) that knows the `MOVB *Rx+,@mem` addressing mode, the `SWPB`/`ORI >4000` sequence, and TMS9900 `MOVB` semantics (source is register high byte).
+    4. **Loop inversion** — `while (cnt-- > 0)` lowered to `MOV; JEQ guard; LOOP: MOVB; DEC; JNE LOOP` with the exit test before entry.
+    5. **Register allocation** — assigns incoming args directly to R1/R2/R3 per ABI, no frame loads.
+    6. **Callee-save analysis** — leaf function, R1-R7 are volatile → no stack saves.
+
+    VDP address-write idiom recognition (`addr → SWPB/MOVB/SWPB/ORI/MOVB` sequence) is a **target-specific combine** that requires a pattern database or custom lowering pass, not a general optimization found in typical `-O2` pipelines. A single peephole pass cannot synthesize this — it needs a multi-pass optimizing backend or an explicitly hand-written lowering rule.
 
 ### 2026-06-14
 
