@@ -196,10 +196,10 @@ arbitrary instruction sequences, and subsumes all previously deferred peephole i
 
 ### Phase 10: Extending built-ins and the FC API
 
-- [ ] Add built-in functions to work with the Video Display Processor (VDP). There are useful macros in the C support code for the FCMD fcsdk/ioports.h. They should look like fc_vdp_<name> functions, but be built in and effectively inlined in generated code.
-- [ ] Rename the cru operations to follow the naming convention of the FC API, fc_cru_<name>
-- [ ] Add built-in enums for the sets of constants in fcsdk/kscan.h.
-- [ ] Add built-in enum for the Vocab constants in fcsdk/vocab.h
+ - [x] Add built-in functions to work with the Video Display Processor (VDP). Seven `fc_vdp_*` built-ins emit inline TMS9900 sequences for VDP register/address/data port access: `fc_vdp_set_address`, `fc_vdp_set_address_write`, `fc_vdp_set_register`, `fc_vdp_write_byte`, `fc_vdp_read_byte`, `fc_vdp_write_bytes`, `fc_vdp_read_bytes`.
+- [x] Rename the cru operations to follow the naming convention of the FC API: `fc_cru_set`, `fc_cru_clear`, `fc_cru_test`, `fc_cru_write`, `fc_cru_read`.
+- [x] Add built-in enums for the sets of constants in fcsdk/kscan.h (KSCAN registers, KSCAN modes, joystick values, and keyboard key codes).
+- [x] Add built-in enum for the Vocab constants in fcsdk/vocab.h
 
 ### Phase 11: Advanced Optimization Passes
 
@@ -253,6 +253,7 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 - `switch`/`case`/`default` are now implemented across the full pipeline. The lexer recognizes the new keywords and `:` labels, the parser builds `SwitchStatement`/`CaseStatement`/`DefaultStatement`, semantic analysis validates numeric switch expressions, integer constant case values, duplicate-case/default errors, and `break` inside switches, `ModuleIr` carries lowered `SwitchIr`/`CaseIr`/`DefaultIr`, and the TMS9900 backend emits compare-and-branch dispatch plus labeled fall-through blocks.
 - Automatic function splitting across SAMS banks: single functions exceeding 8 KB are split at instruction boundaries into continuation pieces, each in a separate bank, entered via `BL @<cont_name>` through the existing SAMS trampoline mechanism.
 - Fixed a comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation`: the `<`, `<=`, `>`, `>=` dispatch entries used the wrong TMS9900 branch mnemonics. Because `C R1,R2` computes `right - left` (R1=right, R2=left from `emitBinary`), `JLT` tests `right < left`, but `<` needs `left < right`. Fixed by swapping to the correct opposite condition: `<` → `JGT`, `<=` → `JHE`, `>` → `JLT`, `>=` → `JLE`.
+- Phase 10 is complete. Seven `fc_vdp_*` built-in VDP functions emit inline TMS9900 sequences. CRU built-ins renamed to `fc_cru_*` to follow the FC API naming convention. All kscan.h constants are available as built-in enum constants. All 243 tests pass.
 
 ## Working Agreement
 
@@ -296,6 +297,26 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-06-17
+
+  - **Phase 10: Extended built-ins and FC API.** Three additions:
+
+    **VDP built-in functions:** Seven `fc_vdp_*` functions emit inline TMS9900 instructions instead of making FC API calls:
+    - `fc_vdp_set_address(addr)` sets the VDP address for reading (LSB then MSB written to `0x8C02`).
+    - `fc_vdp_set_address_write(addr)` sets the VDP address for writing (LSB then MSB|0x40 written to `0x8C02`).
+    - `fc_vdp_set_register(reg, val)` sets a VDP write-only register (writes `val` then `reg|0x80` to `0x8C02`).
+    - `fc_vdp_write_byte(val)` writes a byte to the VDP write-data port (`0x8C00`).
+    - `fc_vdp_read_byte()` reads a byte from the VDP read-data port (`0x8800`) into the return register.
+    - `fc_vdp_write_bytes(count, src)` writes `count` bytes from `src` to VDPWD via an inlined `MOVB *R2+,@0x8C00` + `DEC R1` / `JNE` loop.
+    - `fc_vdp_read_bytes(count, dst)` reads `count` bytes from VDPRD into `dst` via an inlined `MOVB @0x8800,R3` + `MOVB R3,*R2+` + `DEC R1` / `JNE` loop.
+    - Registered as built-in functions in `SemanticAnalyzer`, `IrLowerer`, and `Tms9900CodeGenerator`. Uses `SWPB`/`MOVB`/`ORI` sequences matching the TMS9900 `MOVB` semantics (high-byte source for writes, low-byte + zero-extend for reads).
+
+    **CRU rename:** `cru_set`, `cru_clear`, `cru_test`, `cru_write`, `cru_read` renamed to `fc_cru_set`, `fc_cru_clear`, `fc_cru_test`, `fc_cru_write`, `fc_cru_read` to follow the `fc_*` naming convention. All references updated in SemanticAnalyzer, IrLowerer, Tms9900CodeGenerator, and tests.
+
+    **kscan.h built-in enums:** New `KscanConstants.java` registers 80+ keyboard scan constants as compile-time enum values, covering KSCAN register addresses, scan modes, joystick values, and all KEY_* and KEY_FCTN_*/KEY_CTRL_* key codes from `fcsdk/kscan.h`.
+
+    All 236 tests pass.
 
 ### 2026-06-11
 

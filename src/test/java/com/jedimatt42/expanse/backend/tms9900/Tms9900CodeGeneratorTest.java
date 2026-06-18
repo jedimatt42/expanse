@@ -657,42 +657,118 @@ class Tms9900CodeGeneratorTest {
 
     @Test
     void emitsCruSetInstruction() {
-        Tms9900Module module = generate("int main() { cru_set(7); return 0; }");
+        Tms9900Module module = generate("int main() { fc_cru_set(7); return 0; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SBO")),
-            "Should emit SBO for cru_set");
+            "Should emit SBO for fc_cru_set");
     }
 
     @Test
     void emitsCruClearInstruction() {
-        Tms9900Module module = generate("int main() { cru_clear(15); return 0; }");
+        Tms9900Module module = generate("int main() { fc_cru_clear(15); return 0; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SBZ")),
-            "Should emit SBZ for cru_clear");
+            "Should emit SBZ for fc_cru_clear");
     }
 
     @Test
     void emitsCruTestInstruction() {
-        Tms9900Module module = generate("int main() { int x; x = cru_test(3); return x; }");
+        Tms9900Module module = generate("int main() { int x; x = fc_cru_test(3); return x; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("TB")),
-            "Should emit TB for cru_test");
+            "Should emit TB for fc_cru_test");
     }
 
     @Test
     void emitsCruWriteInstruction() {
-        Tms9900Module module = generate("int main() { cru_write(0, 8, 0xFF); return 0; }");
+        Tms9900Module module = generate("int main() { fc_cru_write(0, 8, 0xFF); return 0; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("LDCR")),
-            "Should emit LDCR for cru_write");
+            "Should emit LDCR for fc_cru_write");
     }
 
     @Test
     void emitsCruReadInstruction() {
-        Tms9900Module module = generate("int main() { int x; x = cru_read(0, 8); return x; }");
+        Tms9900Module module = generate("int main() { int x; x = fc_cru_read(0, 8); return x; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("STCR")),
-            "Should emit STCR for cru_read");
+            "Should emit STCR for fc_cru_read");
+    }
+
+    @Test
+    void emitsVdpSetAddress() {
+        Tms9900Module module = generate("int main() { fc_vdp_set_address(0x1234); return 0; }");
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertTrue(main.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("SWPB") && i.operands().get(0).equals("R1")),
+            "Should emit SWPB R1 for VDP addr LSB");
+        assertTrue(main.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("MOVB") && i.operands().get(0).equals("R1") && i.operands().get(1).equals("@>8C02")),
+            "Should emit MOVB R1,@>8C02 for VDPWA write");
+    }
+
+    @Test
+    void emitsVdpSetAddressWrite() {
+        Tms9900Module module = generate("int main() { fc_vdp_set_address_write(0x1234); return 0; }");
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertTrue(main.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("ORI") && i.operands().equals(List.of("R1", ">4000"))),
+            "Should emit ORI R1,>4000 for VDP write flag");
+    }
+
+    @Test
+    void emitsVdpSetRegister() {
+        Tms9900Module module = generate("int main() { fc_vdp_set_register(2, 0x80); return 0; }");
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertTrue(main.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("MOVB") && i.operands().get(1).equals("@>8C02")),
+            "Should emit MOVB to >8C02 for VDP register set");
+    }
+
+    @Test
+    void emitsVdpWriteData() {
+        Tms9900Module module = generate("int main() { fc_vdp_write_byte(0x41); return 0; }");
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertTrue(main.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("MOVB") && i.operands().get(1).equals("@>8C00")),
+            "Should emit MOVB to >8C00 for VDP data write");
+    }
+
+    @Test
+    void emitsVdpReadData() {
+        Tms9900Module module = generate("int main() { int x = fc_vdp_read_byte(); return x; }");
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertTrue(main.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("MOVB") && i.operands().get(0).equals("@>8800")),
+            "Should emit MOVB @>8800 for VDP data read");
+    }
+
+    @Test
+    void emitsVdpWriteBytesLoop() {
+        Tms9900Module module = generate(
+            "void f(int cnt, char* src) { fc_vdp_write_bytes(cnt, src); }"
+        );
+        Tms9900Module.NativeFunction f = function(module, "f");
+        assertTrue(f.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("MOVB") && i.operands().get(1).equals("@>8C00")),
+            "Should emit MOVB to >8C00 for VDP data write in loop");
+        assertTrue(f.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("JNE")),
+            "Should emit JNE for write loop");
+    }
+
+    @Test
+    void emitsVdpReadBytesLoop() {
+        Tms9900Module module = generate(
+            "void f(int cnt, char* dst) { fc_vdp_read_bytes(cnt, dst); }"
+        );
+        Tms9900Module.NativeFunction f = function(module, "f");
+        assertTrue(f.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("MOVB") && i.operands().get(0).equals("@>8800")),
+            "Should emit MOVB @>8800 for VDP data read in loop");
+        assertTrue(f.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("JNE")),
+            "Should emit JNE for read loop");
     }
 
     // --- Path A emission-time optimization tests ---

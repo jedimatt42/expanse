@@ -474,7 +474,7 @@ public final class IrLowerer {
             loweredFunctions.put(name, functionIr);
         }
 
-        String[] cruBuiltins = {"cru_set", "cru_clear", "cru_test", "cru_write", "cru_read"};
+        String[] cruBuiltins = {"fc_cru_set", "fc_cru_clear", "fc_cru_test", "fc_cru_write", "fc_cru_read"};
         for (String name : cruBuiltins) {
             if (loweredFunctions.containsKey(name)) {
                 continue;
@@ -488,13 +488,13 @@ public final class IrLowerer {
 
             List<ModuleIr.ParameterIr> parameters;
             ModuleIr.IrType returnType;
-            if (name.equals("cru_set") || name.equals("cru_clear")) {
+            if (name.equals("fc_cru_set") || name.equals("fc_cru_clear")) {
                 parameters = List.of(new ModuleIr.ParameterIr("", intType));
                 returnType = voidType;
-            } else if (name.equals("cru_test")) {
+            } else if (name.equals("fc_cru_test")) {
                 parameters = List.of(new ModuleIr.ParameterIr("", intType));
                 returnType = boolType;
-            } else if (name.equals("cru_write")) {
+            } else if (name.equals("fc_cru_write")) {
                 parameters = List.of(
                     new ModuleIr.ParameterIr("", intType),
                     new ModuleIr.ParameterIr("", intType),
@@ -507,6 +507,46 @@ public final class IrLowerer {
                     new ModuleIr.ParameterIr("", intType)
                 );
                 returnType = intType;
+            }
+
+            ModuleIr.FunctionIr functionIr = new ModuleIr.FunctionIr(
+                name,
+                returnType,
+                parameters,
+                List.of(),
+                true,
+                null
+            );
+            loweredFunctions.put(name, functionIr);
+        }
+
+        String[] vdpBuiltins = {"fc_vdp_set_address", "fc_vdp_set_address_write", "fc_vdp_write_byte",
+            "fc_vdp_read_byte", "fc_vdp_set_register", "fc_vdp_write_bytes", "fc_vdp_read_bytes"};
+        for (String name : vdpBuiltins) {
+            if (loweredFunctions.containsKey(name)) {
+                continue;
+            }
+            if (!calledFunctions.contains(name)) {
+                continue;
+            }
+            ModuleIr.IrType intType = new ModuleIr.IrType("int", null, 0, List.of(), null);
+            ModuleIr.IrType voidType = new ModuleIr.IrType("void", null, 0, List.of(), null);
+            ModuleIr.IrType charPtrType = new ModuleIr.IrType("char", null, 1, List.of(), null);
+
+            List<ModuleIr.ParameterIr> parameters;
+            ModuleIr.IrType returnType;
+            if (name.equals("fc_vdp_set_register") || name.equals("fc_vdp_write_bytes") || name.equals("fc_vdp_read_bytes")) {
+                parameters = List.of(
+                    new ModuleIr.ParameterIr("", intType),
+                    new ModuleIr.ParameterIr("", charPtrType)
+                );
+                returnType = voidType;
+            } else if (name.equals("fc_vdp_read_byte")) {
+                parameters = List.of();
+                returnType = intType;
+            } else {
+                parameters = List.of(new ModuleIr.ParameterIr("", intType));
+                returnType = voidType;
             }
 
             ModuleIr.FunctionIr functionIr = new ModuleIr.FunctionIr(
@@ -680,6 +720,7 @@ public final class IrLowerer {
 
     private void populateBuiltinEnumConstants() {
         enumConstants.putAll(com.jedimatt42.expanse.sema.VocabConstants.getConstants());
+        enumConstants.putAll(com.jedimatt42.expanse.sema.KscanConstants.getConstants());
     }
 
     private void collectEnumConstants(TranslationUnit translationUnit) {
@@ -1251,8 +1292,12 @@ public final class IrLowerer {
             return true;
         }
         return name.equals("fc_cc_malloc") || name.equals("fc_cc_calloc") || name.equals("fc_cc_free")
-            || name.equals("cru_set") || name.equals("cru_clear") || name.equals("cru_test")
-            || name.equals("cru_write") || name.equals("cru_read");
+            || name.equals("fc_cru_set") || name.equals("fc_cru_clear") || name.equals("fc_cru_test")
+            || name.equals("fc_cru_write") || name.equals("fc_cru_read")
+            || name.equals("fc_vdp_set_address") || name.equals("fc_vdp_set_address_write")
+            || name.equals("fc_vdp_set_register") || name.equals("fc_vdp_write_byte")
+            || name.equals("fc_vdp_read_byte") || name.equals("fc_vdp_write_bytes")
+            || name.equals("fc_vdp_read_bytes");
     }
 
     private ModuleIr.IrType funcPtrTypeFor(ModuleIr.FunctionIr function) {

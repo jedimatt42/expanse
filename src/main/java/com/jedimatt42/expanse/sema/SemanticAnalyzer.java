@@ -313,16 +313,33 @@ public final class SemanticAnalyzer {
         functions.put("fc_cc_free", new FunctionSymbol("fc_cc_free",
             new FunctionType(intType, List.of(handlePtrType)), false));
 
-        functions.put("cru_set", new FunctionSymbol("cru_set",
+        functions.put("fc_cru_set", new FunctionSymbol("fc_cru_set",
             new FunctionType(voidType, List.of(intType)), false));
-        functions.put("cru_clear", new FunctionSymbol("cru_clear",
+        functions.put("fc_cru_clear", new FunctionSymbol("fc_cru_clear",
             new FunctionType(voidType, List.of(intType)), false));
-        functions.put("cru_test", new FunctionSymbol("cru_test",
+        functions.put("fc_cru_test", new FunctionSymbol("fc_cru_test",
             new FunctionType(SemanticType.scalar("bool"), List.of(intType)), false));
-        functions.put("cru_write", new FunctionSymbol("cru_write",
+        functions.put("fc_cru_write", new FunctionSymbol("fc_cru_write",
             new FunctionType(voidType, List.of(intType, intType, intType)), false));
-        functions.put("cru_read", new FunctionSymbol("cru_read",
+        functions.put("fc_cru_read", new FunctionSymbol("fc_cru_read",
             new FunctionType(intType, List.of(intType, intType)), false));
+
+        functions.put("fc_vdp_set_address", new FunctionSymbol("fc_vdp_set_address",
+            new FunctionType(voidType, List.of(intType)), false));
+        functions.put("fc_vdp_set_address_write", new FunctionSymbol("fc_vdp_set_address_write",
+            new FunctionType(voidType, List.of(intType)), false));
+        functions.put("fc_vdp_set_register", new FunctionSymbol("fc_vdp_set_register",
+            new FunctionType(voidType, List.of(intType, intType)), false));
+        functions.put("fc_vdp_write_byte", new FunctionSymbol("fc_vdp_write_byte",
+            new FunctionType(voidType, List.of(intType)), false));
+        functions.put("fc_vdp_read_byte", new FunctionSymbol("fc_vdp_read_byte",
+            new FunctionType(intType, List.of()), false));
+
+        SemanticType charPtrType = new SemanticType("char", null, 1, List.of(), null);
+        functions.put("fc_vdp_write_bytes", new FunctionSymbol("fc_vdp_write_bytes",
+            new FunctionType(voidType, List.of(intType, charPtrType)), false));
+        functions.put("fc_vdp_read_bytes", new FunctionSymbol("fc_vdp_read_bytes",
+            new FunctionType(voidType, List.of(intType, charPtrType)), false));
     }
 
     private void collectAggregateHeaders(TranslationUnit translationUnit) {
@@ -357,6 +374,19 @@ public final class SemanticAnalyzer {
 
     private void declareBuiltinEnumConstants() {
         for (Map.Entry<String, Integer> entry : VocabConstants.getConstants().entrySet()) {
+            String name = entry.getKey();
+            if (enumConstants.containsKey(name)) {
+                continue;
+            }
+            if (globals.containsKey(name)) {
+                throw error("built-in enum constant '" + name + "' conflicts with global variable");
+            }
+            if (functions.containsKey(name)) {
+                throw error("built-in enum constant '" + name + "' conflicts with function");
+            }
+            enumConstants.put(name, entry.getValue());
+        }
+        for (Map.Entry<String, Integer> entry : KscanConstants.getConstants().entrySet()) {
             String name = entry.getKey();
             if (enumConstants.containsKey(name)) {
                 continue;
@@ -1176,6 +1206,7 @@ public final class SemanticAnalyzer {
                 requireAssignable(function.type().parameters().get(i), argument.type(), "argument " + i + " to '" + function.name() + "'");
             }
             validateCruCall(callExpression);
+            validateVdpCall(callExpression);
             return ExpressionInfo.value(function.type().returnType().decayIfNeeded(true));
         }
 
@@ -1202,12 +1233,12 @@ public final class SemanticAnalyzer {
         }
         name = ident.name();
 
-        if (name.equals("cru_set") || name.equals("cru_clear") || name.equals("cru_test")) {
+        if (name.equals("fc_cru_set") || name.equals("fc_cru_clear") || name.equals("fc_cru_test")) {
             int bit = requireConstantInt(callExpression.arguments().get(0), "CRU bit offset");
             if (bit < 0 || bit > 4095) {
                 throw error("'" + name + "' bit offset must be 0-4095, got " + bit);
             }
-        } else if (name.equals("cru_write") || name.equals("cru_read")) {
+        } else if (name.equals("fc_cru_write") || name.equals("fc_cru_read")) {
             int bit = requireConstantInt(callExpression.arguments().get(0), "CRU bit offset");
             if (bit < 0 || bit > 4095) {
                 throw error("'" + name + "' bit offset must be 0-4095, got " + bit);
@@ -1217,6 +1248,12 @@ public final class SemanticAnalyzer {
                 throw error("'" + name + "' count must be 1-16, got " + count);
             }
         }
+    }
+
+    private void validateVdpCall(CallExpression callExpression) {
+        // VDP built-in functions accept runtime expressions; type checking is handled
+        // by the normal function type system. This hook exists for future validation
+        // such as range checking register or byte values.
     }
 
     private int requireConstantInt(Expression expr, String description) {

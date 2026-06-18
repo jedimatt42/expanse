@@ -345,7 +345,7 @@ class SemanticAnalyzerTest {
     @Test
     void acceptsCruBuiltInCalls() {
         ModuleIr module = analyze(
-            "int main() { cru_set(7); cru_clear(3); cru_test(15); return 0; }"
+            "int main() { fc_cru_set(7); fc_cru_clear(3); fc_cru_test(15); return 0; }"
         );
         assertEquals(true, module.functionNames().contains("main"));
     }
@@ -353,7 +353,7 @@ class SemanticAnalyzerTest {
     @Test
     void acceptsCruWriteAndRead() {
         ModuleIr module = analyze(
-            "int main() { int v; cru_write(0, 8, 0xFF); v = cru_read(0, 8); return v; }"
+            "int main() { int v; fc_cru_write(0, 8, 0xFF); v = fc_cru_read(0, 8); return v; }"
         );
         assertEquals(true, module.functionNames().contains("main"));
     }
@@ -362,27 +362,80 @@ class SemanticAnalyzerTest {
     void rejectsCruBitOffsetOutOfRange() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("int main() { cru_set(5000); return 0; }")
+            () -> analyze("int main() { fc_cru_set(5000); return 0; }")
         );
-        assertEquals("'cru_set' bit offset must be 0-4095, got 5000", exception.getMessage());
+        assertEquals("'fc_cru_set' bit offset must be 0-4095, got 5000", exception.getMessage());
     }
 
     @Test
     void rejectsCruCountOutOfRange() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("int main() { cru_read(0, 20); return 0; }")
+            () -> analyze("int main() { fc_cru_read(0, 20); return 0; }")
         );
-        assertEquals("'cru_read' count must be 1-16, got 20", exception.getMessage());
+        assertEquals("'fc_cru_read' count must be 1-16, got 20", exception.getMessage());
     }
 
     @Test
     void rejectsCruNonConstantBit() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("int main() { int x = 7; cru_set(x); return 0; }")
+            () -> analyze("int main() { int x = 7; fc_cru_set(x); return 0; }")
         );
         assertEquals("CRU bit offset must be a compile-time constant", exception.getMessage());
+    }
+
+    @Test
+    void acceptsVdpBuiltInFunctions() {
+        ModuleIr module = analyze(
+            "int main() { fc_vdp_set_address(0x1234); fc_vdp_set_address_write(0x1234); "
+            + "fc_vdp_set_register(1, 0x20); fc_vdp_write_byte(0x41); "
+            + "int x = fc_vdp_read_byte(); return x; }"
+        );
+        assertEquals(true, module.functionNames().contains("main"));
+    }
+
+    @Test
+    void rejectsVdpSetRegisterBadArgCount() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int main() { fc_vdp_set_register(1); return 0; }")
+        );
+        assertTrue(exception.getMessage().contains("fc_vdp_set_register"));
+    }
+
+    @Test
+    void rejectsVdpReadDataBadArgCount() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int main() { int x = fc_vdp_read_byte(0); return 0; }")
+        );
+        assertTrue(exception.getMessage().contains("fc_vdp_read_byte"));
+    }
+
+    @Test
+    void acceptsVdpWriteBytesCall() {
+        ModuleIr module = analyze(
+            "void f(int cnt, char* src) { fc_vdp_write_bytes(cnt, src); }"
+        );
+        assertEquals(true, module.functionNames().contains("f"));
+    }
+
+    @Test
+    void acceptsVdpReadBytesCall() {
+        ModuleIr module = analyze(
+            "void f(int cnt, char* dst) { fc_vdp_read_bytes(cnt, dst); }"
+        );
+        assertEquals(true, module.functionNames().contains("f"));
+    }
+
+    @Test
+    void rejectsVdpWriteBytesWrongArgType() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("void f(int cnt, int src) { fc_vdp_write_bytes(cnt, src); }")
+        );
+        assertTrue(exception.getMessage().contains("fc_vdp_write_bytes"));
     }
 
     private ModuleIr analyze(String source) {
