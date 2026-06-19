@@ -53,10 +53,9 @@ class Tms9900CodeGeneratorTest {
             instruction("MOV", "@>2000", "R8"),
             instruction("BL", "*R8")
         ));
-        // frameSize=4, epilogue skips R11 restore area with INCT R10
-        // MOV R9,R10 eliminated by copy propagation (R9 was set from R10 in prologue)
+        // frameSize=4, epilogue skips R11 restore area with INCT R10.
+        // MOV R9,R10 is eliminated and compacted away by the peephole optimizer.
         assertEndsWith(main, List.of(
-            instruction("JMP", "$+2"),
             instruction("MOV", "*R10+", "R9"),
             instruction("INCT", "R10"),
             instruction("MOV", "*R10+", "R11"),
@@ -130,18 +129,16 @@ class Tms9900CodeGeneratorTest {
             instruction("AI", "R10", ">FFFC"),
             instruction("MOV", "R9", "*R10")
         ));
-        // MOV R9,R10 in epilogue eliminated by copy propagation (R9 was set from R10 in prologue)
+        // MOV R9,R10 in epilogue is eliminated and compacted away by copy propagation.
         assertEndsWith(helper, List.of(
-            instruction("JMP", "$+2"),
             instruction("MOV", "*R10+", "R9"),
             instruction("INCT", "R10"),
             instruction("B", "*R11")
         ));
         assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("BL") && instruction.operands().equals(List.of("@helper"))));
         // main has unused param, makes call → non-leaf with frameSize=2 (saved R9 only)
-        // MOV R9,R10 in epilogue eliminated by copy propagation (R9 was set from R10 in prologue)
+        // MOV R9,R10 in epilogue is eliminated and compacted away by copy propagation.
         assertEndsWith(main, List.of(
-            instruction("JMP", "$+2"),
             instruction("MOV", "*R10+", "R9"),
             instruction("MOV", "*R10+", "R11"),
             instruction("B", "*R11")
@@ -826,32 +823,47 @@ class Tms9900CodeGeneratorTest {
     // --- Path A emission-time optimization tests ---
 
     @Test
-    void binaryLeftRegisterVarLoadsDirectlyToR14() {
+    void simpleBinaryOperandsUseR2TemporaryDirectly() {
         Tms9900Module module = generate("int f(int a, int b) { return a + b; }");
         Tms9900Module.NativeFunction f = function(module, "f");
         assertContainsSequence(f, List.of(
-            instruction("MOV", "R4", "R14"),
+            instruction("MOV", "R4", "R2"),
             instruction("MOV", "R5", "R1"),
-            instruction("MOV", "R14", "R2"),
             instruction("A", "R2", "R1")
         ));
         assertDoesNotContainSequence(f, List.of(
-            instruction("MOV", "R4", "R1"),
-            instruction("MOV", "R1", "R14")
+            instruction("MOV", "R4", "R14")
         ));
     }
 
     @Test
-    void binaryLeftIntegerLiteralLoadsDirectlyToR14() {
+    void binaryLeftIntegerLiteralLoadsDirectlyToR2() {
         Tms9900Module module = generate("int f(int a) { return 42 + a; }");
         Tms9900Module.NativeFunction f = function(module, "f");
-        // Path A: left integer literal → LI R14 directly (no R1 detour)
+        // Simple operands: left integer literal → LI R2 directly (no R1/R14 detour)
         assertTrue(f.instructions().stream().anyMatch(i ->
-            i.mnemonic().equals("LI") && i.operands().equals(List.of("R14", ">002A"))));
-        // Right operand in R1; left from R14 via R2; A R2,R1
-        assertContainsSequence(f, List.of(
-            instruction("MOV", "R14", "R2"),
-            instruction("A", "R2", "R1")
+            i.mnemonic().equals("LI") && i.operands().equals(List.of("R2", ">002A"))));
+        // Right operand in R1; left already in R2; A R2,R1
+        assertTrue(f.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("A") && i.operands().equals(List.of("R2", "R1"))));
+        assertFalse(f.instructions().stream().anyMatch(i ->
+            i.operands().contains("R14")), "simple binary should not use R14");
+    }
+
+    @Test
+    void simpleMultiArgumentCallPlacesArgumentsDirectlyInRegisters() {
+        Tms9900Module module = generate("int h(int a, int b, int c) { return a; } int main() { return h(1, 2, 3); }");
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertContainsSequence(main, List.of(
+            instruction("LI", "R1", ">0001"),
+            instruction("LI", "R2", ">0002"),
+            instruction("LI", "R3", ">0003"),
+            instruction("BL", "@h")
+        ));
+        assertDoesNotContainSequence(main, List.of(
+            instruction("DECT", "R10"),
+            instruction("MOV", "R1", "*R10"),
+            instruction("MOV", "*R10+", "R1")
         ));
     }
 

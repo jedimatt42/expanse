@@ -2151,7 +2151,31 @@ public final class Tms9900CodeGenerator {
                 if (rightConst != null && isPowerOfTwo(rightConst) && rightConst > 1)
                     return false;
             }
+            if (staticDirectRegisterExpression(binary.left())
+                && staticDirectRegisterExpression(binary.right())) {
+                return false;
+            }
             return true;
+        }
+
+        private static boolean staticDirectRegisterExpression(ExpressionIr expression) {
+            if (expression instanceof IntegerLiteralIr || expression instanceof CharacterLiteralIr
+                || expression instanceof BooleanLiteralIr || expression instanceof StringLiteralIr) {
+                return true;
+            }
+            if (expression instanceof ReferenceIr ref) {
+                return (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)
+                    && staticSingleWordScalar(ref.type());
+            }
+            return false;
+        }
+
+        private static boolean staticSingleWordScalar(IrType type) {
+            return type.aggregateKind() == null
+                && type.handleTarget() == null
+                && type.funcptrReturnType() == null
+                && type.arrayLengths().isEmpty()
+                && !type.name().equals("double");
         }
 
         private static boolean staticHighByteExpression(BinaryIr binary) {
@@ -3042,6 +3066,14 @@ public final class Tms9900CodeGenerator {
                 return;
             }
 
+            if (canEmitDirectRegisterExpression(binary.left())
+                && canEmitDirectRegisterExpression(binary.right())) {
+                emitDirectRegisterExpression(binary.left(), REG_WORK);
+                emitDirectRegisterExpression(binary.right(), REG_RESULT);
+                emitBinaryOperation(binary.operator(), leftType, rightType);
+                return;
+            }
+
             if (calleeSavedDepth14 == 0 && calleeSavedUsed.contains(REG_WORK2)) {
                 calleeSavedDepth14 = 1;
                 ExpressionIr left = binary.left();
@@ -3088,6 +3120,60 @@ public final class Tms9900CodeGenerator {
                 popInto(REG_WORK);
             }
             emitBinaryOperation(binary.operator(), leftType, rightType);
+        }
+
+        private boolean canEmitDirectRegisterExpression(ExpressionIr expression) {
+            if (expression instanceof IntegerLiteralIr || expression instanceof CharacterLiteralIr
+                || expression instanceof BooleanLiteralIr || expression instanceof StringLiteralIr) {
+                return true;
+            }
+            if (expression instanceof ReferenceIr ref) {
+                if (ref.kind() != ReferenceKind.LOCAL && ref.kind() != ReferenceKind.PARAMETER) {
+                    return false;
+                }
+                IrType type = ref.kind() == ReferenceKind.PARAMETER
+                    ? parameterStorageType(ref.type()) : ref.type();
+                return isSingleWordDirectRegisterType(type);
+            }
+            return false;
+        }
+
+        private boolean isSingleWordDirectRegisterType(IrType type) {
+            return !isDouble(type)
+                && !isHandle(type)
+                && !isFuncPtr(type)
+                && type.aggregateKind() == null
+                && type.arrayLengths().isEmpty();
+        }
+
+        private void emitDirectRegisterExpression(ExpressionIr expression, int targetRegister) {
+            if (expression instanceof IntegerLiteralIr integerLiteral) {
+                builder.emit(Asm.li(targetRegister, parseNumeric(integerLiteral.lexeme())), null);
+                return;
+            }
+            if (expression instanceof CharacterLiteralIr characterLiteral) {
+                builder.emit(Asm.li(targetRegister, parseCharacter(characterLiteral.lexeme())), null);
+                return;
+            }
+            if (expression instanceof BooleanLiteralIr booleanLiteral) {
+                builder.emit(Asm.li(targetRegister, booleanLiteral.value() ? 1 : 0), null);
+                return;
+            }
+            if (expression instanceof StringLiteralIr stringLiteral) {
+                builder.emit(Asm.li(targetRegister, literalSymbol(stringLiteral.lexeme())), null);
+                return;
+            }
+            ReferenceIr reference = (ReferenceIr) expression;
+            Integer allocatedRegister = variableRegisters.get(reference.name());
+            if (allocatedRegister != null) {
+                builder.emit(Asm.mov(Asm.r(allocatedRegister), Asm.r(targetRegister)), null);
+                return;
+            }
+            if (reference.kind() == ReferenceKind.LOCAL) {
+                loadFromFrameIntoReg(reference.type(), localOffsets.get(reference.name()), targetRegister);
+            } else {
+                loadFromFrameIntoReg(parameterStorageType(reference.type()), parameterOffsets.get(reference.name()), targetRegister);
+            }
         }
 
         private void emitLogicalBinary(BinaryIr binary) {
@@ -4001,6 +4087,21 @@ public final class Tms9900CodeGenerator {
             return REG_RESULT + slot;
         }
 
+        private boolean tryEmitDirectRegisterArguments(List<ExpressionIr> arguments, int maxRegisterArguments) {
+            if (arguments.size() > maxRegisterArguments) {
+                return false;
+            }
+            for (ExpressionIr argument : arguments) {
+                if (!canEmitDirectRegisterExpression(argument)) {
+                    return false;
+                }
+            }
+            for (int i = 0; i < arguments.size(); i++) {
+                emitDirectRegisterExpression(arguments.get(i), argSlotToRegister(i));
+            }
+            return true;
+        }
+
         private void spillRegisterVars() {
             for (LocalIr local : function.locals()) {
                 Integer reg = variableRegisters.get(local.name());
@@ -4136,7 +4237,8 @@ public final class Tms9900CodeGenerator {
                     }
                 } else {
                     int argc = call.arguments().size();
-                    if (argc > 1) {
+                    boolean directArguments = tryEmitDirectRegisterArguments(call.arguments(), 7);
+                    if (!directArguments && argc > 1) {
                         for (int i = argc - 1; i >= 0; i--) {
                             ExpressionIr arg = call.arguments().get(i);
                             if (i < apiParamTypes.size() && apiParamTypes.get(i).startsWith("funcptr<")
@@ -4162,7 +4264,7 @@ public final class Tms9900CodeGenerator {
                         for (int i = 0; i < registerArguments; i++) {
                             popInto(argSlotToRegister(i));
                         }
-                    } else if (argc == 1) {
+                    } else if (!directArguments && argc == 1) {
                         ExpressionIr arg = call.arguments().get(0);
                         if (0 < apiParamTypes.size() && apiParamTypes.get(0).startsWith("funcptr<")
                             && (arg instanceof FuncPtrLiteralIr || isFuncPtrFuncRef(arg))) {
@@ -4215,7 +4317,8 @@ public final class Tms9900CodeGenerator {
             int heapDispatch = heapIntrinsicDispatch(call.functionName());
             if (heapDispatch >= 0) {
                 int argc = call.arguments().size();
-                if (argc > 1) {
+                boolean directArguments = tryEmitDirectRegisterArguments(call.arguments(), 7);
+                if (!directArguments && argc > 1) {
                     for (int i = argc - 1; i >= 0; i--) {
                         ExpressionIr arg = call.arguments().get(i);
                         if (isDouble(valueType(arg))) {
@@ -4227,7 +4330,7 @@ public final class Tms9900CodeGenerator {
                     for (int i = 0; i < argc; i++) {
                         popInto(argSlotToRegister(i));
                     }
-                } else if (argc == 1) {
+                } else if (!directArguments && argc == 1) {
                     ExpressionIr arg = call.arguments().get(0);
                     if (isDouble(valueType(arg))) {
                         throw new UnsupportedOperationException("Heap intrinsic double arguments are not supported");
@@ -4256,7 +4359,8 @@ public final class Tms9900CodeGenerator {
 
             if (!hasDoubleArgument) {
                 int argc = call.arguments().size();
-                if (argc > 1) {
+                boolean directArguments = tryEmitDirectRegisterArguments(call.arguments(), 7);
+                if (!directArguments && argc > 1) {
                     for (int i = argc - 1; i >= 0; i--) {
                         emitExpression(call.arguments().get(i));
                         pushResult();
@@ -4264,7 +4368,7 @@ public final class Tms9900CodeGenerator {
                     for (int i = 0; i < argc; i++) {
                         popInto(argSlotToRegister(i));
                     }
-                } else if (argc == 1) {
+                } else if (!directArguments && argc == 1) {
                     emitExpression(call.arguments().get(0));
                 }
                 if (target.external()) {

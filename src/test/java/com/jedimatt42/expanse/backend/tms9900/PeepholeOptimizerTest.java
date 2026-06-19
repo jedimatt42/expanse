@@ -141,10 +141,9 @@ class PeepholeOptimizerTest {
 
         PeepholeOptimizer.optimize(words, seeds, labels, patches);
 
-        // First word should be NOP (JMP $+2) since MOV was eliminated
-        assertEquals(jmp(), words.get(0));
-        assertEquals(li(1, 0x00FF), words.get(1));
-        assertEquals(0x00FF, words.get(2));
+        assertEquals(List.of(li(1, 0x00FF), 0x00FF), words);
+        assertEquals(1, seeds.size());
+        assertEquals(0, seeds.get(0).offset());
     }
 
     // ── Test: Dead MOV eliminated when dest overwritten by CLR ────────
@@ -165,8 +164,8 @@ class PeepholeOptimizerTest {
 
         PeepholeOptimizer.optimize(words, seeds, labels, patches);
 
-        assertEquals(jmp(), words.get(0));
-        assertEquals(clr(1), words.get(1));
+        assertEquals(List.of(clr(1)), words);
+        assertEquals(1, seeds.size());
     }
 
     // ── Test: MOV NOT eliminated when dest is read before overwritten ──
@@ -219,13 +218,8 @@ class PeepholeOptimizerTest {
 
         PeepholeOptimizer.optimize(words, seeds, labels, patches);
 
-        // First MOV eliminated (NOP)
-        assertEquals(jmp(), words.get(0));
-        // Second MOV rewritten to MOV R4,R14
-        assertEquals(mov(4, 14), words.get(1));
-        // LI preserved
-        assertEquals(li(1, 0x00FF), words.get(2));
-        assertEquals(0x00FF, words.get(3));
+        assertEquals(List.of(mov(4, 14), li(1, 0x00FF), 0x00FF), words);
+        assertEquals(2, seeds.size());
     }
 
     // ── Test: Identity swap collapses via self-move elimination ───────
@@ -253,8 +247,8 @@ class PeepholeOptimizerTest {
 
         // First MOV kept (R1 = R4)
         assertEquals(mov(4, 1), words.get(0));
-        // Second MOV (self-move) eliminated
-        assertEquals(jmp(), words.get(1));
+        assertEquals(List.of(mov(4, 1), li(5, 0x00AA), 0x00AA), words);
+        assertEquals(2, seeds.size());
     }
 
     // ── Test: Identity swap both eliminated when both overwritten ──────
@@ -283,12 +277,8 @@ class PeepholeOptimizerTest {
 
         PeepholeOptimizer.optimize(words, seeds, labels, patches);
 
-        // Both MOVs eliminated
-        assertEquals(jmp(), words.get(0));
-        assertEquals(jmp(), words.get(1));
-        assertEquals(li(1, 0x00FF), words.get(2));
-        assertEquals(0x00FF, words.get(3));
-        assertEquals(clr(4), words.get(4));
+        assertEquals(List.of(li(1, 0x00FF), 0x00FF, clr(4)), words);
+        assertEquals(2, seeds.size());
     }
 
     // ── Test: Branch-to-next elimination ──────────────────────────────
@@ -313,11 +303,10 @@ class PeepholeOptimizerTest {
 
         PeepholeOptimizer.optimize(words, seeds, labels, patches);
 
-        // JMP should be replaced with NOP, patch removed
-        assertEquals(jmp(), words.get(0)); // unchanged (JMP $+2 is NOP already)
-        assertEquals(clr(4), words.get(1));
+        assertEquals(List.of(clr(4)), words);
         // Patch should be removed
         assertEquals(0, patches.size());
+        assertEquals(0, labels.get(42));
     }
 
     // ── Test: Copy propagation does not touch patched instructions ────
@@ -375,7 +364,8 @@ class PeepholeOptimizerTest {
 
         PeepholeOptimizer.optimize(words, seeds, labels, patches);
 
-        assertEquals(jmp(), words.get(0));
+        assertEquals(List.of(li(1, 0x00FF), 0x00FF), words);
+        assertEquals(1, seeds.size());
     }
 
     // ── Test: Self-move elimination ──────────────────────────────────
@@ -393,7 +383,8 @@ class PeepholeOptimizerTest {
 
         PeepholeOptimizer.optimize(words, seeds, labels, patches);
 
-        assertEquals(jmp(), words.get(0));
+        assertEquals(0, words.size());
+        assertEquals(0, seeds.size());
     }
 
     // ── Test: Non-register MOV not affected ──────────────────────────
@@ -477,12 +468,8 @@ class PeepholeOptimizerTest {
 
         PeepholeOptimizer.optimize(words, seeds, labels, patches);
 
-        assertEquals(jmp(), words.get(0)); // MOV R4,R1 eliminated (dead)
-        assertEquals(mov(4, 14), words.get(1)); // MOV R1,R14 → MOV R4,R14
-        assertEquals(li(1, 0x00FF), words.get(2));
-        assertEquals(0x00FF, words.get(3));
-
-        assertEquals(3, seeds.size());
+        assertEquals(List.of(mov(4, 14), li(1, 0x00FF), 0x00FF), words);
+        assertEquals(2, seeds.size());
     }
 
     // ── Test: CI does not trigger dead-MOV elimination ──────────────

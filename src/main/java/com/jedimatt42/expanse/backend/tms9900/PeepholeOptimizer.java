@@ -768,20 +768,14 @@ public final class PeepholeOptimizer {
         Map<Integer, Integer> labels,
         List<Tms9900CodeGenerator.Patch> patches
     ) {
-        Set<Integer> removedSeeds = new HashSet<>();
-        Map<Integer, String> newMnemonics = new HashMap<>();
-        Map<Integer, List<String>> newOperands = new HashMap<>();
-
+        boolean[] removedWords = new boolean[words.size()];
         for (DecodedInstruction inst : decoded) {
             if (inst.removed()) {
-                removedSeeds.add(inst.wordIndex());
                 for (int w = inst.wordIndex(); w < inst.wordIndex() + inst.wordCount(); w++) {
                     if (w < words.size()) {
-                        words.set(w, 0x1000); // JMP $+2
+                        removedWords[w] = true;
                     }
                 }
-                patches.removeIf(p -> p.wordIndex() >= inst.wordIndex()
-                    && p.wordIndex() < inst.wordIndex() + inst.wordCount());
                 continue;
             }
 
@@ -793,18 +787,53 @@ public final class PeepholeOptimizer {
             }
         }
 
+        int[] wordMap = new int[words.size() + 1];
+        List<Integer> compactedWords = new ArrayList<>();
+        for (int oldWord = 0; oldWord < words.size(); oldWord++) {
+            wordMap[oldWord] = compactedWords.size();
+            if (!removedWords[oldWord]) {
+                compactedWords.add(words.get(oldWord));
+            }
+        }
+        wordMap[words.size()] = compactedWords.size();
+
         List<Tms9900CodeGenerator.InstructionSeed> newSeeds = new ArrayList<>();
         for (Tms9900CodeGenerator.InstructionSeed seed : instructions) {
             int wi = seed.offset() / 2;
-            if (removedSeeds.contains(wi)) {
+            int keptWords = 0;
+            for (int w = wi; w < wi + seed.wordCount() && w < removedWords.length; w++) {
+                if (!removedWords[w]) keptWords++;
+            }
+            if (keptWords > 0) {
                 newSeeds.add(new Tms9900CodeGenerator.InstructionSeed(
-                    seed.offset(), 1, "JMP", List.of("$+2"), "nop"
+                    wordMap[wi] * 2, keptWords, seed.mnemonic(), seed.operands(), seed.comment()
                 ));
-            } else {
-                newSeeds.add(seed);
             }
         }
+
+        Map<Integer, Integer> remappedLabels = new HashMap<>();
+        for (Map.Entry<Integer, Integer> entry : labels.entrySet()) {
+            int oldWord = entry.getValue() / 2;
+            remappedLabels.put(entry.getKey(), wordMap[Math.min(oldWord, wordMap.length - 1)] * 2);
+        }
+
+        List<Tms9900CodeGenerator.Patch> remappedPatches = new ArrayList<>();
+        for (Tms9900CodeGenerator.Patch patch : patches) {
+            if (patch.wordIndex() >= removedWords.length || removedWords[patch.wordIndex()]) {
+                continue;
+            }
+            remappedPatches.add(new Tms9900CodeGenerator.Patch(
+                patch.kind(), wordMap[patch.wordIndex()], patch.symbol(), patch.labelId()
+            ));
+        }
+
+        words.clear();
+        words.addAll(compactedWords);
         instructions.clear();
         instructions.addAll(newSeeds);
+        labels.clear();
+        labels.putAll(remappedLabels);
+        patches.clear();
+        patches.addAll(remappedPatches);
     }
 }

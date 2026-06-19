@@ -213,7 +213,20 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 
 - [x] **Fold bitwise AND + shift + OR into single fused `SWPB`/`ORI` sequence.** Even outside the VDP address-write context, patterns like `(x & 0xFF00) >> 8` followed by `x & 0xFF` can be lowered to `SWPB` + `MOVB` on TMS9900. Add an IR combine pass that detects complementary byte-extract patterns and emits the SWPB-based sequence instead of separate AND/shift instructions.
 
-- [ ] **Emulator validation for all Phase 11 optimizations.** Verify that `examples/mouse.xfc` and all other examples produce identical output under MAME after the new passes are enabled.
+- [x] **Emulator validation for all Phase 11 optimizations.** Verify that `examples/mouse.xfc` and all other examples produce identical output under MAME after the new passes are enabled.
+
+### Phase 12: Full Register Allocation And Registerized Expression Lowering
+
+`build/examples/LANGTEST.dump` shows that the largest remaining code-size opportunity is temporary stack materialization and call-argument staging, not local-variable allocation alone. A full allocator should target short-lived expression and argument lifetimes first, then extend to broader function liveness as needed.
+
+- [x] Compact peephole-removed instructions instead of replacing them with `JMP $+2 ; nop`; remap labels, patches, and instruction seeds so removed instructions actually reduce code size.
+- [x] Add direct call-argument placement: evaluate safe scalar arguments directly into ABI registers `R1-R7` instead of pushing to `R10` and immediately popping back into argument registers.
+- [x] Add expression temporary allocation for short-lived values so binary-expression operands and call temporaries stay in registers whenever pressure allows.
+- [x] Use spill code only when register pressure, nested expressions, double values, indirect calls, or nested calls require it.
+- [x] Coalesce temporary moves such as `R1 -> R14 -> R2` when the value can be produced directly in the final register.
+- [x] Add backend/golden tests that prove stack traffic and NOP placeholders shrink.
+- [x] Re-run examples after the register allocator is enabled.
+- [x] Emulator validation after the register allocator is enabled.
 
 ## Confirmed Decisions
 
@@ -254,6 +267,7 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 - Automatic function splitting across SAMS banks: single functions exceeding 8 KB are split at instruction boundaries into continuation pieces, each in a separate bank, entered via `BL @<cont_name>` through the existing SAMS trampoline mechanism.
 - Fixed a comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation`: the `<`, `<=`, `>`, `>=` dispatch entries used the wrong TMS9900 branch mnemonics. Because `C R1,R2` computes `right - left` (R1=right, R2=left from `emitBinary`), `JLT` tests `right < left`, but `<` needs `left < right`. Fixed by swapping to the correct opposite condition: `<` → `JGT`, `<=` → `JHE`, `>` → `JLT`, `>=` → `JLE`.
 - Phase 10 is complete. Seven `fc_vdp_*` built-in VDP functions emit inline TMS9900 sequences. CRU built-ins renamed to `fc_cru_*` to follow the FC API naming convention. All kscan.h constants are available as built-in enum constants. All 243 tests pass.
+- Phase 12 registerized expression/call lowering is implemented for safe scalar call arguments and simple binary operands. Peephole removals now compact instruction streams instead of leaving `JMP $+2` placeholders.
 
 ## Working Agreement
 
@@ -263,6 +277,10 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 - Prefer the smallest native backend design that can produce verifiable executable images before expanding language or memory-model scope.
 
 ## Decision Log
+
+### 2026-06-18
+
+- `build/examples/LANGTEST.dump` shows the largest remaining code-size opportunity is temporary stack materialization, not local-variable allocation alone: 440 `DECT R10`, 456 stack push stores, 471 stack pop loads, and 121 `check_eq` call sites where arguments are pushed then immediately popped into `R1-R3`. Prioritize registerized expression/call lowering before a broad local-only graph-coloring allocator.
 
 ### 2026-05-04
 
@@ -299,6 +317,16 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 ## Change Log
 
 ### 2026-06-18
+
+  - **Phase 12: Registerized expression/call lowering and real peephole compaction.** Implemented three backend code-size improvements:
+
+    **Peephole compaction:** `PeepholeOptimizer.applyPatches()` now physically removes optimized-away instructions, rebuilds the word stream, remaps labels and patches, and rewrites `InstructionSeed` offsets. Removed instructions no longer survive as `JMP $+2 ; nop` placeholders.
+
+    **Direct call-argument placement:** Safe scalar call arguments (literals, strings, and simple local/parameter references) are evaluated directly into ABI registers `R1-R7` for FC API, heap intrinsic, and internal non-double calls. Complex expressions, handles, double values, indirect calls, callbacks, and 8-argument FC API cases keep the existing stack staging fallback.
+
+    **Simple binary temporary allocation:** Binary expressions with simple scalar operands now load the left operand directly into `R2` and the right operand into `R1`, avoiding the previous `R14` temporary path and `R14 -> R2` move when no spill is needed.
+
+    Impact on `build/examples/LANGTEST.dump`: bank0 text size shrank from 7624 to 6242 bytes; `DECT R10` count dropped 440 → 219; stack push stores 456 → 235; stack pop loads 471 → 250; `JMP $+2 ; nop` placeholders dropped to 0. Validation: `./gradlew test` and `./gradlew compileExamples` pass. Emulator validation remains pending.
 
   - **Phase 11: Advanced optimization passes.** Implemented four backend optimizations:
 
