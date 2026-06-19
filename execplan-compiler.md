@@ -205,13 +205,13 @@ arbitrary instruction sequences, and subsumes all previously deferred peephole i
 
 The following passes are needed to lower patterns like `examples/mouse.xfc`'s `vdp_memcpy` to optimal TMS9900. See the 2026-06-15 change-log entry for detailed analysis.
 
-- [ ] **VDP address-write idiom recognition.** Add a target-specific lowering rule in `FunctionEmitter` that detects the common VDP register-setup pattern: `addr & 0xFF` → `MOVB` (write LSB), `((addr & 0xFF00) >> 8) | 0x40` → `SWPB`/`MOVB`/`ORI` (write MSB with write flag). This requires either an IR pattern matcher or a custom emission helper that replaces the general `&`/`>>`/`|` expression tree with the fused `SWPB`/`ORI >4000` / `MOVB` / `MOVB` sequence when the target address is `0x8C02` (VDP write-address port).
+- [x] **VDP address-write idiom recognition.** Add a target-specific lowering rule in `FunctionEmitter` that detects the common VDP register-setup pattern: `addr & 0xFF` → `MOVB` (write LSB), `((addr & 0xFF00) >> 8) | 0x40` → `SWPB`/`MOVB`/`ORI` (write MSB with write flag). This requires either an IR pattern matcher or a custom emission helper that replaces the general `&`/`>>`/`|` expression tree with the fused `SWPB`/`ORI >4000` / `MOVB` / `MOVB` sequence when the target address is `0x8C02` (VDP write-address port).
 
-- [ ] **Loop inversion.** Transform `while (cnt-- > 0) { body }` to test-at-bottom form with a guard branch before entry. Currently `emitWhile` generates an unconditional `JMP` back to the top for every iteration. Loop inversion restructures to `if (cnt == 0) goto done; do { body } while (--cnt != 0)` — an IR-to-IR transform or at the `emitWhile` call site when the condition is post-decrement.
+- [x] **Loop inversion.** Transform `while (cnt-- > 0) { body }` to test-at-bottom form with a guard branch before entry. Currently `emitWhile` generates an unconditional `JMP` back to the top for every iteration. Loop inversion restructures to `if (cnt == 0) goto done; do { body } while (--cnt != 0)` — an IR-to-IR transform or at the `emitWhile` call site when the condition is post-decrement.
 
-- [ ] **Re-enable dead store elimination with CFG-based liveness.** The peephole optimizer's DCE pass is disabled because it lacks inter-block dataflow analysis. Implement proper control-flow graph propagation of register liveness across basic blocks, then re-enable dead-store elimination to remove unused local pointer variables like `vdpwa`/`vdpwd`.
+- [x] **Re-enable dead store elimination with CFG-based liveness.** The peephole optimizer's DCE pass is disabled because it lacks inter-block dataflow analysis. Implement proper control-flow graph propagation of register liveness across basic blocks, then re-enable dead-store elimination to remove unused local pointer variables like `vdpwa`/`vdpwd`.
 
-- [ ] **Fold bitwise AND + shift + OR into single fused `SWPB`/`ORI` sequence.** Even outside the VDP address-write context, patterns like `(x & 0xFF00) >> 8` followed by `x & 0xFF` can be lowered to `SWPB` + `MOVB` on TMS9900. Add an IR combine pass that detects complementary byte-extract patterns and emits the SWPB-based sequence instead of separate AND/shift instructions.
+- [x] **Fold bitwise AND + shift + OR into single fused `SWPB`/`ORI` sequence.** Even outside the VDP address-write context, patterns like `(x & 0xFF00) >> 8` followed by `x & 0xFF` can be lowered to `SWPB` + `MOVB` on TMS9900. Add an IR combine pass that detects complementary byte-extract patterns and emits the SWPB-based sequence instead of separate AND/shift instructions.
 
 - [ ] **Emulator validation for all Phase 11 optimizations.** Verify that `examples/mouse.xfc` and all other examples produce identical output under MAME after the new passes are enabled.
 
@@ -297,6 +297,20 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-06-18
+
+  - **Phase 11: Advanced optimization passes.** Implemented four backend optimizations:
+
+    **VDP address-write idiom recognition:** `FunctionEmitter` now recognizes expression-statement assignments to `*((char*)0x8C02)` and local constant pointer aliases such as `char* vdpwa = (char*)0x8C02; *vdpwa = ...`. It fuses `addr & 0xFF` into `SWPB` + `MOVB @>8C02`, and `((addr & 0xFF00) >> 8) | 0x40` into `ORI >4000` + `MOVB @>8C02`. This avoids the generic `&`/`>>`/`|` expression tree for hand-written VDP address port setup while preserving the existing `fc_vdp_set_address_write` built-in path.
+
+    **Byte-extract combine:** High-byte extraction expressions such as `((x & 0xFF00) >> 8) | 0x40` now lower to `SWPB` + `ANDI >00FF` + `ORI`, and low-byte masks `x & 0xFF` lower directly to `ANDI >00FF`. The R14 callee-save pre-scan recognizes these fused expressions so it does not reserve/save R14 for byte-extract-only functions.
+
+    **Loop inversion:** `while (cnt-- > 0) { ... }` now emits a guard test followed by a bottom-test loop (`JGT` backedge), avoiding the unconditional `JMP` generated by the generic top-test while lowering. The transform preserves post-decrement side effects by evaluating the same post-decrement condition at the guard and bottom test.
+
+    **CFG-based peephole DSE:** The peephole optimizer now computes basic-block successors and propagates register liveness across the CFG before removing side-effect-free register writes that are overwritten on all paths before being read. The pass tracks status flags as a pseudo-live value so it does not delete compares/loads whose flags feed conditional branches, and treats all registers as live at function exit to keep the optimization conservative.
+
+    Added backend tests for VDP idiom fusion, high-byte `SWPB` lowering, post-decrement loop inversion, and cross-block DSE. Validation: `./gradlew test` and `./gradlew compileExamples` both pass. Emulator validation remains pending.
 
 ### 2026-06-17
 

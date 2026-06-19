@@ -239,6 +239,58 @@ class Tms9900CodeGeneratorTest {
     }
 
     @Test
+    void fusesVdpAddressWriteIdiom() {
+        Tms9900Module module = generate(
+            "void f(int addr) { char* vdpwa = (char*)0x8C02; "
+                + "*vdpwa = addr & 0xFF; "
+                + "*vdpwa = ((addr & 0xFF00) >> 8) | 0x40; "
+                + "}"
+        );
+        Tms9900Module.NativeFunction f = function(module, "f");
+
+        assertContainsSequence(f, List.of(
+            instruction("SWPB", "R1"),
+            instruction("MOVB", "R1", "@>8C02")
+        ));
+        assertContainsSequence(f, List.of(
+            instruction("MOV", "R4", "R1"),
+            instruction("ORI", "R1", ">4000"),
+            instruction("MOVB", "R1", "@>8C02")
+        ));
+    }
+
+    @Test
+    void lowersHighByteExtractWithSwpb() {
+        Tms9900Module module = generate(
+            "int f(int addr) { return ((addr & 0xFF00) >> 8) | 0x40; }"
+        );
+        Tms9900Module.NativeFunction f = function(module, "f");
+
+        assertContainsSequence(f, List.of(
+            instruction("SWPB", "R1"),
+            instruction("ANDI", "R1", ">00FF"),
+            instruction("ORI", "R1", ">0040")
+        ));
+        assertFalse(f.instructions().stream().anyMatch(i -> i.mnemonic().equals("SRA")),
+            "high-byte extract should not use the generic shift path");
+    }
+
+    @Test
+    void invertsPostDecrementWhileLoop() {
+        Tms9900Module module = generate(
+            "int f(int cnt) { int x = 0; while (cnt-- > 0) { x = x + 1; } return x; }"
+        );
+        Tms9900Module.NativeFunction f = function(module, "f");
+
+        assertTrue(f.instructions().stream().anyMatch(i -> i.mnemonic().equals("JGT")),
+            "bottom-test loop should branch back with JGT");
+        assertContainsSequence(f, List.of(
+            instruction("CI", "R1", ">0000"),
+            instruction("JLE", "L2")
+        ));
+    }
+
+    @Test
     void laysOutGlobalArrayAndStringInitializers() {
         Tms9900Module module = generate(
             "int numbers[3] = {1, 2, 3}; char message[6] = \"hello\"; int main() { return numbers[1]; }"

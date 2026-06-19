@@ -349,12 +349,12 @@ class PeepholeOptimizerTest {
         assertEquals(mov(1, 14), words.get(2));
     }
 
-    // ── Test: Dead MOV not eliminated across block boundaries ─────────
+    // ── Test: CFG DSE eliminates across block boundaries ──────────────
 
     @Test
-    void deadMovNotEliminatedAcrossBlocks() {
+    void deadMovEliminatedAcrossBlocksWhenOverwrittenOnAllPaths() {
         // MOV R4,R1; JMP L1; (block boundary) L1: LI R1,>00FF
-        // The LI is in a different block, so MOV R4,R1 should NOT be eliminated
+        // CFG liveness sees the cross-block overwrite, so MOV R4,R1 is eliminated.
         List<Integer> words = new ArrayList<>(List.of(
             mov(4, 1),   // MOV R4,R1 (end of block 1)
             0x1000,      // JMP $+2 (branch to L1, ends block 1)
@@ -375,8 +375,7 @@ class PeepholeOptimizerTest {
 
         PeepholeOptimizer.optimize(words, seeds, labels, patches);
 
-        // MOV should NOT be eliminated (overwrite is in different block)
-        assertEquals(mov(4, 1), words.get(0));
+        assertEquals(jmp(), words.get(0));
     }
 
     // ── Test: Self-move elimination ──────────────────────────────────

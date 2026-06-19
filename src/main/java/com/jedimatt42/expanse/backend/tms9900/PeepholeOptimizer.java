@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Set;
 
 public final class PeepholeOptimizer {
+    private static final int STATUS_FLAGS = 16;
 
     private PeepholeOptimizer() {}
 
@@ -31,7 +32,7 @@ public final class PeepholeOptimizer {
     ) {
         boolean isSideEffectFree() {
             return isRegReg || mnemonic.equals("LI") || mnemonic.equals("CLR")
-                || (mnemonic.equals("AI") && immediate == 0);
+                || mnemonic.equals("AI") || mnemonic.equals("ANDI") || mnemonic.equals("ORI");
         }
 
         boolean writesRegister(int reg) {
@@ -93,6 +94,7 @@ public final class PeepholeOptimizer {
             for (Block block : blocks) {
                 changed |= optimizeBlock(decoded, block, words);
             }
+            changed |= applyCfgDeadStoreElimination(decoded, blocks);
         } while (changed && ++iterations < 10);
 
         applyPatches(decoded, words, instructions, labels, patches);
@@ -275,6 +277,237 @@ public final class PeepholeOptimizer {
         changed |= applyCopyPropagation(decoded, block, words);
         changed |= applyDeadMovElimination(decoded, block);
         return changed;
+    }
+
+    // ── CFG-based register dead-store elimination ─────────────────────
+
+    private static boolean applyCfgDeadStoreElimination(
+        List<DecodedInstruction> decoded, List<Block> blocks
+    ) {
+        if (blocks.isEmpty()) return false;
+
+        List<List<Integer>> successors = computeSuccessors(decoded, blocks);
+        List<Set<Integer>> liveIn = new ArrayList<>();
+        List<Set<Integer>> liveOut = new ArrayList<>();
+        for (int i = 0; i < blocks.size(); i++) {
+            liveIn.add(new HashSet<>());
+            liveOut.add(new HashSet<>());
+        }
+
+        boolean changed;
+        do {
+            changed = false;
+            for (int b = blocks.size() - 1; b >= 0; b--) {
+                Set<Integer> out = new HashSet<>();
+                if (successors.get(b).isEmpty()) {
+                    out.addAll(exitLiveRegisters());
+                } else {
+                    for (int succ : successors.get(b)) {
+                        out.addAll(liveIn.get(succ));
+                    }
+                }
+
+                Set<Integer> in = transferBlock(decoded, blocks.get(b), out, false);
+                if (!out.equals(liveOut.get(b))) {
+                    liveOut.set(b, out);
+                    changed = true;
+                }
+                if (!in.equals(liveIn.get(b))) {
+                    liveIn.set(b, in);
+                    changed = true;
+                }
+            }
+        } while (changed);
+
+        boolean removed = false;
+        for (int b = blocks.size() - 1; b >= 0; b--) {
+            Set<Integer> live = new HashSet<>(liveOut.get(b));
+            Block block = blocks.get(b);
+            for (int i = block.endIdx() - 1; i >= block.startIdx(); i--) {
+                DecodedInstruction inst = decoded.get(i);
+                if (inst.removed()) continue;
+
+                Set<Integer> writes = writeRegisters(inst);
+                Set<Integer> reads = readRegisters(inst);
+                boolean writesStatus = writesStatus(inst);
+                if (canRemoveDeadStore(inst, writes, live, writesStatus)) {
+                    decoded.set(i, markRemoved(inst));
+                    removed = true;
+                    continue;
+                }
+
+                live.removeAll(writes);
+                if (writesStatus) {
+                    live.remove(STATUS_FLAGS);
+                }
+                live.addAll(reads);
+            }
+        }
+        return removed;
+    }
+
+    private static Set<Integer> transferBlock(
+        List<DecodedInstruction> decoded, Block block, Set<Integer> liveAfter, boolean remove
+    ) {
+        Set<Integer> live = new HashSet<>(liveAfter);
+        for (int i = block.endIdx() - 1; i >= block.startIdx(); i--) {
+            DecodedInstruction inst = decoded.get(i);
+            if (inst.removed()) continue;
+
+            Set<Integer> writes = writeRegisters(inst);
+            Set<Integer> reads = readRegisters(inst);
+            boolean writesStatus = writesStatus(inst);
+            if (remove && canRemoveDeadStore(inst, writes, live, writesStatus)) {
+                continue;
+            }
+
+            live.removeAll(writes);
+            if (writesStatus) {
+                live.remove(STATUS_FLAGS);
+            }
+            live.addAll(reads);
+        }
+        return live;
+    }
+
+    private static List<List<Integer>> computeSuccessors(List<DecodedInstruction> decoded, List<Block> blocks) {
+        Map<Integer, Integer> indexToBlock = new HashMap<>();
+        for (int b = 0; b < blocks.size(); b++) {
+            for (int i = blocks.get(b).startIdx(); i < blocks.get(b).endIdx(); i++) {
+                indexToBlock.put(i, b);
+            }
+        }
+
+        List<List<Integer>> successors = new ArrayList<>();
+        for (int b = 0; b < blocks.size(); b++) {
+            Block block = blocks.get(b);
+            List<Integer> blockSuccessors = new ArrayList<>();
+            int last = lastActiveInstruction(decoded, block);
+            if (last < 0) {
+                addFallthroughSuccessor(blockSuccessors, blocks, b);
+                successors.add(blockSuccessors);
+                continue;
+            }
+
+            DecodedInstruction inst = decoded.get(last);
+            if (inst.isBranch()) {
+                if (inst.labelRef() != null) {
+                    int targetIdx = findInstructionByLabel(decoded, inst.labelRef());
+                    Integer targetBlock = indexToBlock.get(targetIdx);
+                    if (targetBlock != null && !blockSuccessors.contains(targetBlock)) {
+                        blockSuccessors.add(targetBlock);
+                    }
+                }
+                if (!inst.mnemonic().equals("JMP")) {
+                    addFallthroughSuccessor(blockSuccessors, blocks, b);
+                }
+            } else if (!inst.mnemonic().equals("B")) {
+                addFallthroughSuccessor(blockSuccessors, blocks, b);
+            }
+            successors.add(blockSuccessors);
+        }
+        return successors;
+    }
+
+    private static void addFallthroughSuccessor(List<Integer> successors, List<Block> blocks, int blockIndex) {
+        if (blockIndex + 1 < blocks.size() && !successors.contains(blockIndex + 1)) {
+            successors.add(blockIndex + 1);
+        }
+    }
+
+    private static int lastActiveInstruction(List<DecodedInstruction> decoded, Block block) {
+        for (int i = block.endIdx() - 1; i >= block.startIdx(); i--) {
+            if (!decoded.get(i).removed()) return i;
+        }
+        return -1;
+    }
+
+    private static Set<Integer> exitLiveRegisters() {
+        Set<Integer> live = new HashSet<>();
+        // Treat all registers as live at function exit. This keeps the pass
+        // conservative: it removes writes proven overwritten on every path,
+        // but does not delete the last value assigned to an otherwise-unused
+        // register solely because the optimizer cannot see a later read.
+        for (int reg = 0; reg <= 15; reg++) {
+            live.add(reg);
+        }
+        return live;
+    }
+
+    private static boolean canRemoveDeadStore(
+        DecodedInstruction inst, Set<Integer> writes, Set<Integer> live, boolean writesStatus
+    ) {
+        if (writes.isEmpty() || !inst.isSideEffectFree() || inst.hasPatch() || inst.labelId() >= 0) {
+            return false;
+        }
+        for (int reg : writes) {
+            if (live.contains(reg)) return false;
+        }
+        return !writesStatus || !live.contains(STATUS_FLAGS);
+    }
+
+    private static Set<Integer> readRegisters(DecodedInstruction inst) {
+        Set<Integer> reads = new HashSet<>();
+        for (int reg = 0; reg <= 15; reg++) {
+            if (inst.readsRegister(reg)) {
+                reads.add(reg);
+            }
+        }
+        if (isConditionalBranch(inst.mnemonic())) {
+            reads.add(STATUS_FLAGS);
+        }
+        if (inst.mnemonic().equals("BL") || inst.mnemonic().equals("BLWP") || inst.mnemonic().equals("XOP")) {
+            for (int reg = 1; reg <= 8; reg++) {
+                reads.add(reg);
+            }
+            reads.add(11);
+        }
+        return reads;
+    }
+
+    private static Set<Integer> writeRegisters(DecodedInstruction inst) {
+        Set<Integer> writes = new HashSet<>();
+        for (int reg = 0; reg <= 15; reg++) {
+            if (inst.writesRegister(reg)) {
+                writes.add(reg);
+            }
+        }
+        if (inst.mnemonic().equals("BL") || inst.mnemonic().equals("BLWP")) {
+            writes.add(11);
+        } else if (inst.mnemonic().equals("MPY") || inst.mnemonic().equals("DIV")) {
+            if (inst.dstReg() >= 0 && inst.dstReg() < 15) {
+                writes.add(inst.dstReg());
+                writes.add(inst.dstReg() + 1);
+            }
+        }
+        return writes;
+    }
+
+    private static boolean isConditionalBranch(String mnemonic) {
+        return mnemonic.equals("JEQ") || mnemonic.equals("JNE")
+            || mnemonic.equals("JLT") || mnemonic.equals("JGT")
+            || mnemonic.equals("JLE") || mnemonic.equals("JHE")
+            || mnemonic.equals("JH") || mnemonic.equals("JL")
+            || mnemonic.equals("JNC") || mnemonic.equals("JNO")
+            || mnemonic.equals("JOC") || mnemonic.equals("JOP");
+    }
+
+    private static boolean writesStatus(DecodedInstruction inst) {
+        return inst.mnemonic().equals("MOV") || inst.mnemonic().equals("MOVB")
+            || inst.mnemonic().equals("LI") || inst.mnemonic().equals("AI")
+            || inst.mnemonic().equals("ANDI") || inst.mnemonic().equals("ORI")
+            || inst.mnemonic().equals("CLR") || inst.mnemonic().equals("SETO")
+            || inst.mnemonic().equals("INC") || inst.mnemonic().equals("DEC")
+            || inst.mnemonic().equals("INCT") || inst.mnemonic().equals("DECT")
+            || inst.mnemonic().equals("NEG") || inst.mnemonic().equals("INV")
+            || inst.mnemonic().equals("SWPB") || inst.mnemonic().equals("A")
+            || inst.mnemonic().equals("S") || inst.mnemonic().equals("AB")
+            || inst.mnemonic().equals("SB") || inst.mnemonic().equals("SOC")
+            || inst.mnemonic().equals("SOCB") || inst.mnemonic().equals("SZC")
+            || inst.mnemonic().equals("SZCB") || inst.mnemonic().equals("XOR")
+            || inst.mnemonic().equals("C") || inst.mnemonic().equals("CB")
+            || inst.mnemonic().equals("CI") || inst.mnemonic().equals("COC")
+            || inst.mnemonic().equals("CZC");
     }
 
     // ── Rule R4: Branch-to-next elimination ───────────────────────────

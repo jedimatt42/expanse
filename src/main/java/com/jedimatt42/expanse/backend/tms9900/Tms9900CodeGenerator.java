@@ -1668,6 +1668,7 @@ public final class Tms9900CodeGenerator {
         private final Map<String, Integer> parameterOffsets = new LinkedHashMap<>();
         private final Map<String, Integer> localOffsets = new LinkedHashMap<>();
         private final Map<String, Integer> variableRegisters = new LinkedHashMap<>();
+        private final Map<String, Integer> constantLocalValues = new HashMap<>();
         private final Set<String> addressTakenVars = new HashSet<>();
         private final Deque<Label> breakStack = new ArrayDeque<>();
         private final Deque<Label> continueStack = new ArrayDeque<>();
@@ -1709,6 +1710,7 @@ public final class Tms9900CodeGenerator {
 
             this.isLeaf = !containsCalls(function.body());
             this.referencedParams = collectReferencedParams(function.body());
+            collectConstantLocalValues(function.body());
 
             if (needsPageSave) {
                 useCalleeSaved(REG_SAMS);
@@ -1770,6 +1772,143 @@ public final class Tms9900CodeGenerator {
                         variableRegisters.put(local.name(), REG_ALLOC_POOL[nextRegSlot++]);
                     }
                 }
+            }
+        }
+
+        private void collectConstantLocalValues(BlockIr body) {
+            collectConstantLocalDeclarations(body);
+            removeReassignedLocalConstants(body);
+        }
+
+        private void collectConstantLocalDeclarations(StatementIr statement) {
+            if (statement instanceof BlockIr block) {
+                for (StatementIr nested : block.statements()) {
+                    collectConstantLocalDeclarations(nested);
+                }
+                return;
+            }
+            if (statement instanceof VariableDeclarationStatementIr declarationStatement) {
+                for (VariableInitIr declaration : declarationStatement.declarations()) {
+                    if (declaration.initializer() instanceof ExpressionInitializerIr expressionInitializer) {
+                        Integer value = constantInteger(expressionInitializer.expression());
+                        if (value != null) {
+                            constantLocalValues.put(declaration.name(), value);
+                        }
+                    }
+                }
+                return;
+            }
+            if (statement instanceof IfIr ifIr) {
+                collectConstantLocalDeclarations(ifIr.thenBranch());
+                if (ifIr.elseBranch() != null) collectConstantLocalDeclarations(ifIr.elseBranch());
+                return;
+            }
+            if (statement instanceof WhileIr whileIr) { collectConstantLocalDeclarations(whileIr.body()); return; }
+            if (statement instanceof ForIr forIr) { collectConstantLocalDeclarations(forIr.body()); return; }
+            if (statement instanceof SwitchIr switchIr) { collectConstantLocalDeclarations(switchIr.body()); return; }
+            if (statement instanceof CaseIr caseIr) { collectConstantLocalDeclarations(caseIr.statement()); return; }
+            if (statement instanceof DefaultIr defaultIr) { collectConstantLocalDeclarations(defaultIr.statement()); }
+        }
+
+        private void removeReassignedLocalConstants(StatementIr statement) {
+            if (statement instanceof BlockIr block) {
+                for (StatementIr nested : block.statements()) {
+                    removeReassignedLocalConstants(nested);
+                }
+                return;
+            }
+            if (statement instanceof IfIr ifIr) {
+                removeReassignedLocalConstants(ifIr.thenBranch());
+                if (ifIr.elseBranch() != null) removeReassignedLocalConstants(ifIr.elseBranch());
+                removeReassignedLocalConstants(ifIr.condition());
+                return;
+            }
+            if (statement instanceof WhileIr whileIr) {
+                removeReassignedLocalConstants(whileIr.condition());
+                removeReassignedLocalConstants(whileIr.body());
+                return;
+            }
+            if (statement instanceof ForIr forIr) {
+                if (forIr.condition() != null) removeReassignedLocalConstants(forIr.condition());
+                if (forIr.update() != null) removeReassignedLocalConstants(forIr.update());
+                removeReassignedLocalConstants(forIr.body());
+                return;
+            }
+            if (statement instanceof SwitchIr switchIr) {
+                removeReassignedLocalConstants(switchIr.expression());
+                removeReassignedLocalConstants(switchIr.body());
+                return;
+            }
+            if (statement instanceof CaseIr caseIr) { removeReassignedLocalConstants(caseIr.statement()); return; }
+            if (statement instanceof DefaultIr defaultIr) { removeReassignedLocalConstants(defaultIr.statement()); return; }
+            if (statement instanceof ReturnIr returnIr && returnIr.expression() != null) {
+                removeReassignedLocalConstants(returnIr.expression());
+                return;
+            }
+            if (statement instanceof ExpressionStatementIr expressionStatement && expressionStatement.expression() != null) {
+                removeReassignedLocalConstants(expressionStatement.expression());
+                return;
+            }
+            if (statement instanceof VariableDeclarationStatementIr declarationStatement) {
+                for (VariableInitIr declaration : declarationStatement.declarations()) {
+                    if (declaration.initializer() instanceof ExpressionInitializerIr expressionInitializer) {
+                        removeReassignedLocalConstants(expressionInitializer.expression());
+                    }
+                }
+            }
+        }
+
+        private void removeReassignedLocalConstants(ExpressionIr expression) {
+            if (expression instanceof AssignmentIr assignment) {
+                if (assignment.target() instanceof ReferenceIr ref && ref.kind() == ReferenceKind.LOCAL) {
+                    constantLocalValues.remove(ref.name());
+                }
+                removeReassignedLocalConstants(assignment.target());
+                removeReassignedLocalConstants(assignment.value());
+                return;
+            }
+            if (expression instanceof UnaryIr unary) {
+                if (unary.operator().equals("&")
+                    && unary.operand() instanceof ReferenceIr ref && ref.kind() == ReferenceKind.LOCAL) {
+                    constantLocalValues.remove(ref.name());
+                }
+                if ((unary.operator().equals("++") || unary.operator().equals("--"))
+                    && unary.operand() instanceof ReferenceIr ref && ref.kind() == ReferenceKind.LOCAL) {
+                    constantLocalValues.remove(ref.name());
+                }
+                removeReassignedLocalConstants(unary.operand());
+                return;
+            }
+            if (expression instanceof PostfixIr postfix) {
+                if (postfix.operand() instanceof ReferenceIr ref && ref.kind() == ReferenceKind.LOCAL) {
+                    constantLocalValues.remove(ref.name());
+                }
+                removeReassignedLocalConstants(postfix.operand());
+                return;
+            }
+            if (expression instanceof BinaryIr binary) {
+                removeReassignedLocalConstants(binary.left());
+                removeReassignedLocalConstants(binary.right());
+                return;
+            }
+            if (expression instanceof CastIr cast) { removeReassignedLocalConstants(cast.expression()); return; }
+            if (expression instanceof IndexIr index) {
+                removeReassignedLocalConstants(index.target());
+                removeReassignedLocalConstants(index.index());
+                return;
+            }
+            if (expression instanceof MemberAccessIr memberAccess) { removeReassignedLocalConstants(memberAccess.target()); return; }
+            if (expression instanceof CallIr call) {
+                for (ExpressionIr arg : call.arguments()) removeReassignedLocalConstants(arg);
+                return;
+            }
+            if (expression instanceof IndirectCallIr indirectCall) {
+                removeReassignedLocalConstants(indirectCall.callee());
+                for (ExpressionIr arg : indirectCall.arguments()) removeReassignedLocalConstants(arg);
+                return;
+            }
+            if (expression instanceof CommaIr comma) {
+                for (ExpressionIr nested : comma.expressions()) removeReassignedLocalConstants(nested);
             }
         }
 
@@ -1995,6 +2134,12 @@ public final class Tms9900CodeGenerator {
             String op = binary.operator();
             if (op.equals("&&") || op.equals("||") || op.equals("<<") || op.equals(">>"))
                 return false;
+            if (op.equals("&") && (staticMaskedExpression(binary, 0x00FF) || staticMaskedExpression(binary, 0xFF00))) {
+                return false;
+            }
+            if (staticHighByteExpression(binary)) {
+                return false;
+            }
             if (op.equals("*")) {
                 Integer rightConst = extractIntegerLiteral(binary.right());
                 if (rightConst != null && isPowerOfTwo(rightConst)) return false;
@@ -2007,6 +2152,44 @@ public final class Tms9900CodeGenerator {
                     return false;
             }
             return true;
+        }
+
+        private static boolean staticHighByteExpression(BinaryIr binary) {
+            if (binary.operator().equals("|")) {
+                Integer leftConst = extractIntegerLiteral(binary.left());
+                if (leftConst != null && (leftConst & 0xFF00) == 0 && staticHighByteExtract(binary.right())) {
+                    return true;
+                }
+                Integer rightConst = extractIntegerLiteral(binary.right());
+                return rightConst != null && (rightConst & 0xFF00) == 0 && staticHighByteExtract(binary.left());
+            }
+            return staticHighByteExtract(binary);
+        }
+
+        private static boolean staticHighByteExtract(ExpressionIr expression) {
+            if (expression instanceof BinaryIr shift && shift.operator().equals(">>")) {
+                Integer shiftAmount = extractIntegerLiteral(shift.right());
+                return shiftAmount != null && shiftAmount == 8
+                    && shift.left() instanceof BinaryIr mask
+                    && staticMaskedExpression(mask, 0xFF00);
+            }
+            if (expression instanceof BinaryIr divide && divide.operator().equals("/")) {
+                Integer divisor = extractIntegerLiteral(divide.right());
+                return divisor != null && divisor == 256;
+            }
+            return false;
+        }
+
+        private static boolean staticMaskedExpression(BinaryIr binary, int mask) {
+            if (!binary.operator().equals("&")) {
+                return false;
+            }
+            Integer leftConst = extractIntegerLiteral(binary.left());
+            if (leftConst != null && (leftConst & 0xFFFF) == mask) {
+                return true;
+            }
+            Integer rightConst = extractIntegerLiteral(binary.right());
+            return rightConst != null && (rightConst & 0xFFFF) == mask;
         }
 
         private static <T> Set<String> collectReferencedParams(BlockIr body) {
@@ -2320,6 +2503,9 @@ public final class Tms9900CodeGenerator {
                 return;
             }
             if (statement instanceof WhileIr whileIr) {
+                if (tryEmitInvertedPostDecrementWhile(whileIr)) {
+                    return;
+                }
                 Label start = builder.label();
                 Label end = builder.label();
                 continueStack.push(start);
@@ -2372,6 +2558,10 @@ public final class Tms9900CodeGenerator {
             }
             if (statement instanceof ExpressionStatementIr expressionStatement) {
                 if (expressionStatement.expression() != null) {
+                    if (expressionStatement.expression() instanceof AssignmentIr assignment
+                        && tryEmitVdpAddressWriteAssignment(assignment)) {
+                        return;
+                    }
                     emitExpression(expressionStatement.expression());
                 }
                 return;
@@ -2464,6 +2654,52 @@ public final class Tms9900CodeGenerator {
                     }
                 }
             }
+        }
+
+        private boolean tryEmitInvertedPostDecrementWhile(WhileIr whileIr) {
+            PostfixIr postDec = matchPostDecrementGreaterThanZero(whileIr.condition());
+            if (postDec == null) {
+                return false;
+            }
+
+            Label body = builder.label();
+            Label test = builder.label();
+            Label end = builder.label();
+
+            continueStack.push(test);
+            breakStack.push(end);
+
+            emitExpression(postDec);
+            builder.emit(Asm.ci(REG_RESULT, 0), null);
+            builder.emit(Asm.jle(end.id()), "while postdec guard");
+
+            builder.mark(body);
+            emitStatement(whileIr.body());
+            builder.mark(test);
+            emitExpression(postDec);
+            builder.emit(Asm.ci(REG_RESULT, 0), null);
+            builder.emit(Asm.jgt(body.id()), "while postdec backedge");
+            builder.mark(end);
+
+            breakStack.pop();
+            continueStack.pop();
+            return true;
+        }
+
+        private PostfixIr matchPostDecrementGreaterThanZero(ExpressionIr condition) {
+            if (!(condition instanceof BinaryIr binary) || !binary.operator().equals(">")) {
+                return null;
+            }
+            Integer right = extractIntegerLiteral(binary.right());
+            if (right == null || right != 0) {
+                return null;
+            }
+            if (binary.left() instanceof PostfixIr postDec
+                && postDec.operator().equals("--")
+                && postDec.operand() instanceof ReferenceIr) {
+                return postDec;
+            }
+            return null;
         }
 
         private void emitBranchIfZero(ExpressionIr condition, Label falseLabel) {
@@ -2794,6 +3030,10 @@ public final class Tms9900CodeGenerator {
                 return;
             }
 
+            if (tryEmitByteExtractBinary(binary)) {
+                return;
+            }
+
             if (tryEmitStrengthReducedBinary(binary, leftType, rightType)) {
                 return;
             }
@@ -2931,6 +3171,145 @@ public final class Tms9900CodeGenerator {
             }
         }
 
+        private boolean tryEmitByteExtractBinary(BinaryIr binary) {
+            if (binary.operator().equals("&")) {
+                ExpressionIr lowSource = matchMaskedExpression(binary, 0x00FF);
+                if (lowSource != null) {
+                    emitExpression(lowSource);
+                    builder.emit(Asm.andi(REG_RESULT, 0x00FF), "low byte extract");
+                    return true;
+                }
+                return false;
+            }
+
+            ByteExtractPattern highExtract = matchHighByteExpression(binary);
+            if (highExtract == null) {
+                return false;
+            }
+            emitExpression(highExtract.source());
+            builder.emit(Asm.swpb(Asm.r(REG_RESULT)), "high byte extract");
+            builder.emit(Asm.andi(REG_RESULT, 0x00FF), null);
+            if (highExtract.orValue() != 0) {
+                builder.emit(Asm.ori(REG_RESULT, highExtract.orValue()), null);
+            }
+            return true;
+        }
+
+        private boolean tryEmitVdpAddressWriteAssignment(AssignmentIr assignment) {
+            if (!assignment.operator().equals("=") || !isByteSized(lvalueType(assignment.target()))) {
+                return false;
+            }
+            if (!isConstantDerefTarget(assignment.target(), 0x8C02)) {
+                return false;
+            }
+
+            ExpressionIr lowSource = matchLowByteExpression(assignment.value());
+            if (lowSource != null) {
+                emitExpression(lowSource);
+                builder.emit(Asm.swpb(Asm.r(REG_RESULT)), "VDPWA fused LSB");
+                builder.emit(Asm.movb(Asm.r(REG_RESULT), Asm.absAddr(0x8C02)), "VDPWA write LSB");
+                return true;
+            }
+
+            ByteExtractPattern highExtract = matchHighByteExpression(assignment.value());
+            if (highExtract != null) {
+                emitExpression(highExtract.source());
+                if (highExtract.orValue() != 0) {
+                    builder.emit(Asm.ori(REG_RESULT, highExtract.orValue() << 8), "VDPWA high-byte OR");
+                }
+                builder.emit(Asm.movb(Asm.r(REG_RESULT), Asm.absAddr(0x8C02)), "VDPWA write MSB");
+                return true;
+            }
+
+            return false;
+        }
+
+        private boolean isConstantDerefTarget(ExpressionIr target, int address) {
+            if (target instanceof UnaryIr unary && unary.operator().equals("*")) {
+                Integer actual = constantInteger(unary.operand());
+                if (actual == null && unary.operand() instanceof ReferenceIr ref && ref.kind() == ReferenceKind.LOCAL) {
+                    actual = constantLocalValues.get(ref.name());
+                }
+                return actual != null && (actual & 0xFFFF) == address;
+            }
+            return false;
+        }
+
+        private ByteExtractPattern matchHighByteExpression(ExpressionIr expression) {
+            if (expression instanceof BinaryIr binary && binary.operator().equals("|")) {
+                Integer leftConst = extractIntegerLiteral(binary.left());
+                if (leftConst != null && (leftConst & 0xFF00) == 0) {
+                    ExpressionIr highSource = matchHighByteExtract(binary.right());
+                    return highSource == null ? null : new ByteExtractPattern(highSource, leftConst & 0x00FF);
+                }
+                Integer rightConst = extractIntegerLiteral(binary.right());
+                if (rightConst != null && (rightConst & 0xFF00) == 0) {
+                    ExpressionIr highSource = matchHighByteExtract(binary.left());
+                    return highSource == null ? null : new ByteExtractPattern(highSource, rightConst & 0x00FF);
+                }
+                return null;
+            }
+
+            ExpressionIr highSource = matchHighByteExtract(expression);
+            return highSource == null ? null : new ByteExtractPattern(highSource, 0);
+        }
+
+        private ExpressionIr matchHighByteExtract(ExpressionIr expression) {
+            if (expression instanceof BinaryIr shift && shift.operator().equals(">>")) {
+                Integer shiftAmount = extractIntegerLiteral(shift.right());
+                if (shiftAmount != null && shiftAmount == 8 && shift.left() instanceof BinaryIr mask) {
+                    return matchMaskedExpression(mask, 0xFF00);
+                }
+            }
+            if (expression instanceof BinaryIr divide && divide.operator().equals("/")) {
+                Integer divisor = extractIntegerLiteral(divide.right());
+                if (divisor != null && divisor == 256) {
+                    return divide.left();
+                }
+            }
+            return null;
+        }
+
+        private ExpressionIr matchLowByteExpression(ExpressionIr expression) {
+            if (expression instanceof BinaryIr binary && binary.operator().equals("&")) {
+                return matchMaskedExpression(binary, 0x00FF);
+            }
+            return null;
+        }
+
+        private ExpressionIr matchMaskedExpression(BinaryIr binary, int mask) {
+            if (!binary.operator().equals("&")) {
+                return null;
+            }
+            Integer leftConst = extractIntegerLiteral(binary.left());
+            if (leftConst != null && (leftConst & 0xFFFF) == mask) {
+                return binary.right();
+            }
+            Integer rightConst = extractIntegerLiteral(binary.right());
+            if (rightConst != null && (rightConst & 0xFFFF) == mask) {
+                return binary.left();
+            }
+            return null;
+        }
+
+        private Integer constantInteger(ExpressionIr expression) {
+            if (expression instanceof IntegerLiteralIr literal) {
+                return parseNumeric(literal.lexeme());
+            }
+            if (expression instanceof CharacterLiteralIr literal) {
+                return parseCharacter(literal.lexeme());
+            }
+            if (expression instanceof BooleanLiteralIr bool) {
+                return bool.value() ? 1 : 0;
+            }
+            if (expression instanceof CastIr cast) {
+                return constantInteger(cast.expression());
+            }
+            return null;
+        }
+
+        private record ByteExtractPattern(ExpressionIr source, int orValue) {}
+
         // ---- Strength reduction: mul/div/mod by powers of two ----
 
         private boolean tryEmitStrengthReducedBinary(BinaryIr binary, IrType leftType, IrType rightType) {
@@ -3046,7 +3425,7 @@ public final class Tms9900CodeGenerator {
         private static Integer extractIntegerLiteral(ExpressionIr expr) {
             if (expr instanceof IntegerLiteralIr lit) {
                 try {
-                    return Integer.parseInt(lit.lexeme());
+                    return parseNumeric(lit.lexeme());
                 } catch (NumberFormatException e) {
                     return null;
                 }
