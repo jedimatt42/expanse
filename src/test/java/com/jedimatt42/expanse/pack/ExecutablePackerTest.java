@@ -38,6 +38,15 @@ class ExecutablePackerTest {
     }
 
     @Test
+    void notScreenSafeFlagWritesZero() {
+        ExecutablePacker packer = new ExecutablePacker();
+
+        byte[] image = packer.pack(emptyModule, true).bytes();
+
+        assertEquals(0x0000, readBeWord(image, 4));
+    }
+
+    @Test
     void packsTifilesProgramAroundExecutableImage() {
         ExecutablePacker packer = new ExecutablePacker();
 

@@ -31,6 +31,7 @@ public final class CompilerCli {
         Path programPath = null;
         Path dumpPath = null;
         boolean rawMode = false;
+        boolean notScreenSafe = false;
         Map<String, Integer> forcedBanks = new LinkedHashMap<>();
 
         for (int i = 1; i < args.length; i++) {
@@ -51,6 +52,8 @@ public final class CompilerCli {
                 dumpPath = Path.of(args[i]);
             } else if (arg.equals("--raw")) {
                 rawMode = true;
+            } else if (arg.equals("--not-screen-safe")) {
+                notScreenSafe = true;
             } else if (arg.equals("--bank")) {
                 i++;
                 if (i >= args.length) {
@@ -77,7 +80,8 @@ public final class CompilerCli {
             CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
                 sources,
                 programPath.getFileName().toString(),
-                forcedBanks
+                forcedBanks,
+                notScreenSafe
             );
 
             Files.createDirectories(parentOrCurrent(programPath));
@@ -136,12 +140,13 @@ public final class CompilerCli {
 
     private static void printUsage() {
         System.out.println("Usage:");
-        System.out.println("  expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--bank <function>:<bankId>]...");
+        System.out.println("  expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--not-screen-safe] [--bank <function>:<bankId>]...");
         System.out.println();
         System.out.println("Options:");
         System.out.println("  --output <file>             Output file path (required)");
         System.out.println("  --raw                       Write raw executable instead of TIFILES PROGRAM");
         System.out.println("  --dump <dumpfile>           Write disassembly dump to file");
+        System.out.println("  --not-screen-safe           Mark program as not screen-safe (default: screen-safe)");
         System.out.println("  --bank <function>:<bankId>  Force function into a specific SAMS bank (repeatable)");
     }
 }

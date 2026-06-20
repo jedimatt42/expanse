@@ -57,6 +57,27 @@ class CompilerCliTest {
     }
 
     @Test
+    void compileWithNotScreenSafeFlagWritesZeroScreenSafeFlag() throws IOException {
+        Path source = tempDir.resolve("hello.xfc");
+        Path raw = tempDir.resolve("HELLO.raw");
+
+        Files.writeString(
+            source,
+            "int main(char* args) { term_puts(\"hi\\n\"); return 0; }",
+            StandardCharsets.UTF_8
+        );
+
+        int exitCode = new CompilerCli().run(new String[] {
+            source.toString(), "--output", raw.toString(), "--raw", "--not-screen-safe"
+        });
+
+        assertEquals(0, exitCode);
+        assertTrue(Files.exists(raw));
+        byte[] image = Files.readAllBytes(raw);
+        assertEquals(0x0000, ((image[4] & 0xFF) << 8) | (image[5] & 0xFF));
+    }
+
+    @Test
     void compileWithDumpFlagWritesDumpFile() throws IOException {
         Path source = tempDir.resolve("hello.xfc");
         Path program = tempDir.resolve("HELLO");

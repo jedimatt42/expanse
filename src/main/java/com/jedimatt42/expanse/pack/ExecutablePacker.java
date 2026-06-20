@@ -15,19 +15,27 @@ public final class ExecutablePacker {
     private static final int HEADER_SIZE = 8;
 
     public ExecutableImage pack(Tms9900Module module) {
+        return pack(module, false);
+    }
+
+    public ExecutableImage pack(Tms9900Module module, boolean notScreenSafe) {
         byte[] payload = buildSamsPayload(module);
 
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         writeWord(out, 0xFCFC);
         writeWord(out, module.samsPageCount() & 0xFFFF);
-        writeWord(out, 0xFCFC);
+        writeWord(out, notScreenSafe ? 0x0000 : 0xFCFC);
         writeWord(out, LOAD_BASE + HEADER_SIZE + module.entryOffset());
         out.writeBytes(payload);
         return new ExecutableImage(out.toByteArray());
     }
 
     public byte[] packProgramFile(String fileName, Tms9900Module module) {
-        ExecutableImage executable = pack(module);
+        return packProgramFile(fileName, module, false);
+    }
+
+    public byte[] packProgramFile(String fileName, Tms9900Module module, boolean notScreenSafe) {
+        ExecutableImage executable = pack(module, notScreenSafe);
         return new TiFilesWriter().write(new TiFilesProgram(fileName, executable.bytes()));
     }
 

@@ -71,8 +71,13 @@ def exampleCompileTasks = exampleSources.files.collect { source ->
         doFirst {
             outputDir.get().asFile.mkdirs()
         }
+        def extraArgs = []
+        if (source.name == 'mouse.xfc' || source.name == 'vdp.xfc') {
+            extraArgs = ['--not-screen-safe']
+        }
         args source.path, '--output', outputDir.map { it.file(tiName).asFile.path }.get(),
-             '--dump', outputDir.map { it.file(tiName + '.dump').asFile.path }.get()
+             '--dump', outputDir.map { it.file(tiName + '.dump').asFile.path }.get(),
+             *extraArgs
     }
 }
 

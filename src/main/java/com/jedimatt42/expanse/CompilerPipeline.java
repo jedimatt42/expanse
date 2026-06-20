@@ -59,9 +59,13 @@ public final class CompilerPipeline {
     }
 
     public CompilationArtifacts compile(List<SourceFile> sources, String programFileName, Map<String, Integer> forcedBanks) {
+        return compile(sources, programFileName, forcedBanks, false);
+    }
+
+    public CompilationArtifacts compile(List<SourceFile> sources, String programFileName, Map<String, Integer> forcedBanks, boolean notScreenSafe) {
         Tms9900Module nativeModule = buildNativeModule(sources, forcedBanks);
-        ExecutableImage executableImage = executablePacker.pack(nativeModule);
-        byte[] tifilesProgram = executablePacker.packProgramFile(programFileName, nativeModule);
+        ExecutableImage executableImage = executablePacker.pack(nativeModule, notScreenSafe);
+        byte[] tifilesProgram = executablePacker.packProgramFile(programFileName, nativeModule, notScreenSafe);
         return new CompilationArtifacts(nativeModule, executableImage, tifilesProgram);
     }
 
