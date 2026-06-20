@@ -36,6 +36,10 @@ public final class PeepholeOptimizer {
         }
 
         boolean writesRegister(int reg) {
+            if ((mnemonic.equals("MPY") || mnemonic.equals("DIV"))
+                && dstReg() >= 0 && (reg == dstReg() || reg == dstReg() + 1)) {
+                return true;
+            }
             if (dstReg() != reg) return false;
             if (isStore()) return false;
             if (mnemonic.equals("C") || mnemonic.equals("CB") || mnemonic.equals("CI")) return false;
@@ -43,6 +47,12 @@ public final class PeepholeOptimizer {
         }
 
         boolean readsRegister(int reg) {
+            if (mnemonic.equals("DIV") && dstReg() >= 0 && (reg == dstReg() || reg == dstReg() + 1)) {
+                return true;
+            }
+            if (mnemonic.equals("MPY") && dstReg() == reg) {
+                return true;
+            }
             if (srcReg() == reg && srcReg() >= 0) return true;
             if (dstReg() == reg && (
                 isStore() || mnemonic.equals("C") || mnemonic.equals("CB") || mnemonic.equals("CI")
@@ -584,9 +594,9 @@ public final class PeepholeOptimizer {
                 }
             }
 
-            // Phase 2: Kill copy tracking for registers this instruction writes
-            if (inst.dstReg() >= 0 && inst.writesRegister(inst.dstReg())) {
-                int killReg = inst.dstReg();
+            // Phase 2: Kill copy tracking for registers this instruction writes.
+            // MPY/DIV write a register pair, so use the decoded write set rather than dstReg alone.
+            for (int killReg : writeRegisters(inst)) {
                 copyOf.remove(killReg);
                 copyOf.values().removeIf(v -> v == killReg);
             }
