@@ -39,10 +39,7 @@ char normal_pointer_black[32] = pattern {
   ................
 };
 
-void vdp_memcpy(int addr, char* src, int cnt) {
-    fc_vdp_set_address_write(addr);
-    fc_vdp_write_bytes(cnt, src);
-}
+struct MouseData md;
 
 void init_mouse_pointer() {
     struct DisplayInformation dinfo;
@@ -50,6 +47,9 @@ void init_mouse_pointer() {
     fc_vdp_set_address_write(dinfo.spritePatternAddr + 0x0300);
     fc_vdp_write_bytes(32, normal_pointer_black);
     fc_vdp_write_bytes(32, normal_pointer_white);
+
+    str_set((char*)&md, 0, sizeof(struct MouseData));
+    mouse_show(&md);
 }
 
 void check_true(char* title, int actual) {
@@ -84,8 +84,6 @@ void wait_1sec() {
 }
 
 int main(char* args) {
-    struct MouseData md;
-
     test_failures = 0;
     test_count = 0;
 
