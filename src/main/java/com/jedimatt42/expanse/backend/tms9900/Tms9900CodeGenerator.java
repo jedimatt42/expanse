@@ -35,6 +35,7 @@ import com.jedimatt42.expanse.ir.ModuleIr.InitializerIr;
 import com.jedimatt42.expanse.ir.ModuleIr.PostfixIr;
 import com.jedimatt42.expanse.ir.ModuleIr.InitializerListIr;
 import com.jedimatt42.expanse.ir.ModuleIr.IntegerLiteralIr;
+import com.jedimatt42.expanse.ir.ModuleIr.PatternInitializerIr;
 import com.jedimatt42.expanse.ir.ModuleIr.IrType;
 import com.jedimatt42.expanse.ir.ModuleIr.LocalIr;
 import com.jedimatt42.expanse.ir.ModuleIr.MemberAccessIr;
@@ -657,6 +658,8 @@ public final class Tms9900CodeGenerator {
                 for (InitializerIr nested : list.initializers()) {
                     scanInitializer(nested);
                 }
+            } else if (init instanceof PatternInitializerIr) {
+                // No expressions to scan
             }
         }
 
@@ -1231,6 +1234,8 @@ public final class Tms9900CodeGenerator {
             for (InitializerIr nested : listInitializer.initializers()) {
                 scanInitializerForLiterals(nested, literals);
             }
+        } else if (initializer instanceof PatternInitializerIr) {
+            // No literals to scan
         }
     }
 
@@ -1288,6 +1293,13 @@ public final class Tms9900CodeGenerator {
         int offset,
         Map<String, Integer> symbolAddresses
     ) {
+        if (initializer instanceof PatternInitializerIr patternInitializer) {
+            byte[] data = patternInitializer.data();
+            int copyLen = Math.min(data.length, storageSize(targetType));
+            System.arraycopy(data, 0, bytes, offset, copyLen);
+            return;
+        }
+
         if (initializer instanceof ExpressionInitializerIr expressionInitializer) {
             if (isArray(targetType)) {
                 if (isCharArray(targetType) && expressionInitializer.expression() instanceof StringLiteralIr stringLiteral) {
@@ -2315,6 +2327,8 @@ public final class Tms9900CodeGenerator {
                 for (InitializerIr nested : list.initializers()) {
                     scanInitializerForParamRefs(nested, params);
                 }
+            } else if (init instanceof PatternInitializerIr) {
+                // No parameter references in pattern data
             }
         }
 

@@ -35,6 +35,7 @@ import com.jedimatt42.expanse.ast.InitDeclarator;
 import com.jedimatt42.expanse.ast.Initializer;
 import com.jedimatt42.expanse.ast.InitializerList;
 import com.jedimatt42.expanse.ast.IntegerLiteralExpression;
+import com.jedimatt42.expanse.ast.PatternInitializer;
 import com.jedimatt42.expanse.ast.MemberAccessExpression;
 import com.jedimatt42.expanse.ast.Parameter;
 import com.jedimatt42.expanse.ast.PostfixExpression;
@@ -330,6 +331,10 @@ public final class Parser {
     }
 
     private Initializer parseInitializer() {
+        if (matchKeyword("pattern")) {
+            return parsePatternInitializer();
+        }
+
         if (matchSymbol("{")) {
             List<Initializer> initializers = new ArrayList<>();
             if (!checkSymbol("}")) {
@@ -342,6 +347,98 @@ public final class Parser {
         }
 
         return new ExpressionInitializer(parseAssignmentExpression());
+    }
+
+    private Initializer parsePatternInitializer() {
+        Token openBrace = expectSymbol("{", "expected '{' after pattern");
+
+        String content = openBrace.source().content();
+        int braceDepth = 1;
+        int cursor = openBrace.offset() + 1;
+        while (cursor < content.length() && braceDepth > 0) {
+            char c = content.charAt(cursor);
+            if (c == '{') braceDepth++;
+            else if (c == '}') braceDepth--;
+            cursor++;
+        }
+        if (braceDepth > 0) {
+            throw error(openBrace, "unterminated pattern literal");
+        }
+
+        String patternContent = content.substring(openBrace.offset() + 1, cursor - 1);
+
+        while (!isAtEnd() && !(peek().type() == TokenType.SYMBOL && peek().lexeme().equals("}"))) {
+            advance();
+        }
+        if (!isAtEnd()) {
+            advance();
+        }
+
+        List<String> rows = new ArrayList<>();
+        String[] lines = patternContent.split("\n");
+        for (String line : lines) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty()) continue;
+            for (int i = 0; i < trimmed.length(); i++) {
+                char c = trimmed.charAt(i);
+                if (c != '.' && c != 'X') {
+                    throw error(openBrace, "pattern rows may only contain '.' and 'X' characters");
+                }
+            }
+            rows.add(trimmed);
+        }
+
+        if (rows.isEmpty()) {
+            throw error(openBrace, "pattern must contain at least one row");
+        }
+
+        int width = rows.get(0).length();
+        if (width != 8 && width != 16) {
+            throw error(openBrace, "pattern row width must be 8 or 16, got " + width);
+        }
+
+        for (int i = 1; i < rows.size(); i++) {
+            if (rows.get(i).length() != width) {
+                throw error(openBrace, "inconsistent pattern row width at row " + (i + 1));
+            }
+        }
+
+        byte[] data = computePatternBytes(rows, width);
+        return new PatternInitializer(data);
+    }
+
+    private static byte[] computePatternBytes(List<String> rows, int width) {
+        if (width == 8) {
+            byte[] data = new byte[rows.size()];
+            for (int r = 0; r < rows.size(); r++) {
+                data[r] = rowToByte(rows.get(r), 0);
+            }
+            return data;
+        }
+
+        byte[] data = new byte[32];
+        for (int r = 0; r < rows.size() && r < 16; r++) {
+            String row = rows.get(r);
+            if (r < 8) {
+                data[r] = rowToByte(row, 0);
+                data[8 + r] = rowToByte(row, 8);
+            } else {
+                data[16 + (r - 8)] = rowToByte(row, 0);
+                data[24 + (r - 8)] = rowToByte(row, 8);
+            }
+        }
+        return data;
+    }
+
+    private static byte rowToByte(String row, int startCol) {
+        byte b = 0;
+        int end = Math.min(startCol + 8, row.length());
+        for (int i = startCol; i < end; i++) {
+            if (row.charAt(i) == 'X') {
+                b |= (byte) (1 << (7 - (i - startCol)));
+            }
+        }
+        return b;
     }
 
     private List<Parameter> parseParameterList() {

@@ -38,7 +38,8 @@ public final class Lexer {
         "handle",
         "funcptr",
         "typedef",
-        "sizeof"
+        "sizeof",
+        "pattern"
     );
 
     private static final Set<String> THREE_CHAR_SYMBOLS = Set.of(

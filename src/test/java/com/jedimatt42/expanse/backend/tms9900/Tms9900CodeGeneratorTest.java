@@ -307,6 +307,60 @@ class Tms9900CodeGeneratorTest {
     }
 
     @Test
+    void laysOut8WidePatternInitializer() {
+        Tms9900Module module = generate(
+            "char sprite[8] = pattern {\n"
+            + "  ........\n"
+            + "  .XXXXXX.\n"
+            + "  ........\n"
+            + "  ........\n"
+            + "  ........\n"
+            + "  ........\n"
+            + "  ........\n"
+            + "  ........\n"
+            + "};\n"
+            + "int main() { return 0; }"
+        );
+
+        byte[] expected = new byte[8];
+        expected[1] = (byte)0x7E;
+        assertArrayEquals(expected, module.dataBytes());
+    }
+
+    @Test
+    void laysOut16WidePatternInitializerWithQuadrantOrdering() {
+        Tms9900Module module = generate(
+            "char hi_res[32] = pattern {\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "  ................\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "  ................\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "  ................\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "  ................\n"
+            + "  ................\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "  ................\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "  ................\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "  ................\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "};\n"
+            + "int main() { return 0; }"
+        );
+
+        byte[] expected = {
+            (byte)0xFF, 0x00, (byte)0xFF, 0x00, (byte)0xFF, 0x00, (byte)0xFF, 0x00,  // Q1 (bytes 0-7)
+            (byte)0xFF, 0x00, (byte)0xFF, 0x00, (byte)0xFF, 0x00, (byte)0xFF, 0x00,  // Q3 (bytes 8-15)
+            0x00, (byte)0xFF, 0x00, (byte)0xFF, 0x00, (byte)0xFF, 0x00, (byte)0xFF,  // Q2 (bytes 16-23)
+            0x00, (byte)0xFF, 0x00, (byte)0xFF, 0x00, (byte)0xFF, 0x00, (byte)0xFF   // Q4 (bytes 24-31)
+        };
+        assertArrayEquals(expected, module.dataBytes());
+    }
+
+    @Test
     void emitsHandleDerefForHandleArgToApiCall() {
         var apiFunc = new ModuleIr.FunctionIr(
             "fc_term_puts",

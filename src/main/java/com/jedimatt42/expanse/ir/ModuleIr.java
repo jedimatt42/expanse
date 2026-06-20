@@ -140,13 +140,16 @@ public record ModuleIr(List<AggregateTypeIr> aggregates, List<FunctionIr> functi
     public record VariableDeclarationForInitializerIr(List<VariableInitIr> declarations) implements ForInitializerIr {
     }
 
-    public sealed interface InitializerIr permits ExpressionInitializerIr, InitializerListIr {
+    public sealed interface InitializerIr permits ExpressionInitializerIr, InitializerListIr, PatternInitializerIr {
     }
 
     public record ExpressionInitializerIr(ExpressionIr expression) implements InitializerIr {
     }
 
     public record InitializerListIr(List<InitializerIr> initializers) implements InitializerIr {
+    }
+
+    public record PatternInitializerIr(byte[] data) implements InitializerIr {
     }
 
     public sealed interface ExpressionIr permits ReferenceIr, IntegerLiteralIr, FloatLiteralIr, StringLiteralIr, CharacterLiteralIr, BooleanLiteralIr, UnaryIr, BinaryIr, AssignmentIr, CallIr, IndirectCallIr, FuncPtrLiteralIr, IndexIr, MemberAccessIr, CommaIr, PostfixIr, SizeofIr, CastIr {

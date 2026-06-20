@@ -36,6 +36,7 @@ import com.jedimatt42.expanse.ast.InitDeclarator;
 import com.jedimatt42.expanse.ast.Initializer;
 import com.jedimatt42.expanse.ast.InitializerList;
 import com.jedimatt42.expanse.ast.IntegerLiteralExpression;
+import com.jedimatt42.expanse.ast.PatternInitializer;
 import com.jedimatt42.expanse.ast.MemberAccessExpression;
 import com.jedimatt42.expanse.ast.Parameter;
 import com.jedimatt42.expanse.ast.PostfixExpression;
@@ -935,6 +936,13 @@ public final class SemanticAnalyzer {
     }
 
     private void analyzeInitializer(SemanticType targetType, Initializer initializer) {
+        if (initializer instanceof PatternInitializer) {
+            if (!targetType.isArray()) {
+                throw error("pattern initializer requires an array type");
+            }
+            return;
+        }
+
         if (initializer instanceof ExpressionInitializer expressionInitializer) {
             ExpressionInfo value = analyzeExpression(expressionInitializer.expression(), true);
             requireAssignable(targetType, value.type(), "initializer");

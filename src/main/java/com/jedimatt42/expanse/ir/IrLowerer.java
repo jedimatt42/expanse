@@ -37,6 +37,7 @@ import com.jedimatt42.expanse.ast.InitDeclarator;
 import com.jedimatt42.expanse.ast.Initializer;
 import com.jedimatt42.expanse.ast.InitializerList;
 import com.jedimatt42.expanse.ast.IntegerLiteralExpression;
+import com.jedimatt42.expanse.ast.PatternInitializer;
 import com.jedimatt42.expanse.ast.MemberAccessExpression;
 import com.jedimatt42.expanse.ast.Parameter;
 import com.jedimatt42.expanse.ast.PostfixExpression;
@@ -958,6 +959,10 @@ public final class IrLowerer {
     }
 
     private ModuleIr.InitializerIr lowerInitializer(Initializer initializer) {
+        if (initializer instanceof PatternInitializer patternInitializer) {
+            return new ModuleIr.PatternInitializerIr(patternInitializer.data());
+        }
+
         if (initializer instanceof ExpressionInitializer expressionInitializer) {
             return new ModuleIr.ExpressionInitializerIr(lowerExpression(expressionInitializer.expression()));
         }

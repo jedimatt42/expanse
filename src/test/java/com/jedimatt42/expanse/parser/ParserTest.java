@@ -18,6 +18,7 @@ import com.jedimatt42.expanse.ast.EnumDefinition;
 import com.jedimatt42.expanse.ast.ExpressionStatement;
 import com.jedimatt42.expanse.ast.ExpressionInitializer;
 import com.jedimatt42.expanse.ast.ForStatement;
+import com.jedimatt42.expanse.ast.PatternInitializer;
 import com.jedimatt42.expanse.ast.FunctionDefinition;
 import com.jedimatt42.expanse.ast.GlobalVariableDeclaration;
 import com.jedimatt42.expanse.ast.IdentifierExpression;
@@ -60,6 +61,91 @@ class ParserTest {
         assertEquals("1", literal.lexeme());
         assertEquals(1, global.declaration().declarators().get(1).declarator().arrayLengths().size());
         assertEquals(4, global.declaration().declarators().get(1).declarator().arrayLengths().get(0));
+    }
+
+    @Test
+    void parses8WidePatternInitializer() {
+        TranslationUnit unit = parse(
+            "char sprite[8] = pattern {\n"
+            + "  ........\n"
+            + "  .XXXXXX.\n"
+            + "};\n"
+            + "int main() { return 0; }"
+        );
+
+        GlobalVariableDeclaration global = assertInstanceOf(GlobalVariableDeclaration.class, unit.declarations().get(0));
+        PatternInitializer pattern = assertInstanceOf(PatternInitializer.class, global.declaration().declarators().get(0).initializer());
+        assertEquals(2, pattern.data().length);
+        assertEquals(0x00, pattern.data()[0]);
+        assertEquals(0x7E, pattern.data()[1]);
+    }
+
+    @Test
+    void parses16WidePatternInitializer() {
+        TranslationUnit unit = parse(
+            "char hi_res[32] = pattern {\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "  ................\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "  ................\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "  ................\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "  ................\n"
+            + "  ................\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "  ................\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "  ................\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "  ................\n"
+            + "  XXXXXXXXXXXXXXXX\n"
+            + "};\n"
+            + "int main() { return 0; }"
+        );
+
+        GlobalVariableDeclaration global = assertInstanceOf(GlobalVariableDeclaration.class, unit.declarations().get(0));
+        PatternInitializer pattern = assertInstanceOf(PatternInitializer.class, global.declaration().declarators().get(0).initializer());
+        assertEquals(32, pattern.data().length);
+        assertEquals((byte)0xFF, pattern.data()[0]);   // Q1 row 0 left
+        assertEquals(0x00, pattern.data()[1]);          // Q1 row 1 left
+        assertEquals((byte)0xFF, pattern.data()[8]);   // Q3 row 0 right
+        assertEquals(0x00, pattern.data()[16]);         // Q2 row 8 left
+        assertEquals((byte)0xFF, pattern.data()[31]);  // Q4 row 15 right
+    }
+
+    @Test
+    void parsesPatternWithAllXRow() {
+        TranslationUnit unit = parse(
+            "char sprite[8] = pattern {\n"
+            + "  XXXXXXXX\n"
+            + "};\n"
+            + "int main() { return 0; }"
+        );
+        GlobalVariableDeclaration global = assertInstanceOf(GlobalVariableDeclaration.class, unit.declarations().get(0));
+        PatternInitializer pattern = assertInstanceOf(PatternInitializer.class, global.declaration().declarators().get(0).initializer());
+        assertEquals(1, pattern.data().length);
+        assertEquals((byte)0xFF, pattern.data()[0]);
+    }
+
+    @Test
+    void rejectsPatternWithInvalidCharacters() {
+        assertThrows(ParserException.class, () -> parse(
+            "char sprite[8] = pattern {\n"
+            + "  O....XXX\n"
+            + "};\n"
+            + "int main() { return 0; }"
+        ));
+    }
+
+    @Test
+    void rejectsPatternWithWrongWidth() {
+        assertThrows(ParserException.class, () -> parse(
+            "char sprite[8] = pattern {\n"
+            + "  ...XXX\n"
+            + "};\n"
+            + "int main() { return 0; }"
+        ));
     }
 
     @Test
