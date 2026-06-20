@@ -170,9 +170,9 @@ Parameters are passed by value in registers `R1`-`R7` (internal calls) or
 |----------|-----------|
 | Arithmetic | `+` `-` `*` `/` `%` |
 | Comparison | `==` `!=` `<` `<=` `>` `>=` |
-| Bitwise | `&` `|` `^` `<<` `>>` |
-| Logical | `&&` `||` |
-| Assignment | `=` `+=` `-=` `*=` `/=` `%=` `&=` `|=` `^=` `<<=` `>>=` |
+| Bitwise | `&` `\|` `^` `<<` `>>` |
+| Logical | `&&` `\|\|` |
+| Assignment | `=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` |
 
 ### Ternary / Conditional
 
