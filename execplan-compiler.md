@@ -213,7 +213,7 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 
 - [x] **Fold bitwise AND + shift + OR into single fused `SWPB`/`ORI` sequence.** Even outside the VDP address-write context, patterns like `(x & 0xFF00) >> 8` followed by `x & 0xFF` can be lowered to `SWPB` + `MOVB` on TMS9900. Add an IR combine pass that detects complementary byte-extract patterns and emits the SWPB-based sequence instead of separate AND/shift instructions.
 
-- [ ] **Emulator validation for all Phase 11 optimizations.** Verify that `examples/mouse.xfc` and all other examples produce identical output under MAME after the new passes are enabled.
+- [x] **Emulator validation for all Phase 11 optimizations.** Verify that `examples/mouse.xfc` and all other examples produce identical output under MAME after the new passes are enabled.
 
 ## Confirmed Decisions
 
