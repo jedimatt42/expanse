@@ -87,6 +87,8 @@ block-comment = "/*" , { any-char } , "*/" ;
 - `typedef`
 - `enum`
 - `sizeof`
+- `double`
+- `pattern`
 
 ## Types
 
@@ -239,17 +241,80 @@ typedef-name =
 initializer =
     expression
   | string-literal
-  | "{" , initializer-list , "}" ;
+  | "{" , initializer-list , "}"
+  | "pattern" , "{" , pattern-rows , "}" ;
 
 initializer-list =
     initializer , { "," , initializer } ;
+
+pattern-rows =
+    pattern-row , { newline , pattern-row } ;
+
+pattern-row =
+    { "." | "X" } , 8 | 16 characters ;
 ```
 
-Version 1 restriction:
+### Pattern Initializer
 
-- globals may use scalar constant expressions, brace initializers for arrays, and string literals for `char` arrays
-- local initializers may be arbitrary expressions
-- local brace initializers remain deferred
+The `pattern` keyword introduces a visual bitmap initializer for `char` arrays, intended for sprite and character pattern data on the TI-99/4A.
+
+- Each row consists of exactly 8 or 16 characters (`.` or `X`).
+- `.` represents a 0 bit; `X` represents a 1 bit.
+- Bits are stored MSB-first within each byte.
+
+**8-wide patterns** (1 byte per row, suitable for 8×8 sprites/characters):
+```c
+char sprite[8] = pattern {
+  XXXXXXXX
+  X......X
+  X......X
+  X......X
+  X......X
+  X......X
+  X......X
+  XXXXXXXX
+};
+```
+
+**16-wide patterns** (2 bytes per row, 32 bytes total, suitable for 16×16 sprites):
+```c
+char hi_res[32] = pattern {
+  ............XXXX
+  ............XXXX
+  ............XXXX
+  ............XXXX
+  ............XXXX
+  ............XXXX
+  ............XXXX
+  ............XXXX
+  ....XXXX........
+  ....XXXX........
+  ....XXXX........
+  ....XXXX........
+  ....XXXX........
+  ....XXXX........
+  ....XXXX........
+  ....XXXX........
+};
+```
+
+The 16-wide layout divides the 16×16 visual grid into four 8×8 quadrants:
+
+```
+Q1 | Q2
+---+---
+Q3 | Q4
+```
+
+Bytes are stored in column-major quadrant order: Q1 (top-left, bytes 0–7), Q3 (bottom-left, bytes 8–15), Q2 (top-right, bytes 16–23), Q4 (bottom-right, bytes 24–31). This matches the TI-99/4A high-resolution sprite pattern format.
+
+Restrictions:
+
+- `pattern` initializers are only supported at file scope (global variable declarations)
+- The array element type must be `char`
+- The array size must match the pattern data: `rows` bytes for 8-wide, 32 bytes for 16-wide
+- Only `.` and `X` characters are allowed inside the pattern block
+- Comments inside the pattern block are not supported
 
 ## Statements
 

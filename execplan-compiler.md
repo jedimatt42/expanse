@@ -281,6 +281,12 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 
 ## Decision Log
 
+### 2026-06-20
+
+- **Pattern initializer uses raw source scanning in the parser.** The `pattern { ... }` block is parsed by reading the source text directly (character by character) between the braces, not via the token stream. This avoids the lexer tokenizing each `.` as a separate `SYMBOL` token and each sequence of `X` characters as an `IDENTIFIER` token. The pattern content is validated at parse time and pre-computed into a `byte[]` that flows through the pipeline as `PatternInitializer` → `PatternInitializerIr`.
+
+- **Quadrant ordering: Q1, Q3, Q2, Q4 (column-major).** For 16-wide high-res sprites, the 16×16 visual grid maps to the byte array in column-major quadrant order: top-left (bytes 0–7), bottom-left (bytes 8–15), top-right (bytes 16–23), bottom-right (bytes 24–31). This matches the TI-99/4A high-resolution sprite pattern format and is what the example mouse pointer data requires.
+
 ### 2026-06-18
 
 - `build/examples/LANGTEST.dump` shows the largest remaining code-size opportunity is temporary stack materialization, not local-variable allocation alone: 440 `DECT R10`, 456 stack push stores, 471 stack pop loads, and 121 `check_eq` call sites where arguments are pushed then immediately popped into `R1-R3`. Prioritize registerized expression/call lowering before a broad local-only graph-coloring allocator.
@@ -318,6 +324,24 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-06-20
+
+  - **Phase 13: `pattern` keyword for visual bitmap initializers.** Added a new `pattern` initializer syntax for declaring sprite and character pattern data as ASCII art:
+
+    **Syntax:** `char name[size] = pattern { <rows-of-.and-X> };`
+
+    **Lexer:** Added `"pattern"` to the keyword set.
+
+    **Parser:** When `pattern` is seen after `=` in an initializer, the parser reads raw source content between `{` and `}` to extract visual rows of `.` (0 bit) and `X` (1 bit) characters. Row width is either 8 (1 byte per row) or 16 (2 bytes per row, 32-byte output). Bytes are stored MSB-first.
+
+    **16-wide quadrant ordering:** The 16×16 visual grid is divided into four 8×8 quadrants. Bytes are stored in column-major quadrant order (Q1/top-left, Q3/bottom-left, Q2/top-right, Q4/bottom-right), matching the TI-99/4A high-resolution sprite pattern format.
+
+    **AST/IR/CodeGen:** Added `PatternInitializer` (AST), `PatternInitializerIr` (IR), and handling in the constant folder and code generator's `writeGlobalInitializer`. Pattern data is pre-computed at parse time and emitted as raw bytes in the data section.
+
+    **Files:** `Lexer.java`, `Initializer.java`, `PatternInitializer.java` (new), `Parser.java`, `ModuleIr.java`, `IrLowerer.java`, `SemanticAnalyzer.java`, `Tms9900CodeGenerator.java`
+
+    **Example:** `examples/mouse.xfc` migrated from hex-initialized `normal_pointer_white[32]` and `normal_pointer_black[32]` to the new `pattern` syntax. All 258 tests pass.
 
 ### 2026-06-18
 

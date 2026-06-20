@@ -42,7 +42,7 @@ int  char  bool  void  double  handle  funcptr
 if  else  while  for  return  break  continue
 struct  union  enum  typedef  sizeof
 switch  case  default
-true  false
+true  false  pattern
 ```
 
 ## Type System
