@@ -72,6 +72,8 @@ public final class PeepholeOptimizer {
                 // except LI which overwrites the register entirely
                 || mnemonic.equals("AI") || mnemonic.equals("ANDI")
                 || mnemonic.equals("ORI"))) return true;
+            if ((mnemonic.equals("BL") || mnemonic.equals("BLWP") || mnemonic.equals("XOP"))
+                && reg >= 1 && reg <= 8) return true;
             return false;
         }
     }
