@@ -392,9 +392,7 @@ public final class IrLowerer {
             if (loweredFunctions.containsKey(api.name())) {
                 continue;
             }
-            boolean calledWithBareName = calledFunctions.contains(api.name());
-            boolean calledWithFcPrefix = calledFunctions.contains("fc_" + api.name());
-            if (!calledWithBareName && !calledWithFcPrefix) {
+            if (!calledFunctions.contains(api.name())) {
                 continue;
             }
             List<ModuleIr.ParameterIr> parameters = new ArrayList<>();
@@ -403,34 +401,20 @@ public final class IrLowerer {
                 parameters.add(new ModuleIr.ParameterIr("", paramType));
             }
             ModuleIr.IrType returnType = parseApiIrType(api.returnType());
-            if (calledWithFcPrefix) {
-                String fcName = "fc_" + api.name();
-                ModuleIr.FunctionIr functionIr = new ModuleIr.FunctionIr(
-                    fcName,
-                    returnType,
-                    List.copyOf(parameters),
-                    List.of(),
-                    true,
-                    null
-                );
-                loweredFunctions.put(fcName, functionIr);
-            }
-            if (calledWithBareName) {
-                ModuleIr.FunctionIr functionIr = new ModuleIr.FunctionIr(
-                    api.name(),
-                    returnType,
-                    List.copyOf(parameters),
-                    List.of(),
-                    true,
-                    null
-                );
-                loweredFunctions.put(api.name(), functionIr);
-            }
+            ModuleIr.FunctionIr functionIr = new ModuleIr.FunctionIr(
+                api.name(),
+                returnType,
+                List.copyOf(parameters),
+                List.of(),
+                true,
+                null
+            );
+            loweredFunctions.put(api.name(), functionIr);
         }
     }
 
     private void declareBuiltinFunctions(Map<String, ModuleIr.FunctionIr> loweredFunctions, Set<String> calledFunctions) {
-        String[] builtins = {"fc_cc_malloc", "fc_cc_calloc", "fc_cc_free"};
+        String[] builtins = {"cc_malloc", "cc_calloc", "cc_free"};
         for (String name : builtins) {
             if (loweredFunctions.containsKey(name)) {
                 continue;
@@ -444,13 +428,13 @@ public final class IrLowerer {
 
             List<ModuleIr.ParameterIr> parameters;
             ModuleIr.IrType returnType;
-            if (name.equals("fc_cc_malloc")) {
+            if (name.equals("cc_malloc")) {
                 parameters = List.of(
                     new ModuleIr.ParameterIr("", intType),
                     new ModuleIr.ParameterIr("", handlePtrType)
                 );
                 returnType = intType;
-            } else if (name.equals("fc_cc_calloc")) {
+            } else if (name.equals("cc_calloc")) {
                 parameters = List.of(
                     new ModuleIr.ParameterIr("", intType),
                     new ModuleIr.ParameterIr("", intType),
@@ -475,7 +459,7 @@ public final class IrLowerer {
             loweredFunctions.put(name, functionIr);
         }
 
-        String[] cruBuiltins = {"fc_cru_set", "fc_cru_clear", "fc_cru_test", "fc_cru_write", "fc_cru_read"};
+        String[] cruBuiltins = {"cru_set", "cru_clear", "cru_test", "cru_write", "cru_read"};
         for (String name : cruBuiltins) {
             if (loweredFunctions.containsKey(name)) {
                 continue;
@@ -489,13 +473,13 @@ public final class IrLowerer {
 
             List<ModuleIr.ParameterIr> parameters;
             ModuleIr.IrType returnType;
-            if (name.equals("fc_cru_set") || name.equals("fc_cru_clear")) {
+            if (name.equals("cru_set") || name.equals("cru_clear")) {
                 parameters = List.of(new ModuleIr.ParameterIr("", intType));
                 returnType = voidType;
-            } else if (name.equals("fc_cru_test")) {
+            } else if (name.equals("cru_test")) {
                 parameters = List.of(new ModuleIr.ParameterIr("", intType));
                 returnType = boolType;
-            } else if (name.equals("fc_cru_write")) {
+            } else if (name.equals("cru_write")) {
                 parameters = List.of(
                     new ModuleIr.ParameterIr("", intType),
                     new ModuleIr.ParameterIr("", intType),
@@ -521,8 +505,8 @@ public final class IrLowerer {
             loweredFunctions.put(name, functionIr);
         }
 
-        String[] vdpBuiltins = {"fc_vdp_set_address", "fc_vdp_set_address_write", "fc_vdp_write_byte",
-            "fc_vdp_read_byte", "fc_vdp_set_register", "fc_vdp_write_bytes", "fc_vdp_read_bytes"};
+        String[] vdpBuiltins = {"vdp_set_address", "vdp_set_address_write", "vdp_write_byte",
+            "vdp_read_byte", "vdp_set_register", "vdp_write_bytes", "vdp_read_bytes"};
         for (String name : vdpBuiltins) {
             if (loweredFunctions.containsKey(name)) {
                 continue;
@@ -536,13 +520,13 @@ public final class IrLowerer {
 
             List<ModuleIr.ParameterIr> parameters;
             ModuleIr.IrType returnType;
-            if (name.equals("fc_vdp_set_register") || name.equals("fc_vdp_write_bytes") || name.equals("fc_vdp_read_bytes")) {
+            if (name.equals("vdp_set_register") || name.equals("vdp_write_bytes") || name.equals("vdp_read_bytes")) {
                 parameters = List.of(
                     new ModuleIr.ParameterIr("", intType),
                     new ModuleIr.ParameterIr("", charPtrType)
                 );
                 returnType = voidType;
-            } else if (name.equals("fc_vdp_read_byte")) {
+            } else if (name.equals("vdp_read_byte")) {
                 parameters = List.of();
                 returnType = intType;
             } else {
@@ -1296,13 +1280,13 @@ public final class IrLowerer {
         if (apiRegistry.isKnown(name)) {
             return true;
         }
-        return name.equals("fc_cc_malloc") || name.equals("fc_cc_calloc") || name.equals("fc_cc_free")
-            || name.equals("fc_cru_set") || name.equals("fc_cru_clear") || name.equals("fc_cru_test")
-            || name.equals("fc_cru_write") || name.equals("fc_cru_read")
-            || name.equals("fc_vdp_set_address") || name.equals("fc_vdp_set_address_write")
-            || name.equals("fc_vdp_set_register") || name.equals("fc_vdp_write_byte")
-            || name.equals("fc_vdp_read_byte") || name.equals("fc_vdp_write_bytes")
-            || name.equals("fc_vdp_read_bytes");
+        return name.equals("cc_malloc") || name.equals("cc_calloc") || name.equals("cc_free")
+            || name.equals("cru_set") || name.equals("cru_clear") || name.equals("cru_test")
+            || name.equals("cru_write") || name.equals("cru_read")
+            || name.equals("vdp_set_address") || name.equals("vdp_set_address_write")
+            || name.equals("vdp_set_register") || name.equals("vdp_write_byte")
+            || name.equals("vdp_read_byte") || name.equals("vdp_write_bytes")
+            || name.equals("vdp_read_bytes");
     }
 
     private ModuleIr.IrType funcPtrTypeFor(ModuleIr.FunctionIr function) {

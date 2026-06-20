@@ -21,7 +21,7 @@ class CompilerCliTest {
 
         Files.writeString(
             source,
-            "int main(char* args) { fc_term_puts(\"hi\\n\"); return 0; }",
+            "int main(char* args) { term_puts(\"hi\\n\"); return 0; }",
             StandardCharsets.UTF_8
         );
 
@@ -42,7 +42,7 @@ class CompilerCliTest {
 
         Files.writeString(
             source,
-            "int main(char* args) { fc_term_puts(\"hi\\n\"); return 0; }",
+            "int main(char* args) { term_puts(\"hi\\n\"); return 0; }",
             StandardCharsets.UTF_8
         );
 
@@ -64,7 +64,7 @@ class CompilerCliTest {
 
         Files.writeString(
             source,
-            "int main(char* args) { fc_term_puts(\"hi\\n\"); return 0; }",
+            "int main(char* args) { term_puts(\"hi\\n\"); return 0; }",
             StandardCharsets.UTF_8
         );
 
@@ -78,7 +78,7 @@ class CompilerCliTest {
         assertTrue(Files.exists(dump));
         String dumpContent = Files.readString(dump, StandardCharsets.UTF_8);
         assertTrue(dumpContent.contains("module entryOffset=0x0000"));
-        assertTrue(dumpContent.contains("fc_term_puts ordinal=1"));
+        assertTrue(dumpContent.contains("term_puts ordinal=1"));
         assertTrue(dumpContent.contains("MOV  @>2000, R8 ; fc_api dispatch pointer"));
         assertTrue(dumpContent.contains("BL   *R8 ; fc_api"));
         assertTrue(dumpContent.contains("\"hi\\n\""));

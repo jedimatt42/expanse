@@ -61,7 +61,7 @@ Add `--dump <dumpfile>` to also produce a disassembly dump for debugging.
 
 ```c
 int main(char* args) {
-    fc_term_puts("Hello, TI-99/4A!\n");
+    term_puts("Hello, TI-99/4A!\n");
     return 0;
 }
 ```

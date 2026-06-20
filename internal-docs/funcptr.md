@@ -223,7 +223,7 @@ recursively.
 ## Callback Adapters
 
 When an Expanse function's address is passed to an FC API that expects a
-callback (e.g. `fc_term_set_identify_hook(myCb)`), the compiler generates a
+callback (e.g. `term_set_identify_hook(myCb)`), the compiler generates a
 callback adapter stub in the data section. At call‑back time, the SAMS code
 window (`0xA000‑0xBFFF`) may show any bank — not necessarily the callback's bank.
 
@@ -339,7 +339,7 @@ When a user passes an Expanse function to an FC API that expects a callback:
 ```c
 void myCallback(int flag) { ... }
 int main(char* args) {
-    fc_term_set_identify_hook(myCallback);
+    term_set_identify_hook(myCallback);
 }
 ```
 

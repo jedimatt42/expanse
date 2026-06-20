@@ -114,7 +114,7 @@ int add(int a, int b) {
 }
 
 void print_summary() {
-    fc_term_puts("done\n");
+    term_puts("done\n");
 }
 ```
 

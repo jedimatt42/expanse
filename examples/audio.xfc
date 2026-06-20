@@ -4,36 +4,36 @@ int test_count;
 void check_true(char* title, int actual) {
     test_count = test_count + 1;
     if (actual) { return; }
-    fc_term_puts("T");
-    fc_term_puts(fc_str_from_uint(test_count));
-    fc_term_puts(" ");
-    fc_term_puts(title);
-    fc_term_puts(" FAIL\n");
+    term_puts("T");
+    term_puts(str_from_uint(test_count));
+    term_puts(" ");
+    term_puts(title);
+    term_puts(" FAIL\n");
     test_failures = test_failures + 1;
 }
 
 void print_summary() {
-    fc_term_puts("\n");
-    fc_term_puts(fc_str_from_uint(test_count));
-    fc_term_puts(" tests, ");
-    fc_term_puts(fc_str_from_uint(test_count - test_failures));
-    fc_term_puts(" passed, ");
-    fc_term_puts(fc_str_from_uint(test_failures));
-    fc_term_puts(" failed\n");
+    term_puts("\n");
+    term_puts(str_from_uint(test_count));
+    term_puts(" tests, ");
+    term_puts(str_from_uint(test_count - test_failures));
+    term_puts(" passed, ");
+    term_puts(str_from_uint(test_failures));
+    term_puts(" failed\n");
 }
 
 int main(char* args) {
     test_failures = 0;
     test_count = 0;
 
-    fc_audio_beep();
+    audio_beep();
     check_true("beep", 1);
 
-    fc_audio_honk();
+    audio_honk();
     check_true("honk", 1);
 
-    fc_audio_beep();
-    fc_audio_honk();
+    audio_beep();
+    audio_honk();
     check_true("beep then honk", 1);
 
     print_summary();

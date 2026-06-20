@@ -22,12 +22,12 @@ class SemanticAnalyzerTest {
     void analyzesValidProgramAndProducesModuleSummary() {
         ModuleIr module = analyze(
             "int counter; "
-                + "int main(char* args) { int i = 0; while (i < 2) { fc_term_puts(args); i = i + 1; } return i; }"
+                + "int main(char* args) { int i = 0; while (i < 2) { term_puts(args); i = i + 1; } return i; }"
         );
 
         assertEquals(2, module.functionNames().size());
         assertEquals("main", module.functionNames().get(0));
-        assertEquals("fc_term_puts", module.functionNames().get(1));
+        assertEquals("term_puts", module.functionNames().get(1));
         assertEquals(1, module.globalNames().size());
         assertEquals("counter", module.globalNames().get(0));
     }
@@ -66,10 +66,10 @@ class SemanticAnalyzerTest {
     void rejectsWrongArgumentCount() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("int main() { fc_term_puts(); }")
+            () -> analyze("int main() { term_puts(); }")
         );
 
-        assertEquals("function 'fc_term_puts' expects 1 arguments but received 0", exception.getMessage());
+        assertEquals("function 'term_puts' expects 1 arguments but received 0", exception.getMessage());
     }
 
     @Test
@@ -106,10 +106,10 @@ class SemanticAnalyzerTest {
     void rejectsFcApiRedeclaration() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("void fc_term_puts(char* msg) { } int main(char* args) { return 0; }")
+            () -> analyze("void term_puts(char* msg) { } int main(char* args) { return 0; }")
         );
 
-        assertEquals("FC API 'fc_term_puts' may not be redefined", exception.getMessage());
+        assertEquals("FC API 'term_puts' may not be redefined", exception.getMessage());
     }
 
     @Test
@@ -121,13 +121,13 @@ class SemanticAnalyzerTest {
     @Test
     void acceptsFcApiCallsWithoutDeclaration() {
         ModuleIr module = analyze(
-            "int main(char* args) { fc_term_puts(\"hi\"); return fc_str_len(args); }"
+            "int main(char* args) { term_puts(\"hi\"); return str_len(args); }"
         );
 
         assertEquals(3, module.functionNames().size());
         assertEquals("main", module.functionNames().get(0));
-        assertEquals(true, module.functionNames().contains("fc_str_len"));
-        assertEquals(true, module.functionNames().contains("fc_term_puts"));
+        assertEquals(true, module.functionNames().contains("str_len"));
+        assertEquals(true, module.functionNames().contains("term_puts"));
     }
 
     @Test
@@ -345,7 +345,7 @@ class SemanticAnalyzerTest {
     @Test
     void acceptsCruBuiltInCalls() {
         ModuleIr module = analyze(
-            "int main() { fc_cru_set(7); fc_cru_clear(3); fc_cru_test(15); return 0; }"
+            "int main() { cru_set(7); cru_clear(3); cru_test(15); return 0; }"
         );
         assertEquals(true, module.functionNames().contains("main"));
     }
@@ -353,7 +353,7 @@ class SemanticAnalyzerTest {
     @Test
     void acceptsCruWriteAndRead() {
         ModuleIr module = analyze(
-            "int main() { int v; fc_cru_write(0, 8, 0xFF); v = fc_cru_read(0, 8); return v; }"
+            "int main() { int v; cru_write(0, 8, 0xFF); v = cru_read(0, 8); return v; }"
         );
         assertEquals(true, module.functionNames().contains("main"));
     }
@@ -362,25 +362,25 @@ class SemanticAnalyzerTest {
     void rejectsCruBitOffsetOutOfRange() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("int main() { fc_cru_set(5000); return 0; }")
+            () -> analyze("int main() { cru_set(5000); return 0; }")
         );
-        assertEquals("'fc_cru_set' bit offset must be 0-4095, got 5000", exception.getMessage());
+        assertEquals("'cru_set' bit offset must be 0-4095, got 5000", exception.getMessage());
     }
 
     @Test
     void rejectsCruCountOutOfRange() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("int main() { fc_cru_read(0, 20); return 0; }")
+            () -> analyze("int main() { cru_read(0, 20); return 0; }")
         );
-        assertEquals("'fc_cru_read' count must be 1-16, got 20", exception.getMessage());
+        assertEquals("'cru_read' count must be 1-16, got 20", exception.getMessage());
     }
 
     @Test
     void rejectsCruNonConstantBit() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("int main() { int x = 7; fc_cru_set(x); return 0; }")
+            () -> analyze("int main() { int x = 7; cru_set(x); return 0; }")
         );
         assertEquals("CRU bit offset must be a compile-time constant", exception.getMessage());
     }
@@ -388,9 +388,9 @@ class SemanticAnalyzerTest {
     @Test
     void acceptsVdpBuiltInFunctions() {
         ModuleIr module = analyze(
-            "int main() { fc_vdp_set_address(0x1234); fc_vdp_set_address_write(0x1234); "
-            + "fc_vdp_set_register(1, 0x20); fc_vdp_write_byte(0x41); "
-            + "int x = fc_vdp_read_byte(); return x; }"
+            "int main() { vdp_set_address(0x1234); vdp_set_address_write(0x1234); "
+            + "vdp_set_register(1, 0x20); vdp_write_byte(0x41); "
+            + "int x = vdp_read_byte(); return x; }"
         );
         assertEquals(true, module.functionNames().contains("main"));
     }
@@ -399,24 +399,24 @@ class SemanticAnalyzerTest {
     void rejectsVdpSetRegisterBadArgCount() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("int main() { fc_vdp_set_register(1); return 0; }")
+            () -> analyze("int main() { vdp_set_register(1); return 0; }")
         );
-        assertTrue(exception.getMessage().contains("fc_vdp_set_register"));
+        assertTrue(exception.getMessage().contains("vdp_set_register"));
     }
 
     @Test
     void rejectsVdpReadDataBadArgCount() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("int main() { int x = fc_vdp_read_byte(0); return 0; }")
+            () -> analyze("int main() { int x = vdp_read_byte(0); return 0; }")
         );
-        assertTrue(exception.getMessage().contains("fc_vdp_read_byte"));
+        assertTrue(exception.getMessage().contains("vdp_read_byte"));
     }
 
     @Test
     void acceptsVdpWriteBytesCall() {
         ModuleIr module = analyze(
-            "void f(int cnt, char* src) { fc_vdp_write_bytes(cnt, src); }"
+            "void f(int cnt, char* src) { vdp_write_bytes(cnt, src); }"
         );
         assertEquals(true, module.functionNames().contains("f"));
     }
@@ -424,7 +424,7 @@ class SemanticAnalyzerTest {
     @Test
     void acceptsVdpReadBytesCall() {
         ModuleIr module = analyze(
-            "void f(int cnt, char* dst) { fc_vdp_read_bytes(cnt, dst); }"
+            "void f(int cnt, char* dst) { vdp_read_bytes(cnt, dst); }"
         );
         assertEquals(true, module.functionNames().contains("f"));
     }
@@ -433,9 +433,9 @@ class SemanticAnalyzerTest {
     void rejectsVdpWriteBytesWrongArgType() {
         SemanticException exception = assertThrows(
             SemanticException.class,
-            () -> analyze("void f(int cnt, int src) { fc_vdp_write_bytes(cnt, src); }")
+            () -> analyze("void f(int cnt, int src) { vdp_write_bytes(cnt, src); }")
         );
-        assertTrue(exception.getMessage().contains("fc_vdp_write_bytes"));
+        assertTrue(exception.getMessage().contains("vdp_write_bytes"));
     }
 
     private ModuleIr analyze(String source) {

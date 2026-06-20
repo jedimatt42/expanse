@@ -4,9 +4,9 @@ int test_count;
 void check_eq(char* title, int expected, int actual) {
     test_count = test_count + 1;
     if (expected != actual) {
-        fc_term_puts("FAIL ");
-        fc_term_puts(title);
-        fc_term_puts("\n");
+        term_puts("FAIL ");
+        term_puts(title);
+        term_puts("\n");
         test_failures = test_failures + 1;
     }
 }
@@ -14,21 +14,21 @@ void check_eq(char* title, int expected, int actual) {
 void check_true(char* title, int actual) {
     test_count = test_count + 1;
     if (!actual) {
-        fc_term_puts("FAIL ");
-        fc_term_puts(title);
-        fc_term_puts("\n");
+        term_puts("FAIL ");
+        term_puts(title);
+        term_puts("\n");
         test_failures = test_failures + 1;
     }
 }
 
 void print_summary() {
-    fc_term_puts("\n");
-    fc_term_puts(fc_str_from_uint(test_count));
-    fc_term_puts(" tests, ");
-    fc_term_puts(fc_str_from_uint(test_count - test_failures));
-    fc_term_puts(" passed, ");
-    fc_term_puts(fc_str_from_uint(test_failures));
-    fc_term_puts(" failed\n");
+    term_puts("\n");
+    term_puts(str_from_uint(test_count));
+    term_puts(" tests, ");
+    term_puts(str_from_uint(test_count - test_failures));
+    term_puts(" passed, ");
+    term_puts(str_from_uint(test_failures));
+    term_puts(" failed\n");
 }
 
 int global_var;

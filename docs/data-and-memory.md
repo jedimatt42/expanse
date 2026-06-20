@@ -83,8 +83,8 @@ char buffer[] = "world";
 ```
 
 String literals may be used to initialize `char` arrays. The compiler provides
-standard string utility functions through the FC API (`fc_str_copy`,
-`fc_str_len`, `fc_str_cmp`, etc.).
+standard string utility functions through the FC API (`str_copy`,
+`str_len`, `str_cmp`, etc.).
 
 ## Pointers
 
@@ -194,9 +194,9 @@ Built-in heap management:
 
 | Function | Purpose |
 |----------|---------|
-| `fc_cc_malloc(int size, handle* out)` | Allocate SAMS heap pages |
-| `fc_cc_calloc(int count, int size, handle* out)` | Allocate and zero pages |
-| `fc_cc_free(handle* h)` | Free SAMS heap pages |
+| `cc_malloc(int size, handle* out)` | Allocate SAMS heap pages |
+| `cc_calloc(int count, int size, handle* out)` | Allocate and zero pages |
+| `cc_free(handle* h)` | Free SAMS heap pages |
 
 ## Funcptr Type
 

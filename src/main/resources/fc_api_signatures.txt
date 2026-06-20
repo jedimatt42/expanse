@@ -4,7 +4,7 @@
 # Pointers use * suffix (e.g. char*, int*).
 # Struct pointers use struct prefix (e.g. struct SystemInformation*).
 # Lines starting with # are comments. Blank lines are ignored.
-# APIs marked with UNSUPPORTED use function-pointer or floating-point types
+# APIs marked with UNSUPPORTED use features 
 # not yet available in the language; the compiler will reject them
 # with a clear message.
 

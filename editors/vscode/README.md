@@ -13,7 +13,7 @@ Full TextMate grammar covering all Expanse v1 constructs:
 | Keywords | `if`, `else`, `while`, `for`, `return`, `break`, `continue`, `switch`, `case`, `default` |
 | Types | `int`, `char`, `bool`, `void`, `handle`, `funcptr` |
 | Struct/union names | Highlighted after `struct` / `union` keyword (`struct DeviceServiceRoutine`) |
-| FC API functions | `fc_*` calls distinguished with `support.function` scope |
+| FC API functions | Category-prefixed calls distinguished with `support.function` scope |
 | Integer literals | Decimal (`123`) and hex (`0xABCD`) |
 | String literals | `"..."` with escape sequences (`\n`, `\r`, `\t`, `\\`, `\'`, `\"`, `\0`) |
 | Character literals | `'...'` with same escape support |
@@ -33,11 +33,11 @@ Full TextMate grammar covering all Expanse v1 constructs:
 | `func` | function definition template |
 | `main` | `int main(char* args) { ... }` |
 
-**FC API functions** — prefix `fc_` followed by the API name:
+**FC API functions** — category prefix followed by the API name:
 
-- `fc_term_putc` → `fc_term_putc(${1:int});`
-- `fc_dsr_open` → `fc_dsr_open(${1:struct DeviceServiceRoutine*}, ${2:struct PAB*}, ${3:char*}, ${4:int}, ${5:int});`
-- `fc_dsr_catalog` → `fc_dsr_catalog(${1:struct DeviceServiceRoutine*}, ${2:char*}, ${3:funcptr<void(struct VolInfo*)>}, ${4:funcptr<void(struct DirEntry*)>});`
+- `term_putc` → `term_putc(${1:int});`
+- `dsr_open` → `dsr_open(${1:struct DeviceServiceRoutine*}, ${2:struct PAB*}, ${3:char*}, ${4:int}, ${5:int});`
+- `dsr_catalog` → `dsr_catalog(${1:struct DeviceServiceRoutine*}, ${2:char*}, ${3:funcptr<void(struct VolInfo*)>}, ${4:funcptr<void(struct DirEntry*)>});`
 
 All 99 FC API functions from `fc_api_signatures.txt` are included, covering terminal I/O, SAMS memory, DSR file operations, VDP, audio, speech, mouse, TIPI networking, TLS, string utilities, and more.
 

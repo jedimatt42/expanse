@@ -43,10 +43,10 @@ struct MouseData md;
 
 void init_mouse_pointer() {
     struct DisplayInformation dinfo;
-    fc_sys_display_info(&dinfo);
-    fc_vdp_set_address_write(dinfo.spritePatternAddr + 0x0300);
-    fc_vdp_write_bytes(32, normal_pointer_black);
-    fc_vdp_write_bytes(32, normal_pointer_white);
+    sys_display_info(&dinfo);
+    vdp_set_address_write(dinfo.spritePatternAddr + 0x0300);
+    vdp_write_bytes(32, normal_pointer_black);
+    vdp_write_bytes(32, normal_pointer_white);
 
     str_set((char*)&md, 0, sizeof(struct MouseData));
     mouse_show(&md);
@@ -55,31 +55,31 @@ void init_mouse_pointer() {
 void check_true(char* title, int actual) {
     test_count = test_count + 1;
     if (actual) { return; }
-    fc_term_puts("T");
-    fc_term_puts(fc_str_from_uint(test_count));
-    fc_term_puts(" ");
-    fc_term_puts(title);
-    fc_term_puts(" FAIL\n");
+    term_puts("T");
+    term_puts(str_from_uint(test_count));
+    term_puts(" ");
+    term_puts(title);
+    term_puts(" FAIL\n");
     test_failures = test_failures + 1;
 }
 
 void print_summary() {
-    fc_term_puts("\n");
-    fc_term_puts(fc_str_from_uint(test_count));
-    fc_term_puts(" tests, ");
-    fc_term_puts(fc_str_from_uint(test_count - test_failures));
-    fc_term_puts(" passed, ");
-    fc_term_puts(fc_str_from_uint(test_failures));
-    fc_term_puts(" failed\n");
+    term_puts("\n");
+    term_puts(str_from_uint(test_count));
+    term_puts(" tests, ");
+    term_puts(str_from_uint(test_count - test_failures));
+    term_puts(" passed, ");
+    term_puts(str_from_uint(test_failures));
+    term_puts(" failed\n");
 }
 
 void wait_1sec() {
     struct DateTime dt;
     char start;
-    fc_time_get(&dt);
+    time_get(&dt);
     start = dt.seconds;
     while (dt.seconds == start) {
-        fc_time_get(&dt);
+        time_get(&dt);
     }
 }
 

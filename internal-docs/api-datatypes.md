@@ -12,7 +12,7 @@ unsigned, and pointers are 16‑bit CPU addresses.
 ## 1. `struct DeviceServiceRoutine`
 
 Describes a device service routine (DSR) in the TI‑99/4A peripheral ROM space.
-Returned by `fc_dsr_find()` and passed to all DSR‑related FC APIs.
+Returned by `dsr_find()` and passed to all DSR‑related FC APIs.
 
 ```c
 struct DeviceServiceRoutine {
@@ -26,15 +26,15 @@ struct DeviceServiceRoutine {
 
 **Size:** 14 bytes, **Alignment:** 2
 
-**Used by:** `fc_dsr_open`, `fc_dsr_close`, `fc_dsr_read`, `fc_dsr_write`,
-`fc_dsr_status`, `fc_dsr_catalog`, `fc_dsr_ea5_load`, `fc_dsr_find` (return),
-`fc_path_parse` (as `struct DeviceServiceRoutine**`)
+**Used by:** `dsr_open`, `dsr_close`, `dsr_read`, `dsr_write`,
+`dsr_status`, `dsr_catalog`, `dsr_ea5_load`, `dsr_find` (return),
+`path_parse` (as `struct DeviceServiceRoutine**`)
 
 ---
 
 ## 2. `struct SystemInformation`
 
-System-level information returned by `fc_sys_info()`.
+System-level information returned by `sys_info()`.
 
 ```c
 struct SystemInformation {
@@ -47,13 +47,13 @@ struct SystemInformation {
 
 **Size:** 8 bytes, **Alignment:** 2
 
-**Used by:** `fc_sys_info`
+**Used by:** `sys_info`
 
 ---
 
 ## 3. `struct DisplayInformation`
 
-Video display information returned by `fc_sys_display_info()`.
+Video display information returned by `sys_display_info()`.
 
 ```c
 struct DisplayInformation {
@@ -70,13 +70,13 @@ struct DisplayInformation {
 
 **Size:** 16 bytes, **Alignment:** 2
 
-**Used by:** `fc_sys_display_info`
+**Used by:** `sys_display_info`
 
 ---
 
 ## 4. `struct SamsInformation`
 
-SAMS memory expansion information returned by `fc_sys_sams_info()`.
+SAMS memory expansion information returned by `sys_sams_info()`.
 
 ```c
 struct SamsInformation {
@@ -87,14 +87,14 @@ struct SamsInformation {
 
 **Size:** 4 bytes, **Alignment:** 2
 
-**Used by:** `fc_sys_sams_info`
+**Used by:** `sys_sams_info`
 
 ---
 
 ## 5. `struct PAB` (Peripheral Access Block)
 
 Standard TI‑99/4A Peripheral Access Block used for DSR file I/O operations.
-Passed to DSR functions like `fc_dsr_open`, `fc_dsr_read`, etc.
+Passed to DSR functions like `dsr_open`, `dsr_read`, etc.
 
 ```c
 struct PAB {
@@ -112,9 +112,9 @@ struct PAB {
 
 **Size:** 14 bytes, **Alignment:** 2
 
-**Used by:** `fc_dsr_open`, `fc_dsr_close`, `fc_dsr_read`, `fc_dsr_read_cpu`,
-`fc_dsr_write`, `fc_dsr_status`, `fc_dsr_reset`, `fc_dsr_delete`,
-`fc_dsr_prg_load`, `fc_dsr_prg_save`, `fc_dsr_scratch`
+**Used by:** `dsr_open`, `dsr_close`, `dsr_read`, `dsr_read_cpu`,
+`dsr_write`, `dsr_status`, `dsr_reset`, `dsr_delete`,
+`dsr_prg_load`, `dsr_prg_save`, `dsr_scratch`
 
 ---
 
@@ -137,15 +137,15 @@ struct AddInfo {
 
 **Size:** 12 bytes, **Alignment:** 2
 
-**Used by:** `fc_lvl2_input`, `fc_lvl2_input_cpu`, `fc_lvl2_output`,
-`fc_lvl2_output_cpu`
+**Used by:** `lvl2_input`, `lvl2_input_cpu`, `lvl2_output`,
+`lvl2_output_cpu`
 
 ---
 
 ## 7. `struct DirEntry` (Directory Entry)
 
 A single entry from a disk volume catalog, passed to the `dir_entry_cb`
-callback of `fc_dsr_catalog`.
+callback of `dsr_catalog`.
 
 ```c
 struct DirEntry {
@@ -164,14 +164,14 @@ struct DirEntry {
 
 **Size:** 22 bytes, **Alignment:** 2
 
-**Used by:** `fc_dsr_catalog` (via `funcptr<void(struct DirEntry*)>` callback)
+**Used by:** `dsr_catalog` (via `funcptr<void(struct DirEntry*)>` callback)
 
 ---
 
 ## 8. `struct VolInfo` (Volume Information)
 
 Volume-level information for a disk device, passed to the `vol_entry_cb`
-callback of `fc_dsr_catalog`.
+callback of `dsr_catalog`.
 
 ```c
 struct VolInfo {
@@ -185,13 +185,13 @@ struct VolInfo {
 
 **Size:** 18 bytes, **Alignment:** 2
 
-**Used by:** `fc_dsr_catalog` (via `funcptr<void(struct VolInfo*)>` callback)
+**Used by:** `dsr_catalog` (via `funcptr<void(struct VolInfo*)>` callback)
 
 ---
 
 ## 9. `struct DateTime`
 
-Date and time information returned by `fc_time_get()`.
+Date and time information returned by `time_get()`.
 
 ```c
 struct DateTime {
@@ -208,14 +208,14 @@ struct DateTime {
 
 **Size:** 10 bytes, **Alignment:** 2
 
-**Used by:** `fc_time_get`
+**Used by:** `time_get`
 
 ---
 
 ## 10. `struct LpcPlaybackCtx`
 
-Speech synthesis playback context, passed to `fc_speech_start` and
-`fc_speech_continue`.
+Speech synthesis playback context, passed to `speech_start` and
+`speech_continue`.
 
 ```c
 struct LpcPlaybackCtx {
@@ -226,7 +226,7 @@ struct LpcPlaybackCtx {
 
 **Size:** 4 bytes, **Alignment:** 2
 
-**Used by:** `fc_speech_start`, `fc_speech_continue`
+**Used by:** `speech_start`, `speech_continue`
 
 ---
 
@@ -246,7 +246,7 @@ struct MouseData {
 
 **Size:** 8 bytes, **Alignment:** 2
 
-**Used by:** `fc_mouse_read`, `fc_mouse_move`, `fc_mouse_show`
+**Used by:** `mouse_read`, `mouse_move`, `mouse_show`
 
 ---
 
@@ -267,7 +267,7 @@ struct SocketBuffer {
 
 **Size:** 524 bytes, **Alignment:** 2
 
-**Used by:** `fc_sockbuf_init`, `fc_sockbuf_readline`, `fc_sockbuf_readstream`
+**Used by:** `sockbuf_init`, `sockbuf_readline`, `sockbuf_readstream`
 
 ---
 
@@ -285,13 +285,13 @@ struct List {
 
 **Size:** 6 bytes, **Alignment:** 2
 
-**Used by:** `fc_list_init`, `fc_list_push`, `fc_list_pop`, `fc_list_get`
+**Used by:** `list_init`, `list_push`, `list_pop`, `list_get`
 
 ---
 
 ## 14. `struct ListEntry`
 
-A single entry within a `List`, returned by `fc_list_get`.
+A single entry within a `List`, returned by `list_get`.
 
 ```c
 struct ListEntry {
@@ -306,7 +306,7 @@ struct ListEntry {
 following `length`. In the Expanse type system this trailing data is not
 represented; access it via pointer arithmetic on the `ListEntry` address.
 
-**Used by:** `fc_list_get` (return type)
+**Used by:** `list_get` (return type)
 
 ---
 
@@ -316,10 +316,10 @@ Two API functions accept callback parameters with funcptr types. The compiler
 automatically generates callback adapters when an Expanse function is passed
 to these APIs (see `docs/funcptr.md`).
 
-### `fc_dsr_catalog`
+### `dsr_catalog`
 
 ```c
-int fc_dsr_catalog(
+int dsr_catalog(
     struct DeviceServiceRoutine* dsr,
     char* pathname,
     funcptr<void(struct VolInfo*)> vol_cb,   // called for each volume
@@ -327,10 +327,10 @@ int fc_dsr_catalog(
 );
 ```
 
-### `fc_term_set_identify_hook`
+### `term_set_identify_hook`
 
 ```c
-void fc_term_set_identify_hook(
+void term_set_identify_hook(
     funcptr<void(int)> cb   // called with terminal identify code
 );
 ```
@@ -341,7 +341,7 @@ void fc_term_set_identify_hook(
 
 | Source File | Record |
 |---|---|
-| `../fcmd/fcsdk/fc_api.h` | Original C definitions |
+| `../fcmd/fcsdk/api.h` | Original C definitions |
 | `src/main/resources/fc_api_signatures.txt` | FC API signatures (type metadata) |
 | `src/main/java/com/jedimatt42/expanse/sema/SemanticAnalyzer.java` | `declareFcApiAggregates()` — aggregate definitions |
 | `src/main/java/com/jedimatt42/expanse/ir/IrLowerer.java` | `declareFcApiAggregates()` — IR lowering definitions |

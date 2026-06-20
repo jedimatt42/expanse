@@ -29,7 +29,7 @@ class ApiRegistryTest {
 
     @Test
     void findsKnownApiWithFcPrefix() {
-        ApiSymbol tputs = registry.lookup("fc_term_puts");
+        ApiSymbol tputs = registry.lookup("term_puts");
         assertEquals("term_puts", tputs.name());
         assertEquals("void", tputs.returnType());
         assertEquals(List.of("char*"), tputs.parameterTypes());
@@ -37,7 +37,7 @@ class ApiRegistryTest {
 
     @Test
     void findsApiWithMultipleParameters() {
-        ApiSymbol term_gets = registry.lookup("fc_term_gets");
+        ApiSymbol term_gets = registry.lookup("term_gets");
         assertEquals("term_gets", term_gets.name());
         assertEquals("void", term_gets.returnType());
         assertEquals(List.of("char*", "int", "int"), term_gets.parameterTypes());
@@ -45,7 +45,7 @@ class ApiRegistryTest {
 
     @Test
     void findsApiWithNoParameters() {
-        ApiSymbol beep = registry.lookup("fc_audio_beep");
+        ApiSymbol beep = registry.lookup("audio_beep");
         assertEquals("audio_beep", beep.name());
         assertEquals("void", beep.returnType());
         assertTrue(beep.parameterTypes().isEmpty());
@@ -53,7 +53,7 @@ class ApiRegistryTest {
 
     @Test
     void findsApiWithPointerReturnType() {
-        ApiSymbol str_from_uint = registry.lookup("fc_str_from_uint");
+        ApiSymbol str_from_uint = registry.lookup("str_from_uint");
         assertEquals("str_from_uint", str_from_uint.name());
         assertEquals("char*", str_from_uint.returnType());
         assertEquals(List.of("int"), str_from_uint.parameterTypes());
@@ -61,7 +61,7 @@ class ApiRegistryTest {
 
     @Test
     void parsesFuncPtrApiSignature() {
-        ApiSymbol dsrCatalog = registry.lookup("fc_dsr_catalog");
+        ApiSymbol dsrCatalog = registry.lookup("dsr_catalog");
         assertEquals("dsr_catalog", dsrCatalog.name());
         assertFalse(dsrCatalog.unsupported());
         assertEquals(4, dsrCatalog.parameterTypes().size());
@@ -71,39 +71,39 @@ class ApiRegistryTest {
 
     @Test
     void rejectsUnknownApi() {
-        assertThrows(IllegalArgumentException.class, () -> registry.lookup("fc_nonexistent"));
+        assertThrows(IllegalArgumentException.class, () -> registry.lookup("nonexistent"));
         assertThrows(IllegalArgumentException.class, () -> registry.lookup("nonexistent"));
     }
 
     @Test
     void isKnownReturnsTrueForValidApis() {
         assertTrue(registry.isKnown("term_puts"));
-        assertTrue(registry.isKnown("fc_term_puts"));
+        assertTrue(registry.isKnown("term_puts"));
         assertTrue(registry.isKnown("audio_beep"));
-        assertTrue(registry.isKnown("fc_audio_beep"));
+        assertTrue(registry.isKnown("audio_beep"));
     }
 
     @Test
     void isKnownReturnsFalseForUnknownApis() {
         assertFalse(registry.isKnown("nonexistent"));
-        assertFalse(registry.isKnown("fc_nonexistent"));
+        assertFalse(registry.isKnown("nonexistent"));
     }
 
     @Test
     void describesSignatureCorrectly() {
-        ApiSymbol term_gets = registry.lookup("fc_term_gets");
+        ApiSymbol term_gets = registry.lookup("term_gets");
         assertEquals("void term_gets(char*, int, int)", term_gets.describeSignature());
     }
 
     @Test
     void describesSignatureWithNoParams() {
-        ApiSymbol beep = registry.lookup("fc_audio_beep");
+        ApiSymbol beep = registry.lookup("audio_beep");
         assertEquals("void audio_beep()", beep.describeSignature());
     }
 
     @Test
     void describesSignatureWithPointerReturn() {
-        ApiSymbol str_from_uint = registry.lookup("fc_str_from_uint");
+        ApiSymbol str_from_uint = registry.lookup("str_from_uint");
         assertEquals("char* str_from_uint(int)", str_from_uint.describeSignature());
     }
 }

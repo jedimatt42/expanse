@@ -2,18 +2,18 @@
 
 Expanse provides a predefined set of `VOCAB_*` enum constants matching the
 TI-99/4A speech synthesizer's resident vocabulary ROM addresses. Use these
-constants with the `fc_speech_say_vocab()` API to make the speech synthesizer
+constants with the `speech_say_vocab()` API to make the speech synthesizer
 speak words and phrases without loading custom LPC data.
 
 ## Usage
 
 ```c
 int main(char* args) {
-    if (fc_speech_detect()) {
-        fc_speech_say_vocab(VOCAB_HELLO);
-        fc_speech_wait();
-        fc_speech_say_vocab(VOCAB_GOODBYE);
-        fc_speech_wait();
+    if (speech_detect()) {
+        speech_say_vocab(VOCAB_HELLO);
+        speech_wait();
+        speech_say_vocab(VOCAB_GOODBYE);
+        speech_wait();
     }
     return 0;
 }
@@ -22,7 +22,7 @@ int main(char* args) {
 ## Constants
 
 Values are LPC data addresses in the speech synthesizer ROM (`>1000`-`>7FFF`
-address range), referenced by `fc_speech_say_vocab` and related FC API calls.
+address range), referenced by `speech_say_vocab` and related FC API calls.
 
 | Constant | Value | Phrase |
 |----------|-------|--------|

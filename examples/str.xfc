@@ -5,118 +5,118 @@ char buf2[64];
 
 void check_str(char* title, char* expected, char* actual) {
     test_count = test_count + 1;
-    if (fc_str_cmp(expected, actual) == 0) { return; }
-    fc_term_puts("T");
-    fc_term_puts(fc_str_from_uint(test_count));
-    fc_term_puts(" ");
-    fc_term_puts(title);
-    fc_term_puts(" FAIL exp=");
-    fc_term_puts(expected);
-    fc_term_puts(" got=");
-    fc_term_puts(actual);
-    fc_term_puts("\n");
+    if (str_cmp(expected, actual) == 0) { return; }
+    term_puts("T");
+    term_puts(str_from_uint(test_count));
+    term_puts(" ");
+    term_puts(title);
+    term_puts(" FAIL exp=");
+    term_puts(expected);
+    term_puts(" got=");
+    term_puts(actual);
+    term_puts("\n");
     test_failures = test_failures + 1;
 }
 
 void check_int(char* title, int expected, int actual) {
     test_count = test_count + 1;
     if (expected == actual) { return; }
-    fc_term_puts("T");
-    fc_term_puts(fc_str_from_uint(test_count));
-    fc_term_puts(" ");
-    fc_term_puts(title);
-    fc_term_puts(" FAIL exp=");
-    fc_term_puts(fc_str_from_uint(expected));
-    fc_term_puts(" got=");
-    fc_term_puts(fc_str_from_uint(actual));
-    fc_term_puts("\n");
+    term_puts("T");
+    term_puts(str_from_uint(test_count));
+    term_puts(" ");
+    term_puts(title);
+    term_puts(" FAIL exp=");
+    term_puts(str_from_uint(expected));
+    term_puts(" got=");
+    term_puts(str_from_uint(actual));
+    term_puts("\n");
     test_failures = test_failures + 1;
 }
 
 void check_true(char* title, int actual) {
     test_count = test_count + 1;
     if (actual) { return; }
-    fc_term_puts("T");
-    fc_term_puts(fc_str_from_uint(test_count));
-    fc_term_puts(" ");
-    fc_term_puts(title);
-    fc_term_puts(" FAIL\n");
+    term_puts("T");
+    term_puts(str_from_uint(test_count));
+    term_puts(" ");
+    term_puts(title);
+    term_puts(" FAIL\n");
     test_failures = test_failures + 1;
 }
 
 void check_false(char* title, int actual) {
     test_count = test_count + 1;
     if (!actual) { return; }
-    fc_term_puts("T");
-    fc_term_puts(fc_str_from_uint(test_count));
-    fc_term_puts(" ");
-    fc_term_puts(title);
-    fc_term_puts(" FAIL\n");
+    term_puts("T");
+    term_puts(str_from_uint(test_count));
+    term_puts(" ");
+    term_puts(title);
+    term_puts(" FAIL\n");
     test_failures = test_failures + 1;
 }
 
 void print_summary() {
-    fc_term_puts("\n");
-    fc_term_puts(fc_str_from_uint(test_count));
-    fc_term_puts(" tests, ");
-    fc_term_puts(fc_str_from_uint(test_count - test_failures));
-    fc_term_puts(" passed, ");
-    fc_term_puts(fc_str_from_uint(test_failures));
-    fc_term_puts(" failed\n");
+    term_puts("\n");
+    term_puts(str_from_uint(test_count));
+    term_puts(" tests, ");
+    term_puts(str_from_uint(test_count - test_failures));
+    term_puts(" passed, ");
+    term_puts(str_from_uint(test_failures));
+    term_puts(" failed\n");
 }
 
 int main(char* args) {
     test_failures = 0;
     test_count = 0;
 
-    check_str("from_uint(0)", "0", fc_str_from_uint(0));
-    check_str("from_uint(42)", "42", fc_str_from_uint(42));
-    check_str("from_uint(65535)", "65535", fc_str_from_uint(65535));
+    check_str("from_uint(0)", "0", str_from_uint(0));
+    check_str("from_uint(42)", "42", str_from_uint(42));
+    check_str("from_uint(65535)", "65535", str_from_uint(65535));
 
-    check_str("hex_from_uint(0)", "0000", fc_hex_from_uint(0));
-    check_str("hex_from_uint(255)", "00FF", fc_hex_from_uint(255));
-    check_str("hex_from_uint(4660)", "1234", fc_hex_from_uint(4660));
+    check_str("hex_from_uint(0)", "0000", hex_from_uint(0));
+    check_str("hex_from_uint(255)", "00FF", hex_from_uint(255));
+    check_str("hex_from_uint(4660)", "1234", hex_from_uint(4660));
 
-    check_int("str_to_int(0)", 0, fc_str_to_int("0"));
-    check_int("str_to_int(42)", 42, fc_str_to_int("42"));
-    check_int("str_to_int(-1)", -1, fc_str_to_int("-1"));
-    check_int("str_to_int(32767)", 32767, fc_str_to_int("32767"));
+    check_int("str_to_int(0)", 0, str_to_int("0"));
+    check_int("str_to_int(42)", 42, str_to_int("42"));
+    check_int("str_to_int(-1)", -1, str_to_int("-1"));
+    check_int("str_to_int(32767)", 32767, str_to_int("32767"));
 
-    check_int("hex_to_int(FF)", 255, fc_hex_to_int("FF"));
-    check_int("hex_to_int(10)", 16, fc_hex_to_int("10"));
+    check_int("hex_to_int(FF)", 255, hex_to_int("FF"));
+    check_int("hex_to_int(10)", 16, hex_to_int("10"));
 
-    check_int("str_len empty", 0, fc_str_len(""));
-    check_int("str_len hello", 5, fc_str_len("hello"));
-    check_int("str_len abcdef", 6, fc_str_len("abcdef"));
+    check_int("str_len empty", 0, str_len(""));
+    check_int("str_len hello", 5, str_len("hello"));
+    check_int("str_len abcdef", 6, str_len("abcdef"));
 
-    check_int("str_cmp eq", 0, fc_str_cmp("abc", "abc"));
-    check_true("str_cmp neq", fc_str_cmp("abc", "abd") != 0);
+    check_int("str_cmp eq", 0, str_cmp("abc", "abc"));
+    check_true("str_cmp neq", str_cmp("abc", "abd") != 0);
 
-    check_int("str_cmp_icase", 0, fc_str_cmp_icase("ABC", "abc"));
+    check_int("str_cmp_icase", 0, str_cmp_icase("ABC", "abc"));
 
-    fc_str_copy(buf1, "hello");
+    str_copy(buf1, "hello");
     check_str("str_copy", "hello", buf1);
 
-    fc_str_ncopy(buf1, "abcdef", 3);
+    str_ncopy(buf1, "abcdef", 3);
     check_str("str_ncopy 3", "abc", buf1);
 
     buf1[0] = 0;
-    fc_str_cat(buf1, "hello");
-    fc_str_cat(buf1, " ");
-    fc_str_cat(buf1, "world");
+    str_cat(buf1, "hello");
+    str_cat(buf1, " ");
+    str_cat(buf1, "world");
     check_str("str_cat", "hello world", buf1);
 
-    check_int("str_index_of l", 2, fc_str_index_of("hello", 'l'));
-    check_int("str_index_of h", 0, fc_str_index_of("hello", 'h'));
+    check_int("str_index_of l", 2, str_index_of("hello", 'l'));
+    check_int("str_index_of h", 0, str_index_of("hello", 'h'));
 
-    check_true("str_startswith hel", fc_str_startswith("hello", "hel"));
-    check_false("str_startswith xyz", fc_str_startswith("hello", "xyz"));
+    check_true("str_startswith hel", str_startswith("hello", "hel"));
+    check_false("str_startswith xyz", str_startswith("hello", "xyz"));
 
-    check_true("str_endswith lo", fc_str_endswith("hello", "lo"));
-    check_false("str_endswith x", fc_str_endswith("hello", "x"));
+    check_true("str_endswith lo", str_endswith("hello", "lo"));
+    check_false("str_endswith x", str_endswith("hello", "x"));
 
-    fc_str_copy(buf1, "hello");
-    fc_str_set(buf1, 'H', 0);
+    str_copy(buf1, "hello");
+    str_set(buf1, 'H', 0);
     check_str("str_set first", "Hello", buf1);
 
     print_summary();

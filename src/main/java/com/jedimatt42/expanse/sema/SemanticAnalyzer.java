@@ -282,9 +282,6 @@ public final class SemanticAnalyzer {
             forwardDeclareApiStructs(returnType);
             FunctionType functionType = new FunctionType(returnType, List.copyOf(paramTypes));
             functions.put(api.name(), new FunctionSymbol(api.name(), functionType, false));
-            if (!api.name().startsWith("fc_")) {
-                functions.put("fc_" + api.name(), new FunctionSymbol("fc_" + api.name(), functionType, false));
-            }
         }
     }
 
@@ -307,39 +304,39 @@ public final class SemanticAnalyzer {
         SemanticType handlePtrType = new SemanticType("handle", null, 1, List.of(), null);
         SemanticType voidType = SemanticType.scalar("void");
 
-        functions.put("fc_cc_malloc", new FunctionSymbol("fc_cc_malloc",
+        functions.put("cc_malloc", new FunctionSymbol("cc_malloc",
             new FunctionType(intType, List.of(intType, handlePtrType)), false));
-        functions.put("fc_cc_calloc", new FunctionSymbol("fc_cc_calloc",
+        functions.put("cc_calloc", new FunctionSymbol("cc_calloc",
             new FunctionType(intType, List.of(intType, intType, handlePtrType)), false));
-        functions.put("fc_cc_free", new FunctionSymbol("fc_cc_free",
+        functions.put("cc_free", new FunctionSymbol("cc_free",
             new FunctionType(intType, List.of(handlePtrType)), false));
 
-        functions.put("fc_cru_set", new FunctionSymbol("fc_cru_set",
+        functions.put("cru_set", new FunctionSymbol("cru_set",
             new FunctionType(voidType, List.of(intType)), false));
-        functions.put("fc_cru_clear", new FunctionSymbol("fc_cru_clear",
+        functions.put("cru_clear", new FunctionSymbol("cru_clear",
             new FunctionType(voidType, List.of(intType)), false));
-        functions.put("fc_cru_test", new FunctionSymbol("fc_cru_test",
+        functions.put("cru_test", new FunctionSymbol("cru_test",
             new FunctionType(SemanticType.scalar("bool"), List.of(intType)), false));
-        functions.put("fc_cru_write", new FunctionSymbol("fc_cru_write",
+        functions.put("cru_write", new FunctionSymbol("cru_write",
             new FunctionType(voidType, List.of(intType, intType, intType)), false));
-        functions.put("fc_cru_read", new FunctionSymbol("fc_cru_read",
+        functions.put("cru_read", new FunctionSymbol("cru_read",
             new FunctionType(intType, List.of(intType, intType)), false));
 
-        functions.put("fc_vdp_set_address", new FunctionSymbol("fc_vdp_set_address",
+        functions.put("vdp_set_address", new FunctionSymbol("vdp_set_address",
             new FunctionType(voidType, List.of(intType)), false));
-        functions.put("fc_vdp_set_address_write", new FunctionSymbol("fc_vdp_set_address_write",
+        functions.put("vdp_set_address_write", new FunctionSymbol("vdp_set_address_write",
             new FunctionType(voidType, List.of(intType)), false));
-        functions.put("fc_vdp_set_register", new FunctionSymbol("fc_vdp_set_register",
+        functions.put("vdp_set_register", new FunctionSymbol("vdp_set_register",
             new FunctionType(voidType, List.of(intType, intType)), false));
-        functions.put("fc_vdp_write_byte", new FunctionSymbol("fc_vdp_write_byte",
+        functions.put("vdp_write_byte", new FunctionSymbol("vdp_write_byte",
             new FunctionType(voidType, List.of(intType)), false));
-        functions.put("fc_vdp_read_byte", new FunctionSymbol("fc_vdp_read_byte",
+        functions.put("vdp_read_byte", new FunctionSymbol("vdp_read_byte",
             new FunctionType(intType, List.of()), false));
 
         SemanticType charPtrType = new SemanticType("char", null, 1, List.of(), null);
-        functions.put("fc_vdp_write_bytes", new FunctionSymbol("fc_vdp_write_bytes",
+        functions.put("vdp_write_bytes", new FunctionSymbol("vdp_write_bytes",
             new FunctionType(voidType, List.of(intType, charPtrType)), false));
-        functions.put("fc_vdp_read_bytes", new FunctionSymbol("fc_vdp_read_bytes",
+        functions.put("vdp_read_bytes", new FunctionSymbol("vdp_read_bytes",
             new FunctionType(voidType, List.of(intType, charPtrType)), false));
     }
 
@@ -1241,12 +1238,12 @@ public final class SemanticAnalyzer {
         }
         name = ident.name();
 
-        if (name.equals("fc_cru_set") || name.equals("fc_cru_clear") || name.equals("fc_cru_test")) {
+        if (name.equals("cru_set") || name.equals("cru_clear") || name.equals("cru_test")) {
             int bit = requireConstantInt(callExpression.arguments().get(0), "CRU bit offset");
             if (bit < 0 || bit > 4095) {
                 throw error("'" + name + "' bit offset must be 0-4095, got " + bit);
             }
-        } else if (name.equals("fc_cru_write") || name.equals("fc_cru_read")) {
+        } else if (name.equals("cru_write") || name.equals("cru_read")) {
             int bit = requireConstantInt(callExpression.arguments().get(0), "CRU bit offset");
             if (bit < 0 || bit > 4095) {
                 throw error("'" + name + "' bit offset must be 0-4095, got " + bit);

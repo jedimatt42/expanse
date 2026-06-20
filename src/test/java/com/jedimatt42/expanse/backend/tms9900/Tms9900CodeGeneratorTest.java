@@ -25,12 +25,12 @@ class Tms9900CodeGeneratorTest {
     @Test
     void generatesNativeEntryCallAndLiteralData() {
         Tms9900Module module = generate(
-            "int main(char* args) { int status = 0; fc_term_puts(\"hi\\n\"); return status; }"
+            "int main(char* args) { int status = 0; term_puts(\"hi\\n\"); return status; }"
         );
 
         assertEquals(0, module.entryOffset());
         assertEquals(1, module.imports().size());
-        assertEquals("fc_term_puts", module.imports().get(0).name());
+        assertEquals("term_puts", module.imports().get(0).name());
         assertTrue(module.functions().stream().anyMatch(function -> function.name().equals("main")));
         assertEquals(1, module.stringLiterals().size());
         assertEquals("hi\n", module.stringLiterals().get(0).decoded());
@@ -363,7 +363,7 @@ class Tms9900CodeGeneratorTest {
     @Test
     void emitsHandleDerefForHandleArgToApiCall() {
         var apiFunc = new ModuleIr.FunctionIr(
-            "fc_term_puts",
+            "term_puts",
             new ModuleIr.IrType("void", 0, List.of()),
             List.of(new ModuleIr.ParameterIr("msg", new ModuleIr.IrType("char", 1, List.of()))),
             List.of(), true, null
@@ -374,7 +374,7 @@ class Tms9900CodeGeneratorTest {
             List.of(new ModuleIr.LocalIr("h", new ModuleIr.IrType("handle", 0, List.of()))),
             false,
             new ModuleIr.BlockIr(List.of(
-                new ModuleIr.ExpressionStatementIr(new ModuleIr.CallIr("fc_term_puts", List.of(
+                new ModuleIr.ExpressionStatementIr(new ModuleIr.CallIr("term_puts", List.of(
                     new ModuleIr.ReferenceIr("h", ModuleIr.ReferenceKind.LOCAL, new ModuleIr.IrType("handle", 0, List.of()))
                 ))),
                 new ModuleIr.ReturnIr(new ModuleIr.IntegerLiteralIr("0"))
@@ -502,7 +502,7 @@ class Tms9900CodeGeneratorTest {
             false,
             new ModuleIr.BlockIr(List.of(
                 new ModuleIr.ExpressionStatementIr(
-                    new ModuleIr.CallIr("fc_cc_malloc", List.of(new ModuleIr.IntegerLiteralIr("16")))
+                    new ModuleIr.CallIr("cc_malloc", List.of(new ModuleIr.IntegerLiteralIr("16")))
                 ),
                 new ModuleIr.ReturnIr(new ModuleIr.IntegerLiteralIr("0"))
             ))
@@ -524,7 +524,7 @@ class Tms9900CodeGeneratorTest {
             false,
             new ModuleIr.BlockIr(List.of(
                 new ModuleIr.ExpressionStatementIr(
-                    new ModuleIr.CallIr("fc_cc_calloc", List.of(
+                    new ModuleIr.CallIr("cc_calloc", List.of(
                         new ModuleIr.IntegerLiteralIr("4"),
                         new ModuleIr.IntegerLiteralIr("16")
                     ))
@@ -549,7 +549,7 @@ class Tms9900CodeGeneratorTest {
             false,
             new ModuleIr.BlockIr(List.of(
                 new ModuleIr.ExpressionStatementIr(
-                    new ModuleIr.CallIr("fc_cc_free", List.of(new ModuleIr.IntegerLiteralIr("0")))
+                    new ModuleIr.CallIr("cc_free", List.of(new ModuleIr.IntegerLiteralIr("0")))
                 ),
                 new ModuleIr.ReturnIr(new ModuleIr.IntegerLiteralIr("0"))
             ))
@@ -626,7 +626,7 @@ class Tms9900CodeGeneratorTest {
 
     @Test
     void placesDoubleLiteralsAfterStringLiteralsInData() {
-        Tms9900Module module = generate("int main() { fc_term_puts(\"marker\\n\"); return (int)1.5; }");
+        Tms9900Module module = generate("int main() { term_puts(\"marker\\n\"); return (int)1.5; }");
         byte[] data = module.dataBytes();
 
         assertEquals('m', data[0]);
@@ -647,7 +647,7 @@ class Tms9900CodeGeneratorTest {
     @Test
     void packedFunctionBytesStartAtRecordedEntryOffsetsAfterCompaction() {
         Tms9900Module module = generate(
-            "int main(char* args) { fc_term_puts(\"x\"); return helper(); } "
+            "int main(char* args) { term_puts(\"x\"); return helper(); } "
                 + "int helper() { return 7; }"
         );
 
@@ -741,7 +741,7 @@ class Tms9900CodeGeneratorTest {
         StringBuilder sb = new StringBuilder();
         sb.append("int main(char* args) {\n");
         for (int i = 0; i < 700; i++) {
-            sb.append("  fc_term_puts(\"x\");\n");
+            sb.append("  term_puts(\"x\");\n");
         }
         sb.append("  return 0;\n");
         sb.append("}\n");
@@ -788,47 +788,47 @@ class Tms9900CodeGeneratorTest {
 
     @Test
     void emitsCruSetInstruction() {
-        Tms9900Module module = generate("int main() { fc_cru_set(7); return 0; }");
+        Tms9900Module module = generate("int main() { cru_set(7); return 0; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SBO")),
-            "Should emit SBO for fc_cru_set");
+            "Should emit SBO for cru_set");
     }
 
     @Test
     void emitsCruClearInstruction() {
-        Tms9900Module module = generate("int main() { fc_cru_clear(15); return 0; }");
+        Tms9900Module module = generate("int main() { cru_clear(15); return 0; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SBZ")),
-            "Should emit SBZ for fc_cru_clear");
+            "Should emit SBZ for cru_clear");
     }
 
     @Test
     void emitsCruTestInstruction() {
-        Tms9900Module module = generate("int main() { int x; x = fc_cru_test(3); return x; }");
+        Tms9900Module module = generate("int main() { int x; x = cru_test(3); return x; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("TB")),
-            "Should emit TB for fc_cru_test");
+            "Should emit TB for cru_test");
     }
 
     @Test
     void emitsCruWriteInstruction() {
-        Tms9900Module module = generate("int main() { fc_cru_write(0, 8, 0xFF); return 0; }");
+        Tms9900Module module = generate("int main() { cru_write(0, 8, 0xFF); return 0; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("LDCR")),
-            "Should emit LDCR for fc_cru_write");
+            "Should emit LDCR for cru_write");
     }
 
     @Test
     void emitsCruReadInstruction() {
-        Tms9900Module module = generate("int main() { int x; x = fc_cru_read(0, 8); return x; }");
+        Tms9900Module module = generate("int main() { int x; x = cru_read(0, 8); return x; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("STCR")),
-            "Should emit STCR for fc_cru_read");
+            "Should emit STCR for cru_read");
     }
 
     @Test
     void emitsVdpSetAddress() {
-        Tms9900Module module = generate("int main() { fc_vdp_set_address(0x1234); return 0; }");
+        Tms9900Module module = generate("int main() { vdp_set_address(0x1234); return 0; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i ->
             i.mnemonic().equals("SWPB") && i.operands().get(0).equals("R1")),
@@ -840,7 +840,7 @@ class Tms9900CodeGeneratorTest {
 
     @Test
     void emitsVdpSetAddressWrite() {
-        Tms9900Module module = generate("int main() { fc_vdp_set_address_write(0x1234); return 0; }");
+        Tms9900Module module = generate("int main() { vdp_set_address_write(0x1234); return 0; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i ->
             i.mnemonic().equals("ORI") && i.operands().equals(List.of("R1", ">4000"))),
@@ -849,7 +849,7 @@ class Tms9900CodeGeneratorTest {
 
     @Test
     void emitsVdpSetRegister() {
-        Tms9900Module module = generate("int main() { fc_vdp_set_register(2, 0x80); return 0; }");
+        Tms9900Module module = generate("int main() { vdp_set_register(2, 0x80); return 0; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i ->
             i.mnemonic().equals("MOVB") && i.operands().get(1).equals("@>8C02")),
@@ -858,7 +858,7 @@ class Tms9900CodeGeneratorTest {
 
     @Test
     void emitsVdpWriteData() {
-        Tms9900Module module = generate("int main() { fc_vdp_write_byte(0x41); return 0; }");
+        Tms9900Module module = generate("int main() { vdp_write_byte(0x41); return 0; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i ->
             i.mnemonic().equals("MOVB") && i.operands().get(1).equals("@>8C00")),
@@ -867,7 +867,7 @@ class Tms9900CodeGeneratorTest {
 
     @Test
     void emitsVdpReadData() {
-        Tms9900Module module = generate("int main() { int x = fc_vdp_read_byte(); return x; }");
+        Tms9900Module module = generate("int main() { int x = vdp_read_byte(); return x; }");
         Tms9900Module.NativeFunction main = function(module, "main");
         assertTrue(main.instructions().stream().anyMatch(i ->
             i.mnemonic().equals("MOVB") && i.operands().get(0).equals("@>8800")),
@@ -877,7 +877,7 @@ class Tms9900CodeGeneratorTest {
     @Test
     void emitsVdpWriteBytesLoop() {
         Tms9900Module module = generate(
-            "void f(int cnt, char* src) { fc_vdp_write_bytes(cnt, src); }"
+            "void f(int cnt, char* src) { vdp_write_bytes(cnt, src); }"
         );
         Tms9900Module.NativeFunction f = function(module, "f");
         assertTrue(f.instructions().stream().anyMatch(i ->
@@ -891,7 +891,7 @@ class Tms9900CodeGeneratorTest {
     @Test
     void emitsVdpReadBytesLoop() {
         Tms9900Module module = generate(
-            "void f(int cnt, char* dst) { fc_vdp_read_bytes(cnt, dst); }"
+            "void f(int cnt, char* dst) { vdp_read_bytes(cnt, dst); }"
         );
         Tms9900Module.NativeFunction f = function(module, "f");
         assertTrue(f.instructions().stream().anyMatch(i ->

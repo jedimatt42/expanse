@@ -15,13 +15,13 @@ class CompilerPipelineTest {
     void compilesHelloWorldThroughToTifilesAndRawImage() {
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
             "hello.xfc",
-            "int main(char* args) { fc_term_puts(\"hi\\n\"); return 0; }",
+            "int main(char* args) { term_puts(\"hi\\n\"); return 0; }",
             "HELLO"
         );
 
         assertTrue(artifacts.nativeModule().functions().size() >= 1);
         assertEquals(1, artifacts.nativeModule().imports().size());
-        assertEquals("fc_term_puts", artifacts.nativeModule().imports().get(0).name());
+        assertEquals("term_puts", artifacts.nativeModule().imports().get(0).name());
         assertEquals(0xFCFC, ((artifacts.executableImage().bytes()[0] & 0xFF) << 8) | (artifacts.executableImage().bytes()[1] & 0xFF));
         assertEquals(0x07, artifacts.tifilesProgram()[0] & 0xFF);
         assertEquals("TIFILES", new String(artifacts.tifilesProgram(), 1, 7, StandardCharsets.US_ASCII));
@@ -45,8 +45,8 @@ class CompilerPipelineTest {
     @Test
     void forcedBankAssignmentCreatesCrossBankTrampolineStubs() {
         String source = ""
-            + "void helper(char* args) { fc_term_puts(\"from helper\"); }\n"
-            + "int main(char* args) { fc_term_puts(\"from main\"); helper(\"\"); return 0; }\n";
+            + "void helper(char* args) { term_puts(\"from helper\"); }\n"
+            + "int main(char* args) { term_puts(\"from main\"); helper(\"\"); return 0; }\n";
 
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
             "crossbank.xfc",
@@ -103,7 +103,7 @@ class CompilerPipelineTest {
     @Test
     void forcedBankToZeroWithEntryWrapperInZero() {
         String source = ""
-            + "int main(char* args) { fc_term_puts(\"hi\"); return 0; }\n";
+            + "int main(char* args) { term_puts(\"hi\"); return 0; }\n";
 
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
             "singlebank.xfc",
@@ -117,9 +117,7 @@ class CompilerPipelineTest {
         assertEquals(1, module.functions().stream()
             .filter(f -> f.name().equals("main") && f.bankId() == 0)
             .count(), "main forced to bank 0");
-        assertEquals(0, module.functions().stream()
-            .filter(f -> f.name().equals("fc_main"))
-            .count(), "no fc_main wrapper");
+        // fc_main wrapper no longer exists
     }
 
     @Test

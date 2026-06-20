@@ -1443,9 +1443,9 @@ public final class Tms9900CodeGenerator {
 
     private static int heapIntrinsicDispatch(String name) {
         return switch (name) {
-            case "fc_cc_malloc" -> FC_CC_MALLOC_DISPATCH;
-            case "fc_cc_calloc" -> FC_CC_CALLOC_DISPATCH;
-            case "fc_cc_free" -> FC_CC_FREE_DISPATCH;
+            case "cc_malloc" -> FC_CC_MALLOC_DISPATCH;
+            case "cc_calloc" -> FC_CC_CALLOC_DISPATCH;
+            case "cc_free" -> FC_CC_FREE_DISPATCH;
             default -> -1;
         };
     }
@@ -4943,33 +4943,33 @@ public final class Tms9900CodeGenerator {
         }
 
         private static boolean isCruFunction(String name) {
-            return name.equals("fc_cru_set") || name.equals("fc_cru_clear") || name.equals("fc_cru_test")
-                || name.equals("fc_cru_write") || name.equals("fc_cru_read");
+            return name.equals("cru_set") || name.equals("cru_clear") || name.equals("cru_test")
+                || name.equals("cru_write") || name.equals("cru_read");
         }
 
         private static boolean isVdpFunction(String name) {
-            return name.equals("fc_vdp_set_address") || name.equals("fc_vdp_set_address_write")
-                || name.equals("fc_vdp_set_register") || name.equals("fc_vdp_write_byte")
-                || name.equals("fc_vdp_read_byte") || name.equals("fc_vdp_write_bytes")
-                || name.equals("fc_vdp_read_bytes");
+            return name.equals("vdp_set_address") || name.equals("vdp_set_address_write")
+                || name.equals("vdp_set_register") || name.equals("vdp_write_byte")
+                || name.equals("vdp_read_byte") || name.equals("vdp_write_bytes")
+                || name.equals("vdp_read_bytes");
         }
 
         private void emitCruCall(CallIr call) {
             switch (call.functionName()) {
-                case "fc_cru_set" -> {
+                case "cru_set" -> {
                     int bit = extractConstantInt(call.arguments().get(0));
-                    emitCruWithR12Setup(bit, () -> builder.emit(Asm.sbo(bit & 0x1FF), "fc_cru_set " + bit));
+                    emitCruWithR12Setup(bit, () -> builder.emit(Asm.sbo(bit & 0x1FF), "cru_set " + bit));
                 }
-                case "fc_cru_clear" -> {
+                case "cru_clear" -> {
                     int bit = extractConstantInt(call.arguments().get(0));
-                    emitCruWithR12Setup(bit, () -> builder.emit(Asm.sbz(bit & 0x1FF), "fc_cru_clear " + bit));
+                    emitCruWithR12Setup(bit, () -> builder.emit(Asm.sbz(bit & 0x1FF), "cru_clear " + bit));
                 }
-                case "fc_cru_test" -> {
+                case "cru_test" -> {
                     int bit = extractConstantInt(call.arguments().get(0));
                     Label zeroLabel = builder.label();
                     Label doneLabel = builder.label();
                     emitCruWithR12Setup(bit, () -> {
-                        builder.emit(Asm.tb(bit & 0x1FF), "fc_cru_test " + bit);
+                        builder.emit(Asm.tb(bit & 0x1FF), "cru_test " + bit);
                         builder.emit(Asm.jeq(zeroLabel.id()), null);
                         builder.emit(Asm.li(REG_RESULT, 1), null);
                         builder.emit(Asm.jmp(doneLabel.id()), null);
@@ -4978,30 +4978,30 @@ public final class Tms9900CodeGenerator {
                         builder.mark(doneLabel);
                     });
                 }
-                case "fc_cru_write" -> {
+                case "cru_write" -> {
                     int bit = extractConstantInt(call.arguments().get(0));
                     int count = extractConstantInt(call.arguments().get(1));
                     emitExpression(call.arguments().get(2));
-                    emitCruWithR12Setup(bit, () -> builder.emit(Asm.ldcr(Asm.r(REG_RESULT), count), "fc_cru_write bit=" + bit + " count=" + count));
+                    emitCruWithR12Setup(bit, () -> builder.emit(Asm.ldcr(Asm.r(REG_RESULT), count), "cru_write bit=" + bit + " count=" + count));
                 }
-                case "fc_cru_read" -> {
+                case "cru_read" -> {
                     int bit = extractConstantInt(call.arguments().get(0));
                     int count = extractConstantInt(call.arguments().get(1));
-                    emitCruWithR12Setup(bit, () -> builder.emit(Asm.stcr(Asm.r(REG_RESULT), count), "fc_cru_read bit=" + bit + " count=" + count));
+                    emitCruWithR12Setup(bit, () -> builder.emit(Asm.stcr(Asm.r(REG_RESULT), count), "cru_read bit=" + bit + " count=" + count));
                 }
             }
         }
 
         private void emitVdpCall(CallIr call) {
             switch (call.functionName()) {
-                case "fc_vdp_set_address" -> {
+                case "vdp_set_address" -> {
                     emitExpression(call.arguments().get(0));
                     builder.emit(Asm.swpb(Asm.r(REG_RESULT)), "swap for VDP addr LSB");
                     builder.emit(Asm.movb(Asm.r(REG_RESULT), Asm.absAddr(0x8C02)), "VDPWA write LSB");
                     builder.emit(Asm.swpb(Asm.r(REG_RESULT)), "swap back");
                     builder.emit(Asm.movb(Asm.r(REG_RESULT), Asm.absAddr(0x8C02)), "VDPWA write MSB");
                 }
-                case "fc_vdp_set_address_write" -> {
+                case "vdp_set_address_write" -> {
                     emitExpression(call.arguments().get(0));
                     builder.emit(Asm.swpb(Asm.r(REG_RESULT)), "swap for VDP addr LSB");
                     builder.emit(Asm.movb(Asm.r(REG_RESULT), Asm.absAddr(0x8C02)), "VDPWA write LSB");
@@ -5009,7 +5009,7 @@ public final class Tms9900CodeGenerator {
                     builder.emit(Asm.ori(REG_RESULT, 0x4000), "add VDP write flag");
                     builder.emit(Asm.movb(Asm.r(REG_RESULT), Asm.absAddr(0x8C02)), "VDPWA write MSB|0x40");
                 }
-                case "fc_vdp_set_register" -> {
+                case "vdp_set_register" -> {
                     emitExpression(call.arguments().get(0));
                     pushResult();
                     emitExpression(call.arguments().get(1));
@@ -5020,16 +5020,16 @@ public final class Tms9900CodeGenerator {
                     builder.emit(Asm.ori(REG_TEMP, 0x8000), "add VDP register flag 0x80");
                     builder.emit(Asm.movb(Asm.r(REG_TEMP), Asm.absAddr(0x8C02)), "VDPWA write reg|0x80");
                 }
-                case "fc_vdp_write_byte" -> {
+                case "vdp_write_byte" -> {
                     emitExpression(call.arguments().get(0));
                     builder.emit(Asm.swpb(Asm.r(REG_RESULT)), "move val to high byte");
                     builder.emit(Asm.movb(Asm.r(REG_RESULT), Asm.absAddr(0x8C00)), "VDPWD write data");
                 }
-                case "fc_vdp_read_byte" -> {
+                case "vdp_read_byte" -> {
                     builder.emit(Asm.clr(Asm.r(REG_RESULT)), "clear R1");
                     builder.emit(Asm.movb(Asm.absAddr(0x8800), Asm.r(REG_RESULT)), "VDPRD read byte");
                 }
-                case "fc_vdp_write_bytes" -> {
+                case "vdp_write_bytes" -> {
                     Label loop = builder.label();
                     emitExpression(call.arguments().get(1));
                     pushResult();
@@ -5040,7 +5040,7 @@ public final class Tms9900CodeGenerator {
                     builder.emit(Asm.dec(Asm.r(REG_RESULT)), null);
                     builder.emit(Asm.jne(loop.id()), null);
                 }
-                case "fc_vdp_read_bytes" -> {
+                case "vdp_read_bytes" -> {
                     Label loop = builder.label();
                     emitExpression(call.arguments().get(1));
                     pushResult();

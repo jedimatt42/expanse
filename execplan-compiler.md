@@ -50,10 +50,10 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 
 - [x] Design banked-data proposal in `docs/banked-data.md` (four options, recommend Option 1 then Option 3 with paged heap).
 - [x] Implement flat data overflow: allow data section to span multiple 4K SAMS pages beyond 16K.
-- [x] Implement `fc_cc_deref_handle` runtime helper (in `b0_fc_cc_runtime.asm`, linked into FC cartridge bank 0 at `0x6000-0x7FFF`, `0xC86` bytes available) with 2-slot LRU ledger at `0x2030-0x2034` (3 words, contiguous in `.data` via `0xFCFC` sentinel init) and function pointer at `0x2036` in FC's always-resident data section. FC's `_start` zeroes ledger after `.data` copy.
-- [x] Implement paged heap runtime: `fc_cc_malloc`, `fc_cc_calloc`, `fc_cc_free` in `b0_fc_cc_heap.c`, compiled into FC ROM bank 0. Allocates SAMS pages via FC's `alloc_pages(1)`. Embedded free-list per page with forward coalescing. Function pointers at 0x2038/0x203A/0x203C.
+- [x] Implement `cc_deref_handle` runtime helper (in `b0_fc_cc_runtime.asm`, linked into FC cartridge bank 0 at `0x6000-0x7FFF`, `0xC86` bytes available) with 2-slot LRU ledger at `0x2030-0x2034` (3 words, contiguous in `.data` via `0xFCFC` sentinel init) and function pointer at `0x2036` in FC's always-resident data section. FC's `_start` zeroes ledger after `.data` copy.
+- [x] Implement paged heap runtime: `cc_malloc`, `cc_calloc`, `cc_free` in `b0_fc_cc_heap.c`, compiled into FC ROM bank 0. Allocates SAMS pages via FC's `alloc_pages(1)`. Embedded free-list per page with forward coalescing. Function pointers at 0x2038/0x203A/0x203C.
 - [x] Implement heap metadata structures (page allocation table, per-page free list) in FC firmware BSS (0x204E+, ~1540 bytes for 256-page pool). Page table: 4 bytes/entry. Embedded free list per page with forward coalescing.
-- [x] Add `handle` as a built-in type (parser, sema, codegen). 4-byte value, `*h` emits `fc_cc_deref_handle` call via dispatch at 0x2036. Handle variables return address (like arrays). Handle-to-handle assignment copies 4 bytes.
+- [x] Add `handle` as a built-in type (parser, sema, codegen). 4-byte value, `*h` emits `cc_deref_handle` call via dispatch at 0x2036. Handle variables return address (like arrays). Handle-to-handle assignment copies 4 bytes.
 - [x] Handle FC API calls with heap handles: deref via `__deref_handle` in argument push and pass resident 16-bit address directly (compile-time error if >2 handles in a single API call).
 - [x] Teach packer to auto-assign globals and literals to SAMS data page IDs (for the `0xC000` window).
 - [x] Emit per-function page-switch stubs for cross-page global data access through `0xC000` (prologue save/restore + inline switches tracked via `currentMappedPage`).
@@ -120,7 +120,7 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] Optimize function prologues by precomputing register-save stack space, adjusting `R10` once up front, and saving registers into the fixed-offset `MOV` addressing modes instead of repeated push-style updates.
 - [x] Optimize function epilogues with the matching precomputed restore layout, restoring registers from fixed stack offsets before releasing the saved stack space.
 - [x] Add golden/backend tests that lock down optimized prologue/epilogue output and preserve ABI behavior for normal returns, early returns, page-save functions, and split/banked functions.
-- [x] Eliminate the redundant `fc_main` wrapper distinction from the compiled source `main`: emit the user `main` as the FCMD entry path, relying on normal generated callee-save handling for any manipulated `R2-R9`/`R11` registers instead of saving/restoring them unconditional
+- [x] Eliminate the redundant `main` wrapper distinction from the compiled source `main`: emit the user `main` as the FCMD entry path, relying on normal generated callee-save handling for any manipulated `R2-R9`/`R11` registers instead of saving/restoring them unconditional
 - [x] Rewrite indexed addressing with zero displacement, such as `>0000(R10)`, to register-indirect addressing, such as `*R10`, so emitted code avoids unnecessary displacement words.
 - [x] Identify and implement follow-up peephole optimizations such as redundant move elimination, adjacent stack adjustment folding, constant-load simplification, and avoidable branch cleanup.
 - [x] Re-run examples and emulator validation after optimizations to confirm generated PROGRAM files still behave correctly.
@@ -199,8 +199,8 @@ arbitrary instruction sequences, and subsumes all previously deferred peephole i
 
 ### Phase 10: Extending built-ins and the FC API
 
- - [x] Add built-in functions to work with the Video Display Processor (VDP). Seven `fc_vdp_*` built-ins emit inline TMS9900 sequences for VDP register/address/data port access: `fc_vdp_set_address`, `fc_vdp_set_address_write`, `fc_vdp_set_register`, `fc_vdp_write_byte`, `fc_vdp_read_byte`, `fc_vdp_write_bytes`, `fc_vdp_read_bytes`.
-- [x] Rename the cru operations to follow the naming convention of the FC API: `fc_cru_set`, `fc_cru_clear`, `fc_cru_test`, `fc_cru_write`, `fc_cru_read`.
+ - [x] Add built-in functions to work with the Video Display Processor (VDP). Seven `vdp_*` built-ins emit inline TMS9900 sequences for VDP register/address/data port access: `vdp_set_address`, `vdp_set_address_write`, `vdp_set_register`, `vdp_write_byte`, `vdp_read_byte`, `vdp_write_bytes`, `vdp_read_bytes`.
+- [x] Rename the cru operations to follow the naming convention of the FC API: `cru_set`, `cru_clear`, `cru_test`, `cru_write`, `cru_read`.
 - [x] Add built-in enums for the sets of constants in fcsdk/kscan.h (KSCAN registers, KSCAN modes, joystick values, and keyboard key codes).
 - [x] Add built-in enum for the Vocab constants in fcsdk/vocab.h
 
@@ -269,7 +269,7 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 - `switch`/`case`/`default` are now implemented across the full pipeline. The lexer recognizes the new keywords and `:` labels, the parser builds `SwitchStatement`/`CaseStatement`/`DefaultStatement`, semantic analysis validates numeric switch expressions, integer constant case values, duplicate-case/default errors, and `break` inside switches, `ModuleIr` carries lowered `SwitchIr`/`CaseIr`/`DefaultIr`, and the TMS9900 backend emits compare-and-branch dispatch plus labeled fall-through blocks.
 - Automatic function splitting across SAMS banks: single functions exceeding 8 KB are split at instruction boundaries into continuation pieces, each in a separate bank, entered via `BL @<cont_name>` through the existing SAMS trampoline mechanism.
 - Fixed a comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation`: the `<`, `<=`, `>`, `>=` dispatch entries used the wrong TMS9900 branch mnemonics. Because `C R1,R2` computes `right - left` (R1=right, R2=left from `emitBinary`), `JLT` tests `right < left`, but `<` needs `left < right`. Fixed by swapping to the correct opposite condition: `<` → `JGT`, `<=` → `JHE`, `>` → `JLT`, `>=` → `JLE`.
-- Phase 10 is complete. Seven `fc_vdp_*` built-in VDP functions emit inline TMS9900 sequences. CRU built-ins renamed to `fc_cru_*` to follow the FC API naming convention. All kscan.h constants are available as built-in enum constants. All 243 tests pass.
+- Phase 10 is complete. Seven `vdp_*` built-in VDP functions emit inline TMS9900 sequences. CRU built-ins renamed to `cru_*` to follow the FC API naming convention. All kscan.h constants are available as built-in enum constants. All 243 tests pass.
 - Phase 12 registerized expression/call lowering is implemented for safe scalar call arguments and simple binary operands. Peephole removals now compact instruction streams instead of leaving `JMP $+2` placeholders.
 
 ## Working Agreement
@@ -357,7 +357,7 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 
   - **Phase 11: Advanced optimization passes.** Implemented four backend optimizations:
 
-    **VDP address-write idiom recognition:** `FunctionEmitter` now recognizes expression-statement assignments to `*((char*)0x8C02)` and local constant pointer aliases such as `char* vdpwa = (char*)0x8C02; *vdpwa = ...`. It fuses `addr & 0xFF` into `SWPB` + `MOVB @>8C02`, and `((addr & 0xFF00) >> 8) | 0x40` into `ORI >4000` + `MOVB @>8C02`. This avoids the generic `&`/`>>`/`|` expression tree for hand-written VDP address port setup while preserving the existing `fc_vdp_set_address_write` built-in path.
+    **VDP address-write idiom recognition:** `FunctionEmitter` now recognizes expression-statement assignments to `*((char*)0x8C02)` and local constant pointer aliases such as `char* vdpwa = (char*)0x8C02; *vdpwa = ...`. It fuses `addr & 0xFF` into `SWPB` + `MOVB @>8C02`, and `((addr & 0xFF00) >> 8) | 0x40` into `ORI >4000` + `MOVB @>8C02`. This avoids the generic `&`/`>>`/`|` expression tree for hand-written VDP address port setup while preserving the existing `vdp_set_address_write` built-in path.
 
     **Byte-extract combine:** High-byte extraction expressions such as `((x & 0xFF00) >> 8) | 0x40` now lower to `SWPB` + `ANDI >00FF` + `ORI`, and low-byte masks `x & 0xFF` lower directly to `ANDI >00FF`. The R14 callee-save pre-scan recognizes these fused expressions so it does not reserve/save R14 for byte-extract-only functions.
 
@@ -371,17 +371,17 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 
   - **Phase 10: Extended built-ins and FC API.** Three additions:
 
-    **VDP built-in functions:** Seven `fc_vdp_*` functions emit inline TMS9900 instructions instead of making FC API calls:
-    - `fc_vdp_set_address(addr)` sets the VDP address for reading (LSB then MSB written to `0x8C02`).
-    - `fc_vdp_set_address_write(addr)` sets the VDP address for writing (LSB then MSB|0x40 written to `0x8C02`).
-    - `fc_vdp_set_register(reg, val)` sets a VDP write-only register (writes `val` then `reg|0x80` to `0x8C02`).
-    - `fc_vdp_write_byte(val)` writes a byte to the VDP write-data port (`0x8C00`).
-    - `fc_vdp_read_byte()` reads a byte from the VDP read-data port (`0x8800`) into the return register.
-    - `fc_vdp_write_bytes(count, src)` writes `count` bytes from `src` to VDPWD via an inlined `MOVB *R2+,@0x8C00` + `DEC R1` / `JNE` loop.
-    - `fc_vdp_read_bytes(count, dst)` reads `count` bytes from VDPRD into `dst` via an inlined `MOVB @0x8800,R3` + `MOVB R3,*R2+` + `DEC R1` / `JNE` loop.
+    **VDP built-in functions:** Seven `vdp_*` functions emit inline TMS9900 instructions instead of making FC API calls:
+    - `vdp_set_address(addr)` sets the VDP address for reading (LSB then MSB written to `0x8C02`).
+    - `vdp_set_address_write(addr)` sets the VDP address for writing (LSB then MSB|0x40 written to `0x8C02`).
+    - `vdp_set_register(reg, val)` sets a VDP write-only register (writes `val` then `reg|0x80` to `0x8C02`).
+    - `vdp_write_byte(val)` writes a byte to the VDP write-data port (`0x8C00`).
+    - `vdp_read_byte()` reads a byte from the VDP read-data port (`0x8800`) into the return register.
+    - `vdp_write_bytes(count, src)` writes `count` bytes from `src` to VDPWD via an inlined `MOVB *R2+,@0x8C00` + `DEC R1` / `JNE` loop.
+    - `vdp_read_bytes(count, dst)` reads `count` bytes from VDPRD into `dst` via an inlined `MOVB @0x8800,R3` + `MOVB R3,*R2+` + `DEC R1` / `JNE` loop.
     - Registered as built-in functions in `SemanticAnalyzer`, `IrLowerer`, and `Tms9900CodeGenerator`. Uses `SWPB`/`MOVB`/`ORI` sequences matching the TMS9900 `MOVB` semantics (high-byte source for writes, low-byte + zero-extend for reads).
 
-    **CRU rename:** `cru_set`, `cru_clear`, `cru_test`, `cru_write`, `cru_read` renamed to `fc_cru_set`, `fc_cru_clear`, `fc_cru_test`, `fc_cru_write`, `fc_cru_read` to follow the `fc_*` naming convention. All references updated in SemanticAnalyzer, IrLowerer, Tms9900CodeGenerator, and tests.
+    **CRU rename:** `cru_set`, `cru_clear`, `cru_test`, `cru_write`, `cru_read` renamed to `cru_set`, `cru_clear`, `cru_test`, `cru_write`, `cru_read` to follow the `*` naming convention. All references updated in SemanticAnalyzer, IrLowerer, Tms9900CodeGenerator, and tests.
 
     **kscan.h built-in enums:** New `KscanConstants.java` registers 80+ keyboard scan constants as compile-time enum values, covering KSCAN register addresses, scan modes, joystick values, and all KEY_* and KEY_FCTN_*/KEY_CTRL_* key codes from `fcsdk/kscan.h`.
 
@@ -741,7 +741,7 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 
 - **Phase 7 item 7 complete** — `extern` keyword removed from the language. All FC APIs from `fc_api_signatures.txt` are now automatically available without requiring users to write `extern` declarations. Lexer: removed `extern` from keywords. AST: removed `isExtern` field from `FunctionDeclaration` and `VariableDeclaration`. Parser: removed extern parsing. SemanticAnalyzer: auto-declares all supported FC APIs at analysis start; rejects user declarations that match FC API names. IrLowerer: auto-creates external `FunctionIr` entries for all FC APIs. All example `.xfc` files updated to remove extern declarations. All tests updated. `docs/language-grammar.md` updated to remove extern from keywords and grammar.
 
-- **Phase 7 item 13 complete** — CRU built-in functions added for TMS9900 CRU address space access. Five built-ins: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB` (returns bool), `cru_write(bit, count, value)` → `LDCR`, `cru_read(bit, count)` → `STCR` (returns int). Bit offset must be compile-time constant 0-255. Count must be compile-time constant 1-16. SemanticAnalyzer validates constant arguments and ranges. Code generator emits native CRU instructions directly. Heap runtime functions (`fc_cc_malloc`, `fc_cc_calloc`, `fc_cc_free`) also declared as built-ins. Added sema validation tests and codegen tests for all five CRU functions.
+- **Phase 7 item 13 complete** — CRU built-in functions added for TMS9900 CRU address space access. Five built-ins: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB` (returns bool), `cru_write(bit, count, value)` → `LDCR`, `cru_read(bit, count)` → `STCR` (returns int). Bit offset must be compile-time constant 0-255. Count must be compile-time constant 1-16. SemanticAnalyzer validates constant arguments and ranges. Code generator emits native CRU instructions directly. Heap runtime functions (`cc_malloc`, `cc_calloc`, `cc_free`) also declared as built-ins. Added sema validation tests and codegen tests for all five CRU functions.
 
 ### 2026-05-27
 
@@ -763,7 +763,7 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 
 ### 2026-05-24
 
-- **New: Automatic function splitting across SAMS banks.** When a function exceeds the available code space in a single SAMS bank (8 KB), the compiler now automatically splits it into head+continuation pieces. Each non-last piece ends with `BL @<cont_name>`, which the existing cross-bank trampoline mechanism converts to a stub: the stub switches SAMS banks via the FC SAMS trampoline at `>2004` and jumps to the continuation. The tail piece shares the same frame layout (saved by the head's prologue), so its epilogue restores the **original caller's** return address from the frame and returns directly to the caller — not through the stub. This correctly handles SAMS bank switching for both the forward jump and the eventual return. Split points are chosen at instruction boundaries with no cross-boundary branches. Continuation functions use `$$cont`-suffixed names. `fc_main` is always placed first in bank 0 to guarantee space. Added test `splitsOversizedMainIntoContinuationFunctions` verifying multi-bank output and continuation jump. All 130 tests pass.
+- **New: Automatic function splitting across SAMS banks.** When a function exceeds the available code space in a single SAMS bank (8 KB), the compiler now automatically splits it into head+continuation pieces. Each non-last piece ends with `BL @<cont_name>`, which the existing cross-bank trampoline mechanism converts to a stub: the stub switches SAMS banks via the FC SAMS trampoline at `>2004` and jumps to the continuation. The tail piece shares the same frame layout (saved by the head's prologue), so its epilogue restores the **original caller's** return address from the frame and returns directly to the caller — not through the stub. This correctly handles SAMS bank switching for both the forward jump and the eventual return. Split points are chosen at instruction boundaries with no cross-boundary branches. Continuation functions use `$$cont`-suffixed names. `main` is always placed first in bank 0 to guarantee space. Added test `splitsOversizedMainIntoContinuationFunctions` verifying multi-bank output and continuation jump. All 130 tests pass.
 
 ### 2026-05-24
 
@@ -791,7 +791,7 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 - **Multi-bank test** (`CompilerPipelineTest.forcedBankAssignmentCreatesCrossBankTrampolineStubs`) compiles a source with `helper` forced to bank 1, then verifies: `samsPageCount = 4` (2 banks), `helper` is in bank 1, a `$$stub_b0_helper` trampoline stub exists in bank 0, and the binary has 2 banks in the output.
 - Additional tests: `forcedBankToZeroWithEntryWrapperInZero` (forcing to bank 0 works), `unknownFunctionBankForceThrows` (unknown function name gives `IllegalArgumentException`).
 - Added `compileExampleCrossbankForce` Gradle task to build `crossbank.fc` with `--bank helper:1` as a convenience.
-- **Bug fix: Cross-bank trampoline bank encoding was wrong.** The trampoline data words used `0x6000 | (bankId << 1)` (e.g., bank 1 → `0x6002`) instead of plain bank integers (`0`, `1`). The FC SAMS trampoline at `>2004` expects the 3-word data structure `{target_bank, return_bank, func_addr}` with plain bank IDs, matching the `FC_SAMS_VOIDBANKED` macro convention in `fcmd/fcsdk/fc_api.h`. Fixed by removing the `0x6000 | (bankId << 1)` encoding and writing raw bank IDs. This caused CROSSBNK to fail at runtime — bank switching would map incorrect SAMS pages, so `helper`'s `fc_tputs` call was never reached.
+- **Bug fix: Cross-bank trampoline bank encoding was wrong.** The trampoline data words used `0x6000 | (bankId << 1)` (e.g., bank 1 → `0x6002`) instead of plain bank integers (`0`, `1`). The FC SAMS trampoline at `>2004` expects the 3-word data structure `{target_bank, return_bank, func_addr}` with plain bank IDs, matching the `FC_SAMS_VOIDBANKED` macro convention in `fcmd/fcsdk/api.h`. Fixed by removing the `0x6000 | (bankId << 1)` encoding and writing raw bank IDs. This caused CROSSBNK to fail at runtime — bank switching would map incorrect SAMS pages, so `helper`'s `tputs` call was never reached.
 - All 109 tests pass.
 
 - **Phase 4 complete.** All five samples (`hello`, `args`, `counter`, `globals`, `execdemo`) have been compiled and validated under Force Command in MAME emulation.
@@ -800,7 +800,7 @@ Reason: MAME emulation of `counter.fc` showed R1=0 at the return point instead o
 
 ### 2026-05-10
 
-- Replaced `fc_api.lst` with `fc_api_signatures.txt` as the FC API metadata source. The new format includes ordinal, return type, function name, parameter types, and an `UNSUPPORTED` flag for APIs that use structs or function pointers not yet available in the language.
+- Replaced `api.lst` with `fc_api_signatures.txt` as the FC API metadata source. The new format includes ordinal, return type, function name, parameter types, and an `UNSUPPORTED` flag for APIs that use structs or function pointers not yet available in the language.
 Reason: the compiler now validates extern declarations against known FC API signatures, catching return type mismatches, wrong parameter types, and wrong parameter counts at compile time.
 
 - Added `ApiRegistry.isKnown()` for non-throwing API name checks and updated `ApiSymbol` to carry return type, parameter types, and unsupported status.
@@ -809,10 +809,10 @@ Reason: semantic analysis needs to distinguish known FC APIs from arbitrary exte
 - Added semantic validation of extern function declarations against known FC API signatures. The compiler now emits errors for return type mismatches, parameter type mismatches, parameter count mismatches, and use of unsupported FC APIs.
 Reason: previously the compiler accepted any extern declaration verbatim, which could produce silent ABI mismatches at runtime if the user's declaration differed from the actual FC API.
 
-- Added `ApiRegistryTest` with focused tests for signature loading, name lookup (with and without `fc_` prefix), unsupported API detection, and signature description formatting. Added semantic analyzer tests for FC API validation error messages and acceptance of correct declarations.
+- Added `ApiRegistryTest` with focused tests for signature loading, name lookup (with and without `` prefix), unsupported API detection, and signature description formatting. Added semantic analyzer tests for FC API validation error messages and acceptance of correct declarations.
 Reason: the new validation surface needs explicit test coverage for each error path.
 
-- Updated all existing tests and example programs to use correct FC API signatures (e.g. `extern void fc_tputs(char*)` instead of `extern int fc_tputs(char*)`).
+- Updated all existing tests and example programs to use correct FC API signatures (e.g. `extern void tputs(char*)` instead of `extern int tputs(char*)`).
 Reason: the new validation catches these mismatches, so the test suite and examples must match the actual FC API contract.
 
 - Added test-only API entry `eight_args` to `fc_api_signatures.txt` for the 8-argument code generation test.
@@ -906,7 +906,7 @@ Important ABI locations:
 
 Relevant files:
 
-- `../fcmd/example/gcc/fcsdk/fc_api.h`
+- `../fcmd/example/gcc/fcsdk/api.h`
 - `../fcmd/example/gcc/fcsdk/fc.ld`
 - `../fcmd/b0_runext.c`
 - `../fcmd/b0_fc_api.c`
@@ -1047,18 +1047,18 @@ The compiler-generated startup stub owns the loader-facing ABI. User code stays 
 
 ## FC API Integration
 
-Do not try to parse `../fcmd/example/gcc/fcsdk/fc_api.h` in version 1.
+Do not try to parse `../fcmd/example/gcc/fcsdk/api.h` in version 1.
 
 Instead:
 
 - treat `src/main/resources/fc_api_signatures.txt` as the source of truth
 - generate compiler-side API metadata from that list
-- keep accepting both bare API names like `tputs` and source-level names like `fc_tputs`
+- keep accepting both bare API names like `tputs` and source-level names like `tputs`
 - lower `extern` calls to native external-call sites or compiler-generated call veneers
 
 Why:
 
-- `fc_api.h` is macro-heavy and tied to the GCC/native environment
+- `api.h` is macro-heavy and tied to the GCC/native environment
 - `fc_api_signatures.txt` is much easier to consume deterministically and includes full type metadata
 - the list order already acts as the ABI source in the surrounding toolchain
 
@@ -1085,7 +1085,7 @@ Later add:
 - For heap handles (32-bit), the compiler calls `__deref_handle` in the argument push sequence and passes the resident 16-bit address directly. Compile-time error if a single FC API call receives >2 handle arguments (enforced by the 2-window LRU limit).
 - The compiler statically knows which pointers are always-resident (globals, stack addresses) and which are heap handles (`malloc`/`calloc` return values).
 - Lower API call arguments through `R1-R7` first, with stack overflow arguments handled by the compiler ABI once that part of the call sequence is finalized.
-- The explicit far-data helper `fc_cc_deref_handle` handles paging transparently. The compiler emits `MOV @0x2036, R2; BL *R2` before accessing any heap pointer (loading the helper address from FC's fixed data pointer at 0x2036).
+- The explicit far-data helper `cc_deref_handle` handles paging transparently. The compiler emits `MOV @0x2036, R2; BL *R2` before accessing any heap pointer (loading the helper address from FC's fixed data pointer at 0x2036).
 
 ## Executable Format Produced By The Compiler
 
@@ -1274,7 +1274,7 @@ Deliverables:
 
 Success criteria:
 
-- a compiled `hello` program can call `fc_tputs` and return cleanly to Force Command
+- a compiled `hello` program can call `tputs` and return cleanly to Force Command
 
 ### Phase 5: Executable Packer Migration
 
@@ -1430,11 +1430,11 @@ Mitigation:
 
 ## Recommended First Demo Programs
 
-- `hello`: print text via `fc_tputs`
+- `hello`: print text via `tputs`
 - `args`: echo the command-line string
 - `counter`: integer math and loops
 - `globals`: read and write file-scope storage
-- `execdemo`: call `fc_exec`
+- `execdemo`: call `exec`
 
 ## Immediate Next Step
 
@@ -1455,7 +1455,7 @@ Local codebase:
 - `../fcmd/example/gcc/hello/README.md`
 - `../fcmd/example/gcc/samshello/README.md`
 - `../fcmd/example/gcc/samshello/linkfile`
-- `../fcmd/example/gcc/fcsdk/fc_api.h`
+- `../fcmd/example/gcc/fcsdk/api.h`
 - `../fcmd/example/gcc/fcsdk/fc.ld`
 - `../fcmd/example/gcc/virgil/tifiles.h`
 

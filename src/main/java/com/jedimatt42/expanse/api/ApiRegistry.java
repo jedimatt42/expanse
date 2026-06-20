@@ -25,9 +25,6 @@ public final class ApiRegistry {
 
     public ApiSymbol lookup(String name) {
         ApiSymbol symbol = symbolsByName.get(name);
-        if (symbol == null && name.startsWith("fc_")) {
-            symbol = symbolsByName.get(name.substring(3));
-        }
         if (symbol == null) {
             throw new IllegalArgumentException("Unknown FC API symbol: " + name);
         }
@@ -35,13 +32,7 @@ public final class ApiRegistry {
     }
 
     public boolean isKnown(String name) {
-        if (symbolsByName.containsKey(name)) {
-            return true;
-        }
-        if (name.startsWith("fc_") && symbolsByName.containsKey(name.substring(3))) {
-            return true;
-        }
-        return false;
+        return symbolsByName.containsKey(name);
     }
 
     private Map<String, ApiSymbol> loadSymbols() {
@@ -61,7 +52,6 @@ public final class ApiRegistry {
 
                 ApiSymbol symbol = parseSignatureLine(trimmed);
                 symbols.put(symbol.name(), symbol);
-                symbols.put("fc_" + symbol.name(), symbol);
             }
         } catch (IOException exception) {
             throw new IllegalStateException("Failed to load FC API signatures", exception);
