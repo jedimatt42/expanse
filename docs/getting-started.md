@@ -1,0 +1,87 @@
+# Getting Started
+
+## What is Expanse?
+
+Expanse for ForceCommand is a C-like language that compiles directly to native
+TMS9900 machine code for the TI-99/4A home computer. Programs run under the
+Force Command environment and can call Force Command APIs for terminal I/O,
+file access, graphics, speech synthesis, networking, and more.
+
+## System Requirements
+
+- A TI-99/4A emulator (such as MAME) or real hardware with Force Command to run
+  the compiled programs.
+
+## Installing the Compiler
+
+The Expanse compiler is distributed as a single native executable.
+
+- **Linux / macOS:** Place the `expanse` binary somewhere in your `PATH`.
+- **Windows:** Place `expanse.exe` somewhere in your `PATH`.
+
+## Compiling a Program
+
+```sh
+expanse hello.xfc --output HELLO
+```
+
+The compiler reads `hello.xfc` and writes a TIFILES `PROGRAM` file named
+`HELLO` that you can load on your TI-99/4A.
+
+Use `--raw` to write a raw executable binary instead:
+
+```sh
+expanse hello.xfc --output HELLO.raw --raw
+```
+
+Use `--dump` to also write a disassembly dump:
+
+```sh
+expanse hello.xfc --output HELLO --dump hello.dump
+```
+
+Use `--bank` to pin a function to a specific SAMS bank:
+
+```sh
+expanse game.xfc --output GAME --bank draw_scene:1
+```
+
+## Output Files
+
+By default the compiler writes a single file:
+
+| File | Description |
+|------|-------------|
+| `PROGRAM` (TIFILES) | A TIFILES-format file you can transfer to your TI-99/4A. |
+
+Add `--raw` to write a raw executable image instead (no TIFILES header).
+Add `--dump <dumpfile>` to also produce a disassembly dump for debugging.
+
+## Hello World
+
+```c
+int main(char* args) {
+    fc_term_puts("Hello, TI-99/4A!\n");
+    return 0;
+}
+```
+
+Save as `hello.xfc` and compile:
+
+```sh
+expanse hello.xfc --output HELLO
+```
+
+Transfer the `HELLO` file to your emulator or real hardware and run it from the
+Force Command prompt.
+
+## CLI Reference
+
+```
+expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--bank <function>:<bankId>]...
+```
+
+- `--output <file>`: Output file path (required).
+- `--raw`: Write raw executable instead of TIFILES PROGRAM.
+- `--dump <dumpfile>`: Write disassembly dump to file.
+- `--bank <function>:<bankId>`: Force a function into a specific SAMS bank (repeatable).

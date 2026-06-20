@@ -63,12 +63,29 @@ Because `assemble` depends on `nativeCompile`, a full assemble build also requir
 | `execplan-compiler.md` | Working implementation plan and decision log for the project. |
 | `editors/vscode/` | [VS Code extension](editors/vscode/README.md) for syntax highlighting, snippets, and language configuration. |
 
-## Documentation Inventory
+## Programmer Documentation
 
-- [`docs/architecture.md`](docs/architecture.md): Compiler architecture, pipeline stages, and native packaging flow.
-- [`docs/language-grammar.md`](docs/language-grammar.md): The source language grammar and version 1 language constraints.
-- [`docs/tms9900-abi.md`](docs/tms9900-abi.md): Current ABI baseline for generated native code under Force Command.
-- [`docs/tms9900.md`](docs/tms9900.md): TMS9900 instruction and encoding reference used by the backend.
+The language and API reference is in `docs/` as Markdown source files. Build
+the HTML or PDF output with:
+
+```sh
+./gradlew renderDocsHtml        # HTML site → build/docs/html/
+./gradlew renderDocsPdf         # PDF       → build/docs/latex/
+./gradlew renderDocsAll         # Both formats
+```
+
+The Sphinx-based build creates a Python virtualenv under `build/docs/venv/` and
+installs dependencies automatically (Python 3 and pip are required on the host).
+
+### Online Pages
+
+- [`docs/getting-started.md`](docs/getting-started.md): Compiler setup, first program, CLI usage.
+- [`docs/language-reference.md`](docs/language-reference.md): Lexical structure, type system, expressions, statements.
+- [`docs/data-and-memory.md`](docs/data-and-memory.md): Types, arrays, pointers, structs/unions, handles, funcptr, sizeof, casts.
+- [`docs/force-command-api.md`](docs/force-command-api.md): All FC API functions, call conventions, predefined struct types.
+- [`docs/speech-vocabulary.md`](docs/speech-vocabulary.md): Predefined `VOCAB_*` constants for the speech synthesizer.
+
+Internal design documentation is maintained in `internal-docs/`.
 
 ## Related Project Notes
 

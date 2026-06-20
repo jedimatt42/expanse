@@ -23,13 +23,13 @@ Expanse for ForceCommand (`expanse`) — a Java cross-compiler that compiles the
 ## CLI Usage
 
 ```sh
-expanse compile <source.xfc> <output-program> [output-bin] [--bank <function>:<bankId>]...
-expanse dump-module <source.xfc> [--bank <function>:<bankId>]...
+expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--bank <function>:<bankId>]...
 ```
 
-- `compile` writes a TIFILES PROGRAM file and a raw `.bin` executable image.
-- `dump-module` prints the native TMS9900 module (functions, imports, code) to stdout — use for debugging backend output.
-- `--bank` forces a function into a specific SAMS bank (repeatable).
+- `--output <file>` is required. By default writes a TIFILES PROGRAM file.
+- `--raw` writes a raw executable image instead of TIFILES.
+- `--dump <dumpfile>` writes a disassembly dump for debugging.
+- `--bank <function>:<bankId>` forces a function into a specific SAMS bank (repeatable).
 - Entry point: `com.jedimatt42.expanse.Main`
 
 ## Compiler Pipeline

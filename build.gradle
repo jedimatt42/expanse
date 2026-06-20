@@ -66,15 +66,13 @@ def exampleCompileTasks = exampleSources.files.collect { source ->
         inputs.file(source)
         outputs.files(
             outputDir.map { it.file(tiName) },
-            outputDir.map { it.file(tiName + '.bin') },
             outputDir.map { it.file(tiName + '.dump') }
         )
         doFirst {
             outputDir.get().asFile.mkdirs()
         }
-        args 'compile', source.path, outputDir.map { it.file(tiName).asFile.path }.get(),
-             outputDir.map { it.file(tiName + '.bin').asFile.path }.get(),
-             outputDir.map { it.file(tiName + '.dump').asFile.path }.get()
+        args source.path, '--output', outputDir.map { it.file(tiName).asFile.path }.get(),
+             '--dump', outputDir.map { it.file(tiName + '.dump').asFile.path }.get()
     }
 }
 
@@ -87,114 +85,63 @@ tasks.register('compileExamples') {
     dependsOn exampleCompileTasks
 }
 
-// ---- Documentation via pandoc ----
+// ---- Documentation via Sphinx ----
 
-def docSources = fileTree(dir: 'docs', include: '*.md')
+def docsDir = file('docs')
+def docsVenv = layout.buildDirectory.dir('docs/venv').get().asFile
+def docsHtml = layout.buildDirectory.dir('docs/html').get().asFile
 
-static def titleFromFilename(String name) {
-    name.replaceAll(/[-]/, ' ').split(' ').collect { it.capitalize() }.join(' ')
-}
-
-def toTaskSuffix(name) {
-    name.replaceAll(/[^A-Za-z0-9]/, '_').capitalize()
-}
-
-def htmlOutputDir = layout.buildDirectory.dir('docs/html')
-
-// Per-file pandoc HTML conversion tasks
-def htmlDocTasks = docSources.files.collect { source ->
-    def baseName = source.name - '.md'
-    def title = titleFromFilename(baseName)
-    def taskName = "renderDocHtml${toTaskSuffix(baseName)}"
-
-    tasks.register(taskName, Exec) {
-        group = 'documentation'
-        description = "Converts ${source.name} to HTML."
-        commandLine 'pandoc',
-            source.path,
-            '--to', 'html5',
-            '--standalone',
-            '--metadata', "title=$title",
-            '--output', htmlOutputDir.map { it.file("${baseName}.html").asFile.path }.get()
-        inputs.file(source)
-        outputs.file(htmlOutputDir.map { it.file("${baseName}.html") })
-        doFirst {
-            htmlOutputDir.get().asFile.mkdirs()
-        }
+// Create the Sphinx venv
+tasks.register('createDocsVenv', Exec) {
+    group = 'documentation'
+    description = 'Creates a Python virtualenv for Sphinx doc builds.'
+    outputs.dir(docsVenv)
+    commandLine('python3', '-m', 'venv', docsVenv.path)
+    doFirst {
+        docsVenv.mkdirs()
     }
 }
 
-// Index page generation
-tasks.register('renderDocIndex') {
+// Install Sphinx and MyST into the venv
+tasks.register('installDocsRequirements', Exec) {
     group = 'documentation'
-    description = 'Generates build/docs/index.html linking to all doc pages.'
-    dependsOn htmlDocTasks
-    outputs.file(layout.buildDirectory.file('docs/index.html'))
+    description = 'Installs Sphinx and dependencies into the docs venv.'
+    dependsOn tasks.named('createDocsVenv')
+    inputs.file(file('docs/requirements.txt'))
 
-    doLast {
-        def outputDir = layout.buildDirectory.dir('docs').get().asFile
-        def pages = docSources.files.collect { source ->
-            def baseName = source.name - '.md'
-            def title = titleFromFilename(baseName)
-            [name: baseName, title: title]
-        }.sort { it.name }
+    def sphinxPython = new File(docsVenv, 'bin/python3')
+    commandLine(sphinxPython.path, '-m', 'pip', 'install',
+        '-r', file('docs/requirements.txt').path)
+}
 
-        def indexFile = new File(outputDir, 'index.html')
-        indexFile.withWriter { w ->
-            w.writeLine('<!DOCTYPE html>')
-            w.writeLine('<html lang="en">')
-            w.writeLine('<head>')
-            w.writeLine('<meta charset="UTF-8">')
-            w.writeLine('<meta name="viewport" content="width=device-width, initial-scale=1">')
-            w.writeLine('<title>Expanse Documentation</title>')
-            w.writeLine('<style>')
-            w.writeLine('body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; }')
-            w.writeLine('a { color: #2563eb; text-decoration: none; }')
-            w.writeLine('a:hover { text-decoration: underline; }')
-            w.writeLine('</style>')
-            w.writeLine('</head>')
-            w.writeLine('<body>')
-            w.writeLine('<h1>Expanse Documentation</h1>')
-            w.writeLine('<ul>')
-            pages.each { page ->
-                w.writeLine("<li><a href=\"html/${page.name}.html\">${page.title}</a></li>")
-            }
-            w.writeLine('</ul>')
-            w.writeLine('</body>')
-            w.writeLine('</html>')
-        }
+// Generate HTML docs via Sphinx
+tasks.register('renderDocsHtml', Exec) {
+    group = 'documentation'
+    description = 'Converts docs/*.md to a Sphinx HTML site.'
+    dependsOn tasks.named('installDocsRequirements')
+    inputs.dir(docsDir)
+    outputs.dir(docsHtml)
 
-        logger.lifecycle "Generated index at ${indexFile}"
+    def sphinxBuild = new File(docsVenv, 'bin/sphinx-build')
+    commandLine(sphinxBuild.path, '-b', 'html', docsDir.path, docsHtml.path)
+    doFirst {
+        docsHtml.mkdirs()
     }
 }
 
-// Aggregate HTML doc task
-tasks.register('renderDocsHtml') {
-    group = 'documentation'
-    description = 'Converts all docs/*.md to standalone HTML and generates index.'
-    dependsOn htmlDocTasks + tasks.named('renderDocIndex')
-}
-
-// PDF generation (single Exec task)
+// Generate PDF docs via Sphinx LaTeX builder
 tasks.register('renderDocsPdf', Exec) {
     group = 'documentation'
-    description = 'Converts docs/*.md to a single PDF using pandoc.'
-    dependsOn htmlDocTasks
-    inputs.files(docSources)
-    outputs.file(layout.buildDirectory.file('docs/expanse-docs.pdf'))
+    description = 'Converts docs/*.md to a single PDF via Sphinx LaTeX.'
+    dependsOn tasks.named('installDocsRequirements')
+    inputs.dir(docsDir)
+    outputs.file(layout.buildDirectory.file('docs/latex/expanse-for-forcecommand.pdf'))
 
-    def outputFile = layout.buildDirectory.file('docs/expanse-docs.pdf').get().asFile
-    def sources = docSources.files.sort { it.name }.collect { it.path }
-
-    commandLine 'pandoc',
-        *sources,
-        '--pdf-engine=xelatex',
-        '--metadata', 'title=Expanse Documentation',
-        '--toc',
-        '--output', outputFile.path
-
+    def sphinxBuild = new File(docsVenv, 'bin/sphinx-build')
+    def docsBuildDir = layout.buildDirectory.dir('docs').get().asFile
+    commandLine(sphinxBuild.path, '-M', 'latexpdf', docsDir.path, docsBuildDir.path)
     doFirst {
-        outputFile.parentFile.mkdirs()
+        new File(docsBuildDir, 'latex').mkdirs()
     }
 }
 
