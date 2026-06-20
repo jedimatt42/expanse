@@ -38,7 +38,7 @@ Double-quoted string: `"hello"`. Same escape sequences as char literals.
 ## Keywords
 
 ```
-int  char  bool  void  handle  funcptr
+int  char  bool  void  double  handle  funcptr
 if  else  while  for  return  break  continue
 struct  union  enum  typedef  sizeof
 switch  case  default
@@ -55,6 +55,7 @@ true  false
 | `char` | 1 byte | 8-bit unsigned character, promoted to `int` in expressions |
 | `bool` | 2 bytes | Boolean, represented as `0` or `1` |
 | `void` | 0 bytes | No value (function return type only) |
+| `double` | 8 bytes | TI radix-100 real number (see [Data and Memory](data-and-memory)) |
 | `handle` | 4 bytes | 32-bit SAMS heap descriptor (see [Data and Memory](data-and-memory)) |
 | `funcptr` | 4 bytes | 32-bit function pointer `{bank, address}` (see [Data and Memory](data-and-memory)) |
 
@@ -176,8 +177,6 @@ Parameters are passed by value in registers `R1`-`R7` (internal calls) or
 
 ### Ternary / Conditional
 
-The ternary `? :` operator is **not** included in version 1.
-
 ## Statements
 
 ```ebnf
@@ -267,14 +266,3 @@ return expr;   // non-void function
 - Enum constants are typed as `int` and produce immediate values in generated
   code (no storage allocated).
 - `case` values must be integer constant expressions (may use enum constants).
-
-## Not In Version 1
-
-- Variadic functions
-- Floating-point types (`double` is a token but not functional)
-- Preprocessor / macros
-- `goto`
-- Function pointers as data (assigning/calling through funcptr is deferred)
-- Ternary (`? :`) operator
-- Wide character support
-- Threading or interrupts

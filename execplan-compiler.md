@@ -105,10 +105,13 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [ ] `examples/lvl2.xfc` — FC level-2 device I/O API tests (`lvl2_input`, `lvl2_output`, `lvl2_protect`, `lvl2_rename`, `lvl2_setdir`, `lvl2_mkdir`, `lvl2_rmdir`, `lvl2_sector_read`, `lvl2_sector_write`, `lvl2_format`).
 - [ ] `examples/list.xfc` — FC linked-list API tests (`list_init`, `list_push`, `list_pop`, `list_get`).
 
-### Phase 8: Optional Language Features
+### Phase 8: Possible Future Work
 
 - [ ] Variadic function parameters (`...`).
-- [ ] `union` as a standalone type (member access is implemented; full type-system support deferred).
+- [ ] Ternary (`? :`) operator.
+- [ ] Pointer subtraction.
+- [ ] Generic `void*` pointer type.
+- [ ] Bitfields.
 
 ### Phase 9: Optimization Layer
 
@@ -985,36 +988,26 @@ Version 1 should avoid a full register allocator. Start with:
 - Prefer a fully materialized load image in version 1 so initialized data already exists in memory when execution begins.
 - Keep file-scope initialization simple enough that the startup stub does not need a general-purpose constructor system.
 
-## Language v1
+## Non-Goals (Permanently Out Of Scope)
 
-### Included In v1
+The following features will never be implemented. Public documentation should
+not reference them.
 
-- file-scope functions
-- file-scope globals
-- `int`, `char`, `void`, `bool`
-- pointer types
-- arrays that fit in the directly addressable native memory model
-- string literals
-- `if`, `else`, `while`, `for`, `return`
-- unary and binary arithmetic including bitwise operators (`&`, `|`, `^`, `<<`, `>>`, `~`)
-- `++`/`--` (pre/post increment and decrement)
-- comparisons
-- function calls
-- `enum` constants
-
-### Explicitly Deferred From v1
-
-- preprocessor macros
-- variadic functions
-- function pointers
-- `struct` and `union`
+- preprocessor / macros
+- `goto` and labels
 - 32-bit integer arithmetic and wider scalar ABI support
-- floating point, likely via Force Command high-speed ROM routines
-- bitfields
-- `switch`
-- non-constant file-scope initializers that require startup code execution
-  (Note: far/heap pointers via 32-bit handles are no longer deferred — see Phase 6)
+- non-constant file-scope initializers requiring startup constructor execution
 - full C compatibility
+
+## Possible Future Work
+
+These features are not implemented but could be added later.
+
+- variadic functions (`...`)
+- ternary (`? :`) operator
+- pointer subtraction
+- generic `void*` pointer type
+- bitfields
 
 ### Recommended Source Entry Model
 

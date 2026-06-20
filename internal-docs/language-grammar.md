@@ -479,8 +479,10 @@ primary-expression =
 - `break` exits the nearest `while`, `for`, or `switch`
 - `continue` advances the nearest `while` or `for`
 
-## Not In Version 1
+## Possible Future Work
 
 - variadic functions
-- floating point
-- preprocessor macros
+- ternary (`? :`) operator
+- pointer subtraction
+- generic `void*` pointer type
+- bitfields

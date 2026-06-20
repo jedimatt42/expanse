@@ -8,6 +8,7 @@
 | `char` | 1 byte | 1 | 8-bit unsigned |
 | `bool` | 2 bytes | 2 | `0` or `1` |
 | pointer (`int*`, `char*`, etc.) | 2 bytes | 2 | Native 16-bit CPU address |
+| `double` | 8 bytes | 2 | TI radix-100 real number |
 | `handle` | 4 bytes | 2 | SAMS heap descriptor (2 words) |
 | `funcptr` | 4 bytes | 2 | `{bank, address}` (2 words) |
 
@@ -53,8 +54,6 @@ int* p = &x;
   `n * sizeof(*p)` bytes.
 - The `&` operator takes the address of an lvalue.
 - The `*` operator dereferences a pointer.
-- Pointer subtraction is **not** included in version 1.
-- `void*` is not a generic pointer type in version 1.
 
 ## Structs
 
@@ -164,10 +163,10 @@ funcptr<void(int)> callback;       // typed function pointer
 
 A bare `funcptr` is equivalent to `funcptr<void(void)>`. Function-to-pointer
 decay occurs when a function name is used in a value context (assignment,
-argument passing).
-
-Calling functions through `funcptr` is deferred in version 1. The type exists
-for FC API compatibility and callback parameters.
+argument passing). Indirect calls through a `funcptr` use the SAMS trampoline
+for cross-bank dispatch. Passing an Expanse function as a callback to an FC API
+that expects a `funcptr` parameter generates an adapter stub that saves/restores
+the code window mapping.
 
 ## Sizeof Operator
 
@@ -202,5 +201,7 @@ Supported conversions:
 | `bool` → `int`/`char` | No-op (already `0` or `1`) |
 | `int` ↔ pointer | No-op (same 16-bit width) |
 | `char` ↔ pointer | Truncate or zero-extend, then treat as address |
+| `double` → `int` | Truncate via `__fixdfsi` helper |
+| `int` → `double` | Promote via `__floatsidf` helper |
 
 Casts to `void` or array types are errors.

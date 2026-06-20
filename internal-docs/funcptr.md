@@ -25,8 +25,8 @@ Funcptr literal values (from function‑to‑pointer decay, e.g. `f = add` or
 
 ```
 $$fptr_data_add:
-    data 0           ; bank (always 0 in v1, all code in bank 0)
-    data 0xA056      ; function address in code window
+    data BANK_ID     ; SAMS bank containing the function's code
+    data FUNC_ADDR   ; function address in code window
 ```
 
 This avoids the stack‑interleaving problem that occurs when a 4‑byte funcptr
@@ -220,12 +220,12 @@ recursively.
 
 ---
 
-## Callback Adapters (Not Yet Implemented)
+## Callback Adapters
 
 When an Expanse function's address is passed to an FC API that expects a
-callback (e.g. `fc_term_set_identify_hook(myCb)`), the FC API stores the 16‑bit
-address and calls it later. At call‑back time, the SAMS code window
-(`0xA000‑0xBFFF`) may show any bank — not necessarily the callback's bank.
+callback (e.g. `fc_term_set_identify_hook(myCb)`), the compiler generates a
+callback adapter stub in the data section. At call‑back time, the SAMS code
+window (`0xA000‑0xBFFF`) may show any bank — not necessarily the callback's bank.
 
 A **callback adapter** is a small piece of code that:
 1. Saves the current code window SAMS mapper state
@@ -324,7 +324,7 @@ B   *R11
 | `sizeof(funcptr<void(int)>)` | 4 |
 | Comparison | `cb1 == cb2` — compares both words |
 | Passing funcptr as arg | Address of `$$fptr_data_<name>` constant (2 bytes, standard push/pop) |
-| Passing funcptr to FC API | Requires callback adapter (not yet implemented) |
+| Passing funcptr to FC API | Compiler generates callback adapter stub in data section |
 | Return funcptr from function | Stack‑allocated literal, returned as address (like handle) |
 | Funcptr param in callee | Frame stores 16‑bit pointer to funcptr data; param deref uses double indirection |
 | dataTotalSize grows | 4 bytes per referenced funcptr function |

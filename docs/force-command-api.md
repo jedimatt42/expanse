@@ -61,6 +61,7 @@ The `fc_` prefix is the recommended style for clarity.
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
+| `fc_dsr_ea5_load` | `int dsr_ea5_load(struct DeviceServiceRoutine*, char*)` | Load EA5 program from DSR |
 | `fc_dsr_find` | `struct DeviceServiceRoutine* dsr_find(char* name, int unit)` | Find a DSR |
 | `fc_dsr_open` | `int dsr_open(struct DeviceServiceRoutine*, struct PAB*, char*, int, int)` | Open a file |
 | `fc_dsr_close` | `int dsr_close(struct DeviceServiceRoutine*, struct PAB*)` | Close a file |
@@ -144,6 +145,7 @@ The `fc_` prefix is the recommended style for clarity.
 | `fc_str_last_index_of` | `int str_last_index_of(char*, int, int)` | Last index of character |
 | `fc_str_startswith` | `int str_startswith(char*, char*)` | Prefix test |
 | `fc_str_endswith` | `int str_endswith(char*, char*)` | Suffix test |
+| `fc_str_from_float` | `char* str_from_float(double)` | Double to string |
 | `fc_str_from_basic` | `int str_from_basic(char*, char*)` | TI-BASIC string to C string |
 | `fc_str_set` | `void str_set(char*, int, int)` | Set character at index |
 | `fc_str_token_next` | `char* str_token_next(char*, char*, int)` | Get next token |
@@ -197,7 +199,7 @@ The `fc_` prefix is the recommended style for clarity.
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `fc_sockbuf_init` | `void sockbuf_init(struct SocketBuffer*, int, char*)` | Init socket buffer |
+| `fc_sockbuf_init` | `void sockbuf_init(struct SocketBuffer*, int, int)` | Init socket buffer |
 | `fc_sockbuf_readline` | `char* sockbuf_readline(struct SocketBuffer*)` | Read line |
 | `fc_sockbuf_readstream` | `int sockbuf_readstream(struct SocketBuffer*, char*, int)` | Read stream |
 
@@ -436,5 +438,6 @@ calls. These include:
   `fc_vdp_set_register`, `fc_vdp_write_byte`, `fc_vdp_read_byte`,
   `fc_vdp_write_bytes`, `fc_vdp_read_bytes`
 
-These functions produce no external call and execute in a few cycles. Their
-signatures match the corresponding FC API signatures in the table above.
+These functions produce no external call and execute in a few cycles. CRU
+operations use the TMS9900's CRU instructions (`SBO`, `SBZ`, `TB`, `LDCR`,
+`STCR`). VDP operations emit direct VDP register and VRAM access instructions.

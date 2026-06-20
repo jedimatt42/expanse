@@ -88,12 +88,11 @@ These rules are the starting point for version 1 generated code.
 - The frame pointer (R9) is callee-saved in GCC convention so no save/restore is needed around FC API dispatch. R0-R8 are caller-saved and may be clobbered — the compiler uses R8 as a scratch register and does not rely on it across the call boundary. R12-R15 need not be preserved: they are callee-saved registers in GCC convention and FCMD's BLWP usage always restores via RTWP.
 - For `handle`-typed arguments, the compiler calls `__deref_handle` (dispatch at `0x2036`) on each handle during the argument push sequence and passes the resident 16-bit data address instead of the handle struct address. A compile-time error is raised if a single FC API call receives more than 2 `handle` arguments, enforced by the 2-slot SAMS heap LRU limit (heap windows at `0xE000` and `0xF000`). Non-handle arguments are passed normally.
 
-## Deferred ABI Extensions
+## Unresolved ABI Questions
 
 - 32-bit register-resident values should use adjacent registers when this feature is added.
 - A 32-bit return value should use `R1:R2`.
 - This adjacent-register rule matches the general TMS9900 pattern used by instructions such as `MPY`.
-- Floating-point support is deferred and is expected to integrate with the high-speed ROM routines available through Force Command.
 - 32-bit argument and return rules when wider scalar support is added
 - non-scalar return-value rules
 - any future outgoing-stack-argument convention once calls beyond the current register-only limit are implemented

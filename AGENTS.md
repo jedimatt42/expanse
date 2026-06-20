@@ -13,7 +13,7 @@ Expanse for ForceCommand (`expanse`) — a Java cross-compiler that compiles the
 ./gradlew nativeCompile     # Build native executable via GraalVM Native Image
 ./gradlew assemble          # Alias for nativeCompile (depends on it)
 ./gradlew compileExamples           # Compile examples/*.xfc -> build/examples/
-./gradlew compileExampleCrossbankForce  # Compile crossbank.xfc with helper forced to bank 1
+
 ```
 
 **Toolchain:** Java 21 (declared in toolchain), Gradle 9.4.1 (wrapper). No standalone Gradle needed.
@@ -52,7 +52,7 @@ Key package boundaries:
 
 | Register | Role |
 |----------|------|
-| R8 | Frame pointer |
+| R9 | Frame pointer |
 | R10 | Stack pointer |
 | R1-R7 | Argument registers (internal calls); FC API imports may also use R8 |
 | R1 | 16-bit return value |
@@ -60,14 +60,12 @@ Key package boundaries:
 
 - `int` is 16-bit signed. `char` is 8-bit. `bool` is 16-bit (0 or 1).
 - Pointers are native 16-bit CPU addresses.
-- Frame: `0(R8)` = saved caller FP; params at positive offsets; locals follow.
+- Frame: `0(R9)` = saved caller FP; params at positive offsets; locals follow.
 - Startup stub saves/restores R2-R9 + R11 around `main`.
 
-## Language v1 Scope
+## Language Scope
 
-**Included:** `int`/`char`/`bool`/`void`, pointers, arrays, string literals, `if`/`else`/`while`/`for`/`return`/`break`/`continue`, unary/binary arithmetic, comparisons, function calls, `extern` for FC APIs, compound assignments (`+=`, `-=`, etc.), `&&`/`||`, `++`/`--` (pre/post increment and decrement).
-
-**Deferred:** `struct`/`union`/`enum`/`typedef`, `switch`, `goto`, function pointers, variadic functions, floating point, preprocessor, casts.
+**Included:** `int`/`char`/`bool`/`void`/`double`, pointers, arrays, string literals, `struct`, `union`, `enum`, `typedef`, `funcptr`, `handle`, `if`/`else`/`while`/`for`/`return`/`break`/`continue`/`switch`/`case`/`default`, unary/binary arithmetic, comparisons, function calls (direct and indirect), compound assignments (`+=`, `-=`, etc.), `&&`/`||`, `++`/`--` (pre/post increment and decrement), `sizeof`, casts, FC API imports (auto-generated, no `extern` keyword needed).
 
 ## Test Structure
 
@@ -86,10 +84,10 @@ Tests are per-package under `src/test/java/com/jedimatt42/expanse/`:
 | File | Purpose |
 |------|---------|
 | `execplan-compiler.md` | Living plan, decision log, change log — **source of truth for pending work** |
-| `docs/architecture.md` | Pipeline stages, component responsibilities, host/target boundary |
-| `docs/language-grammar.md` | Full EBNF grammar and semantic rules |
-| `docs/tms9900-abi.md` | ABI baseline — **update before changing calling convention** |
-| `docs/tms9900.md` | TMS9900 instruction/encoding reference |
+| `internal-docs/architecture.md` | Pipeline stages, component responsibilities, host/target boundary |
+| `internal-docs/language-grammar.md` | Full EBNF grammar and semantic rules |
+| `internal-docs/tms9900-abi.md` | ABI baseline — **update before changing calling convention** |
+| `internal-docs/tms9900.md` | TMS9900 instruction/encoding reference |
 
 ## Gotchas
 
