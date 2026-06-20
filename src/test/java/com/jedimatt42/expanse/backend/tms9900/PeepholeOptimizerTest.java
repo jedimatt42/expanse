@@ -41,6 +41,10 @@ class PeepholeOptimizerTest {
         return 0xA000 | (dst << 6) | src;
     }
 
+    private static int div(int src, int dst) {
+        return 0x3C00 | (dst << 6) | src;
+    }
+
     private static int s(int src, int dst) {
         return 0x6000 | (dst << 6) | src;
     }
@@ -191,6 +195,31 @@ class PeepholeOptimizerTest {
 
         // MOV should NOT be eliminated (R1 is read by A R5,R1)
         assertEquals(mov(4, 1), words.get(0));
+    }
+
+    @Test
+    void divKeepsDestinationRegisterPairLive() {
+        List<Integer> words = new ArrayList<>(List.of(
+            mov(4, 2),  // low word of dividend
+            clr(1),     // high word of dividend
+            div(8, 1),  // divides R1:R2 by R8
+            mov(2, 1)   // modulo result reads remainder from R2
+        ));
+        List<Tms9900CodeGenerator.InstructionSeed> seeds = new ArrayList<>(List.of(
+            seed(0, 1, "MOV"),
+            seed(1, 1, "CLR"),
+            seed(2, 1, "DIV"),
+            seed(3, 1, "MOV")
+        ));
+        Map<Integer, Integer> labels = new HashMap<>();
+        List<Tms9900CodeGenerator.Patch> patches = new ArrayList<>();
+
+        PeepholeOptimizer.optimize(words, seeds, labels, patches);
+
+        assertEquals(mov(4, 2), words.get(0));
+        assertEquals(clr(1), words.get(1));
+        assertEquals(div(8, 1), words.get(2));
+        assertEquals(mov(2, 1), words.get(3));
     }
 
     // ── Test: MOV chain collapse (copy prop + dead elimination) ───────
