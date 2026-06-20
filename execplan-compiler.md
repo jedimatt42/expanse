@@ -231,6 +231,24 @@ The following passes are needed to lower patterns like `examples/mouse.xfc`'s `v
 - [x] Re-run examples after the register allocator is enabled.
 - [x] Emulator validation after the register allocator is enabled.
 
+### Phase 13: More observable optimizations with registers
+
+- [x] Utilize MOV @variable, R1 when value fits. Currently we see instructions emitted that follow this sequence to load the value of a variable into R1:
+
+```asm
+  LI R1, variable
+  MOV *R1, R8
+  MOV R8, R1
+```
+
+This could be written as: 
+
+```asm
+  MOV @variable, R1
+```
+
+- [ ] Use callee preserved register for fc_api address. We are often loading 0x2000 into R8 for the purpose of the BL *R8 dispatch to the fc_api. If R8 was traded for a register known to be preserved by callees, then that state could be reused.
+
 ## Confirmed Decisions
 
 - The compiler itself should be written in Java.

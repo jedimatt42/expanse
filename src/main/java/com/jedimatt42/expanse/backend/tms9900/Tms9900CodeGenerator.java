@@ -4533,6 +4533,24 @@ public final class Tms9900CodeGenerator {
                 loadFromFrame(parameterStorageType(reference.type()), parameterOffsets.get(reference.name()));
                 return;
             }
+            if (reference.kind() == ReferenceKind.GLOBAL) {
+                int dataPage = globalDataPage(reference.name());
+                if (dataPage >= RESIDENT_DATA_PAGE_COUNT && dataPage != currentMappedPage) {
+                    emitAddress(reference);
+                    builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+                    emitLoadFromAddress(reference.type(), REG_SCRATCH, REG_RESULT);
+                } else if (isByteSized(reference.type())) {
+                    builder.emit(Asm.movb(Asm.sym(reference.name()), Asm.r(REG_RESULT)), null);
+                    builder.emit(Asm.srl(REG_RESULT, 8), null);
+                } else if (isDouble(reference.type())) {
+                    emitAddress(reference);
+                    builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
+                    emitLoadFromAddress(reference.type(), REG_SCRATCH, REG_RESULT);
+                } else {
+                    builder.emit(Asm.mov(Asm.sym(reference.name()), Asm.r(REG_RESULT)), null);
+                }
+                return;
+            }
             emitAddress(reference);
             builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
             emitLoadFromAddress(reference.type(), REG_SCRATCH, REG_RESULT);
