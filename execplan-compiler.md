@@ -195,7 +195,7 @@ arbitrary instruction sequences, and subsumes all previously deferred peephole i
       `InstructionSeed` list + adjusted label offsets.
 - [x] Integration: call `optimize()` in `FunctionBuilder.finalize()` before patch resolution.
 - [x] Testing: unit tests in `PeepholeOptimizerTest` for each rewrite rule.
-- [ ] Emulator validation: verify all examples produce the same output under MAME.
+- [x] Emulator validation: verify all examples produce the same output under MAME.
 
 ### Phase 10: Extending built-ins and the FC API
 

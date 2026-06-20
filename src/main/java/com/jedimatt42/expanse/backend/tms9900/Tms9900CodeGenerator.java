@@ -5079,6 +5079,7 @@ public final class Tms9900CodeGenerator {
 
         private int nextLabelId;
         private int entryOffset;
+        private boolean optimized;
 
         private FunctionBuilder(String name, int parameterCount, int localCount) {
             this.name = name;
@@ -5087,6 +5088,7 @@ public final class Tms9900CodeGenerator {
         }
 
         private int byteLength() {
+            optimize();
             return words.size() * 2;
         }
 
@@ -5102,9 +5104,18 @@ public final class Tms9900CodeGenerator {
             if (statement.encoded().words().isEmpty()) {
                 return;
             }
+            optimized = false;
             int start = words.size();
             appendEncoded(start, statement.encoded());
             instructions.add(new InstructionSeed(start * 2, words.size() - start, statement.mnemonic(), statement.operands(), comment));
+        }
+
+        private void optimize() {
+            if (optimized) {
+                return;
+            }
+            PeepholeOptimizer.optimize(words, instructions, labels, patches);
+            optimized = true;
         }
 
         private void appendEncoded(int start, Tms9900Assembler.EncodedInstruction encoded) {
@@ -5117,7 +5128,7 @@ public final class Tms9900CodeGenerator {
         private record LongBranchFixup(int wordIndex, int targetAddress, String mnemonic) {}
 
         private FinalizedFunction finalize(Map<String, Integer> symbolAddresses) {
-            PeepholeOptimizer.optimize(words, instructions, labels, patches);
+            optimize();
 
             int[] resolved = words.stream().mapToInt(Integer::intValue).toArray();
             int baseAddress = symbolAddresses.getOrDefault(name, 0xA008);

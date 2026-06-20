@@ -590,6 +590,34 @@ class Tms9900CodeGeneratorTest {
         assertEquals(0x00, data[doubleOffset + 7] & 0xFF);
     }
 
+    @Test
+    void packedFunctionBytesStartAtRecordedEntryOffsetsAfterCompaction() {
+        Tms9900Module module = generate(
+            "int main(char* args) { fc_term_puts(\"x\"); return helper(); } "
+                + "int helper() { return 7; }"
+        );
+
+        for (Tms9900Module.NativeFunction function : module.functions()) {
+            if (function.instructions().isEmpty()) {
+                continue;
+            }
+            byte[] bankBytes = module.banks().stream()
+                .filter(bank -> bank.bankId() == function.bankId())
+                .findFirst()
+                .orElseThrow()
+                .bytes();
+            List<Integer> firstInstructionWords = function.instructions().get(0).words();
+            int entryOffset = function.entryOffset();
+            for (int i = 0; i < firstInstructionWords.size(); i++) {
+                int expected = firstInstructionWords.get(i) & 0xFFFF;
+                int actual = ((bankBytes[entryOffset + i * 2] & 0xFF) << 8)
+                    | (bankBytes[entryOffset + i * 2 + 1] & 0xFF);
+                assertEquals(expected, actual,
+                    function.name() + " first instruction word " + i + " should be at entry offset");
+            }
+        }
+    }
+
     private Tms9900Module generate(String source) {
         TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.xfc", source)));
         ModuleIr ir = analyzer.analyze(unit);
