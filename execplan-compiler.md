@@ -285,9 +285,17 @@ Place read-only data (string literals, pattern data, const arrays) in the functi
 
 #### Phase 14b: Allow function-local pattern data (follow-up)
 
-- [ ] **Parser:** Allow `pattern { ... }` initializer in local variable declarations. Currently `parseInitializer()` is only called from global declaration context. Handle `pattern` keyword in local initializer positions.
-- [ ] **Semantic analyzer:** Allow `PatternInitializer` for local variables. Currently `analyzeInitializer()` only checks array type — no changes needed beyond making the parser reachable.
-- [ ] **IR/Codegen:** For a local `char sprite[8] = pattern { ... }` that is read-only (no writes), emit the pattern data in the code bank and treat the variable as an address-constant pointing into the bank. Same mechanism as string literals in Phase 14a.
+- [x] **Parser:** `parseInitializer()` already handles `pattern` keyword in all contexts (global and local) — no restrictions.
+- [x] **Semantic analyzer:** `analyzeInitializer()` already handles `PatternInitializer` for all variable declarations — only checks array type.
+- [x] **IR/Codegen:** For a local `char sprite[8] = pattern { ... }`, the pattern data is emitted in the code bank and the variable is treated as an address-constant pointing into the bank (same mechanism as Phase 14a string literals).
+  - Added `codePagePatternEncoded` / `codePagePatternOwner` maps tracking pattern data.
+  - Added `patternLocalNames` set in `FunctionEmitter` to identify read-only pattern locals.
+  - `emitStatement()` / `emitForInitializer()` handle `PatternInitializerIr` by registering the data for code-bank emission (no stack allocation or init code).
+  - `emitReferenceAddress()` emits `LI R1, $pat$<name>` instead of `R9+offset` for pattern locals.
+  - `storeLValue()` / `emitAssignment()` reject writes to pattern locals with a clear error.
+  - Pattern data is included in bank size accounting during `assignBanks()`.
+  - Pattern bytes are emitted at end of bank (after code-page literals) alongside Phase 14a string literals.
+  - All 258 tests pass + 3 new PatternLocalTest tests.
 
 #### Phase 14c: `const` keyword (future)
 
@@ -353,7 +361,8 @@ Place read-only data (string literals, pattern data, const arrays) in the functi
 - Fixed a comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation`: the `<`, `<=`, `>`, `>=` dispatch entries used the wrong TMS9900 branch mnemonics. Because `C R1,R2` computes `right - left` (R1=right, R2=left from `emitBinary`), `JLT` tests `right < left`, but `<` needs `left < right`. Fixed by swapping to the correct opposite condition: `<` → `JGT`, `<=` → `JHE`, `>` → `JLT`, `>=` → `JLE`.
 - Phase 10 is complete. Seven `vdp_*` built-in VDP functions emit inline TMS9900 sequences. CRU built-ins renamed to `cru_*` to follow the FC API naming convention. All kscan.h constants are available as built-in enum constants. All 243 tests pass.
 - Phase 12 registerized expression/call lowering is implemented for safe scalar call arguments and simple binary operands. Peephole removals now compact instruction streams instead of leaving `JMP $+2` placeholders.
-- Phase 14a is complete. Function-local string literals referenced by a single function are inferred as code-page data and placed in the function's code bank at `0xA000-0xBFFF` instead of the data section at `0xC000+`. Literals shared across functions or referenced by global initializers stay in the data section. All 258 tests pass.
+- Phase 14a is complete. Function-local string literals referenced by a single function are inferred as code-page data and placed in the function's code bank at `0xA000-0xBFFF` instead of the data section at `0xC000+`. Literals shared across functions or referenced by global initializers stay in the data section.
+- Phase 14b is complete. Function-local `pattern` initializers emit their data in the code bank (same mechanism as Phase 14a). Pattern locals are read-only at compile time — writes are rejected. The front-end (parser, sema, IR) already supported pattern initializers in all contexts; only the code generator needed changes. All 261 tests pass.
 
 ## Working Agreement
 
@@ -428,6 +437,12 @@ Place read-only data (string literals, pattern data, const arrays) in the functi
     **Results:** All 258 tests pass, all 14 examples compile. Code-page literals now appear at `0xA000-0xBFFF` addresses in disassembly, annotated by bank in the dump output.
 
     **Files:** `Tms9900CodeGenerator.java`, `Tms9900Module.java`, `Tms9900ModuleDumper.java`, test files.
+
+  - **Phase 14b: Function-local pattern data implemented.** Local `char a[N] = pattern { ... }` declarations now emit pattern data in the code bank (same Phase 14a mechanism) and treat the variable as an address-constant. Writes to pattern locals are rejected at compile time.
+
+    **Changes:** Extended the Phase 14a mechanism with `codePagePatternEncoded`/`codePagePatternOwner` maps and `patternLocalNames` tracking in `FunctionEmitter`. `emitStatement()` and `emitForInitializer()` handle `PatternInitializerIr` by registering bytes for code-bank emission instead of allocating stack space. `emitReferenceAddress()` emits `LI R1, $pat$<name>` for pattern locals. `storeLValue()` and `emitAssignment()` reject writes with `"Cannot assign to pattern-initialized local (read-only)"`. Pattern data is included in bank size accounting during `assignBanks()` and emitted at end of bank after code-page literals. Three new `PatternLocalTest` tests cover compilation, data-section exclusion, and write rejection.
+
+    **Files:** `Tms9900CodeGenerator.java`, `PatternLocalTest.java` (new test).
 
   - **Phase 14 plan: Code-page const data.** Replaced the one-line Phase 14 placeholder with a three-sub-phase plan for placing read-only data in code banks:
     - **Phase 14a (immediate):** Infer placement for function-local string literals — no `const` keyword needed. Track literal→function ownership during scanning, classify literals as code-page candidates (single-function, not global-init-referenced), account for literal sizes during bank fitting, emit at end of bank after trampoline data, resolve addresses in the `0xA000-0xBFFF` range. Multi-bank and global-init-referenced literals fall back to the data section.

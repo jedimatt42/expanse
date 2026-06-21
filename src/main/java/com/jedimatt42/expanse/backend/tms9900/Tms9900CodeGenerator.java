@@ -92,6 +92,10 @@ public final class Tms9900CodeGenerator {
     // Tracking for code-page literal placement (Phase 14a)
     private final Map<String, Set<String>> literalFunctionUsers = new HashMap<>();
     private final Set<String> literalReferencedByGlobalInit = new HashSet<>();
+
+    // Tracking for code-page pattern data (Phase 14b)
+    private final Map<String, byte[]> codePagePatternEncoded = new LinkedHashMap<>();
+    private final Map<String, String> codePagePatternOwner = new LinkedHashMap<>();
     private static final IrType CHAR_TYPE = new IrType("char", 0, List.of());
     private static final IrType DOUBLE_TYPE = new IrType("double", 0, List.of());
 
@@ -132,6 +136,8 @@ public final class Tms9900CodeGenerator {
 
         literalFunctionUsers.clear();
         literalReferencedByGlobalInit.clear();
+        codePagePatternEncoded.clear();
+        codePagePatternOwner.clear();
 
         for (FunctionIr function : module.functions()) {
             functionsByName.put(function.name(), function);
@@ -286,7 +292,7 @@ public final class Tms9900CodeGenerator {
 
         allBuilders = splitOversizedFunctions(allBuilders);
 
-        // Compute per-function code-page literal sizes for bank packing (Phase 14a)
+        // Compute per-function code-page literal sizes for bank packing (Phase 14a, 14b)
         Map<String, Integer> functionCodePageLiteralSizes = new HashMap<>();
         Map<String, byte[]> codePageLiteralEncoded = new HashMap<>();
         for (LiteralPool.Entry entry : literalPool.entries()) {
@@ -297,6 +303,10 @@ public final class Tms9900CodeGenerator {
                 codePageLiteralEncoded.put(sym, encoded);
                 functionCodePageLiteralSizes.merge(owner, encoded.length, Integer::sum);
             }
+        }
+        for (Map.Entry<String, byte[]> entry : codePagePatternEncoded.entrySet()) {
+            String owner = codePagePatternOwner.get(entry.getKey());
+            functionCodePageLiteralSizes.merge(owner, entry.getValue().length, Integer::sum);
         }
 
         Map<String, Integer> functionBankMap = assignBanks(allBuilders, forcedBanks, functionCodePageLiteralSizes);
@@ -423,6 +433,7 @@ public final class Tms9900CodeGenerator {
 
         Map<Integer, Integer> trampDataBaseOffsets = new HashMap<>();
         Map<Integer, Map<String, Integer>> codePageLiteralBankOffsets = new HashMap<>();
+        Map<Integer, Map<String, Integer>> codePagePatternBankOffsets = new HashMap<>();
         for (int bankId = 0; bankId <= maxBankId; bankId++) {
             List<FunctionBuilder> builders = bankedFunctions.getOrDefault(bankId, List.of());
             int totalFuncBytes = builders.stream().mapToInt(FunctionBuilder::byteLength).sum();
@@ -432,7 +443,7 @@ public final class Tms9900CodeGenerator {
             int trampDataSize = trampEntriesByBank.getOrDefault(bankId, List.of()).size() * 6;
             int limit = bankId == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE : SAMS_BANK_SIZE;
 
-            // Compute code-page literal space for this bank and set symbol addresses (Phase 14a)
+            // Compute code-page literal + pattern space for this bank and set symbol addresses (Phase 14a, 14b)
             int codePageLiteralTotal = 0;
             Map<String, Integer> bankLiteralOffsets = new LinkedHashMap<>();
             for (String sym : codePageLiteralSymbols) {
@@ -447,9 +458,26 @@ public final class Tms9900CodeGenerator {
                 }
             }
             codePageLiteralBankOffsets.put(bankId, bankLiteralOffsets);
+            int codePageAndPatternTotal = codePageLiteralTotal;
 
-            if (totalFuncBytes + trampDataSize + codePageLiteralTotal > limit) {
-                throw new IllegalStateException("Bank " + bankId + " overflow: " + totalFuncBytes + " bytes of code + " + trampDataSize + " bytes of trampoline data + " + codePageLiteralTotal + " bytes of code-page literals exceeds " + limit);
+            // Phase 14b: add pattern data offsets after code-page literals
+            Map<String, Integer> bankPatternOffsets = new LinkedHashMap<>();
+            for (Map.Entry<String, byte[]> entry : codePagePatternEncoded.entrySet()) {
+                String sym = entry.getKey();
+                String owner = codePagePatternOwner.get(sym);
+                int patBank = functionBankMap.getOrDefault(owner, 0);
+                if (patBank == bankId) {
+                    int patOff = trampDataBaseOffset + trampDataSize + codePageAndPatternTotal;
+                    bankPatternOffsets.put(sym, patOff);
+                    int address = Tms9900Module.bankBaseAddress(bankId) + patOff;
+                    symbolAddresses.put(sym, address);
+                    codePageAndPatternTotal += entry.getValue().length;
+                }
+            }
+            codePagePatternBankOffsets.put(bankId, bankPatternOffsets);
+
+            if (totalFuncBytes + trampDataSize + codePageAndPatternTotal > limit) {
+                throw new IllegalStateException("Bank " + bankId + " overflow: " + totalFuncBytes + " bytes of code + " + trampDataSize + " bytes of trampoline data + " + codePageAndPatternTotal + " bytes of code-page literals/patterns exceeds " + limit);
             }
 
             List<TrampolineEntry> bankEntries = trampEntriesByBank.getOrDefault(bankId, List.of());
@@ -535,7 +563,12 @@ public final class Tms9900CodeGenerator {
             for (Map.Entry<String, Integer> e : bankLitOffsets.entrySet()) {
                 bankLitTotal += codePageLiteralEncoded.get(e.getKey()).length;
             }
-            byte[] bankBytes = new byte[funcBytesTotal + trampDataSize + bankLitTotal];
+            Map<String, Integer> bankPatOffsets = codePagePatternBankOffsets.getOrDefault(bankId, Map.of());
+            int bankPatTotal = 0;
+            for (Map.Entry<String, Integer> e : bankPatOffsets.entrySet()) {
+                bankPatTotal += codePagePatternEncoded.get(e.getKey()).length;
+            }
+            byte[] bankBytes = new byte[funcBytesTotal + trampDataSize + bankLitTotal + bankPatTotal];
             int bankOffset = 0;
             for (FunctionBuilder builder : bankedFunctions.getOrDefault(bankId, List.of())) {
                 FinalizedFunction finalized = builder.finalize(symbolAddresses);
@@ -580,6 +613,15 @@ public final class Tms9900CodeGenerator {
                         break;
                     }
                 }
+            }
+            // Write code-page pattern bytes (Phase 14b)
+            for (Map.Entry<String, Integer> e : bankPatOffsets.entrySet()) {
+                String sym = e.getKey();
+                int patOff = e.getValue();
+                byte[] encoded = codePagePatternEncoded.get(sym);
+                System.arraycopy(encoded, 0, bankBytes, patOff, encoded.length);
+                int address = Tms9900Module.bankBaseAddress(bankId) + patOff;
+                symbolAddresses.put(sym, address);
             }
             banks.add(new Tms9900Module.BankText(bankId, bankBytes));
         }
@@ -1702,6 +1744,10 @@ public final class Tms9900CodeGenerator {
         return "$lit$" + Integer.toHexString(lexeme.hashCode());
     }
 
+    private static String patternSymbol(String varName) {
+        return "$pat$" + varName;
+    }
+
     private static String dataPageSamsSymbol(int dataPageId) {
         return "$$samsPage_" + dataPageId;
     }
@@ -1787,6 +1833,7 @@ public final class Tms9900CodeGenerator {
         private final Map<String, Integer> variableRegisters = new LinkedHashMap<>();
         private final Map<String, Integer> constantLocalValues = new HashMap<>();
         private final Set<String> addressTakenVars = new HashSet<>();
+        private final Set<String> patternLocalNames = new HashSet<>();
         private final Deque<Label> breakStack = new ArrayDeque<>();
         private final Deque<Label> continueStack = new ArrayDeque<>();
         private final Deque<SwitchDispatch> switchStack = new ArrayDeque<>();
@@ -2802,6 +2849,12 @@ public final class Tms9900CodeGenerator {
                 if (declaration.initializer() instanceof ExpressionInitializerIr expressionInitializer) {
                     emitExpression(expressionInitializer.expression());
                     storeLValue(new ReferenceIr(declaration.name(), ReferenceKind.LOCAL, declaration.type()), declaration.type());
+                } else if (declaration.initializer() instanceof PatternInitializerIr patternInitializer) {
+                    // Phase 14b: emit pattern data in code bank, treat variable as const address
+                    String sym = patternSymbol(declaration.name());
+                    codePagePatternEncoded.put(sym, patternInitializer.data());
+                    codePagePatternOwner.put(sym, function.name());
+                    patternLocalNames.add(declaration.name());
                 } else if (declaration.initializer() != null) {
                     throw new UnsupportedOperationException("Non-scalar local initializers are not yet supported");
                 }
@@ -2879,6 +2932,11 @@ public final class Tms9900CodeGenerator {
                     if (declaration.initializer() instanceof ExpressionInitializerIr expressionInitializer) {
                         emitExpression(expressionInitializer.expression());
                         storeLValue(new ReferenceIr(declaration.name(), ReferenceKind.LOCAL, declaration.type()), declaration.type());
+                    } else if (declaration.initializer() instanceof PatternInitializerIr patternInitializer) {
+                        String sym = patternSymbol(declaration.name());
+                        codePagePatternEncoded.put(sym, patternInitializer.data());
+                        codePagePatternOwner.put(sym, function.name());
+                        patternLocalNames.add(declaration.name());
                     } else if (declaration.initializer() != null) {
                         throw new UnsupportedOperationException("Non-scalar local initializers are not yet supported");
                     }
@@ -4167,8 +4225,27 @@ public final class Tms9900CodeGenerator {
             builder.mark(endLabel);
         }
 
+        private boolean isPatternLocalTarget(ExpressionIr expr) {
+            if (expr instanceof ReferenceIr ref && ref.kind() == ReferenceKind.LOCAL) {
+                return patternLocalNames.contains(ref.name());
+            }
+            if (expr instanceof IndexIr idx) {
+                return isPatternLocalTarget(idx.target());
+            }
+            if (expr instanceof MemberAccessIr ma) {
+                return isPatternLocalTarget(ma.target());
+            }
+            if (expr instanceof UnaryIr unary && unary.operator().equals("*")) {
+                return isPatternLocalTarget(unary.operand());
+            }
+            return false;
+        }
+
         private void emitAssignment(AssignmentIr assignment) {
             IrType targetType = lvalueType(assignment.target());
+            if (isPatternLocalTarget(assignment.target())) {
+                throw new UnsupportedOperationException("Cannot assign to pattern-initialized local (read-only)");
+            }
             if (isFuncPtr(targetType)) {
                 emitAddress(assignment.target());
                 pushResult();
@@ -4229,6 +4306,12 @@ public final class Tms9900CodeGenerator {
                 emitStoreToAddress(targetType, REG_SCRATCH, REG_RESULT);
                 popInto(REG_FRAME);
                 return;
+            }
+            if (assignment.operator().equals("=")
+                && assignment.target() instanceof ReferenceIr ref
+                && ref.kind() == ReferenceKind.LOCAL
+                && patternLocalNames.contains(ref.name())) {
+                throw new UnsupportedOperationException("Cannot assign to pattern-initialized local '" + ref.name() + "' (read-only)");
             }
             if (assignment.operator().equals("=")
                 && assignment.target() instanceof ReferenceIr ref
@@ -4807,6 +4890,9 @@ public final class Tms9900CodeGenerator {
             }
             if (target instanceof ReferenceIr ref) {
                 if (ref.kind() == ReferenceKind.LOCAL) {
+                    if (patternLocalNames.contains(ref.name())) {
+                        throw new UnsupportedOperationException("Cannot assign to pattern-initialized local '" + ref.name() + "' (read-only)");
+                    }
                     Integer reg = variableRegisters.get(ref.name());
                     if (reg != null) {
                         builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(reg)), null);
@@ -4869,8 +4955,12 @@ public final class Tms9900CodeGenerator {
         private void emitReferenceAddress(ReferenceIr reference) {
             switch (reference.kind()) {
                 case LOCAL -> {
-                    builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.r(REG_RESULT)), null);
-                    builder.emit(Asm.ai(REG_RESULT, localOffsets.get(reference.name())), null);
+                    if (patternLocalNames.contains(reference.name())) {
+                        builder.emit(Asm.li(REG_RESULT, patternSymbol(reference.name())), null);
+                    } else {
+                        builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.r(REG_RESULT)), null);
+                        builder.emit(Asm.ai(REG_RESULT, localOffsets.get(reference.name())), null);
+                    }
                 }
                 case PARAMETER -> {
                     builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.r(REG_RESULT)), null);
