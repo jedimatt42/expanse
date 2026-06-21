@@ -100,6 +100,7 @@ public final class Tms9900CodeGenerator {
     private static final int REG_STACK = 10;
     private static final int REG_RETURN = 11;
     private static final int REG_SAMS = 12;
+    private static final int REG_FC_DISPATCH = 13;
     private static final int REG_WORK2 = 14;
     private static final int REG_WORK3 = 15;
     private final ApiRegistry apiRegistry = new ApiRegistry();
@@ -1694,6 +1695,7 @@ public final class Tms9900CodeGenerator {
         private final Set<Integer> calleeSavedUsed = new LinkedHashSet<>();
         private final Map<Integer, Integer> calleeSavedOffsets = new LinkedHashMap<>();
         private int calleeSavedDepth14;
+        private boolean fcDispatchLoaded;
         private static final int[] REG_ALLOC_POOL = {4, 5, 6, 7, 3};
         private int currentMappedPage;
 
@@ -1729,6 +1731,9 @@ public final class Tms9900CodeGenerator {
             }
             if (containsBinaryNeedingTemp(function.body())) {
                 useCalleeSaved(REG_WORK2);
+            }
+            if (containsFcApiCalls(function.body())) {
+                useCalleeSaved(REG_FC_DISPATCH);
             }
 
             // Compute frame layout — only allocate space for referenced parameters
@@ -2134,6 +2139,89 @@ public final class Tms9900CodeGenerator {
             if (init instanceof InitializerListIr list) {
                 for (InitializerIr nested : list.initializers()) {
                     if (initializerNeedsBinaryTemp(nested)) return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean containsFcApiCalls(BlockIr body) {
+            for (StatementIr stmt : body.statements()) {
+                if (statementContainsFcApiCall(stmt)) return true;
+            }
+            return false;
+        }
+
+        private boolean statementContainsFcApiCall(StatementIr stmt) {
+            if (stmt instanceof BlockIr b) return containsFcApiCalls(b);
+            if (stmt instanceof IfIr i) {
+                return expressionContainsFcApiCall(i.condition())
+                    || statementContainsFcApiCall(i.thenBranch())
+                    || (i.elseBranch() != null && statementContainsFcApiCall(i.elseBranch()));
+            }
+            if (stmt instanceof SwitchIr s) {
+                return expressionContainsFcApiCall(s.expression())
+                    || statementContainsFcApiCall(s.body());
+            }
+            if (stmt instanceof CaseIr c) return statementContainsFcApiCall(c.statement());
+            if (stmt instanceof DefaultIr d) return statementContainsFcApiCall(d.statement());
+            if (stmt instanceof WhileIr w) {
+                return expressionContainsFcApiCall(w.condition())
+                    || statementContainsFcApiCall(w.body());
+            }
+            if (stmt instanceof ForIr f) {
+                return (f.condition() != null && expressionContainsFcApiCall(f.condition()))
+                    || (f.update() != null && expressionContainsFcApiCall(f.update()))
+                    || statementContainsFcApiCall(f.body());
+            }
+            if (stmt instanceof ReturnIr r) {
+                return r.expression() != null && expressionContainsFcApiCall(r.expression());
+            }
+            if (stmt instanceof ExpressionStatementIr es) {
+                return expressionContainsFcApiCall(es.expression());
+            }
+            if (stmt instanceof VariableDeclarationStatementIr vds) {
+                for (VariableInitIr v : vds.declarations()) {
+                    if (initializerContainsFcApiCall(v.initializer())) return true;
+                }
+            }
+            return false;
+        }
+
+        private boolean expressionContainsFcApiCall(ExpressionIr expr) {
+            if (expr instanceof CallIr call) {
+                if (importsByName.containsKey(call.functionName())) return true;
+                for (ExpressionIr arg : call.arguments()) {
+                    if (expressionContainsFcApiCall(arg)) return true;
+                }
+                return false;
+            }
+            if (expr instanceof IndirectCallIr ic) {
+                if (expressionContainsFcApiCall(ic.callee())) return true;
+                for (ExpressionIr arg : ic.arguments()) {
+                    if (expressionContainsFcApiCall(arg)) return true;
+                }
+                return false;
+            }
+            if (expr instanceof UnaryIr u) return expressionContainsFcApiCall(u.operand());
+            if (expr instanceof PostfixIr p) return expressionContainsFcApiCall(p.operand());
+            if (expr instanceof BinaryIr b) return expressionContainsFcApiCall(b.left()) || expressionContainsFcApiCall(b.right());
+            if (expr instanceof AssignmentIr a) return expressionContainsFcApiCall(a.target()) || expressionContainsFcApiCall(a.value());
+            if (expr instanceof IndexIr i) return expressionContainsFcApiCall(i.target()) || expressionContainsFcApiCall(i.index());
+            if (expr instanceof MemberAccessIr m) return expressionContainsFcApiCall(m.target());
+            if (expr instanceof CommaIr cm) {
+                for (ExpressionIr e : cm.expressions()) {
+                    if (expressionContainsFcApiCall(e)) return true;
+                }
+            }
+            if (expr instanceof CastIr c) return expressionContainsFcApiCall(c.expression());
+            return false;
+        }
+
+        private boolean initializerContainsFcApiCall(InitializerIr init) {
+            if (init instanceof ExpressionInitializerIr e) return expressionContainsFcApiCall(e.expression());
+            if (init instanceof InitializerListIr list) {
+                for (InitializerIr nested : list.initializers()) {
+                    if (initializerContainsFcApiCall(nested)) return true;
                 }
             }
             return false;
@@ -4236,11 +4324,14 @@ public final class Tms9900CodeGenerator {
                         dispatchReg = REG_FRAME;
                         pushRegister(REG_FRAME);
                     } else {
-                        dispatchReg = REG_SCRATCH;
+                        dispatchReg = REG_FC_DISPATCH;
                     }
                     spillRegisterVars();
                     builder.emit(Asm.li(REG_ORDINAL, importEntry.ordinal()), null);
-                    builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(dispatchReg)), "fc_api dispatch pointer");
+                    if (hasEighthArg || !fcDispatchLoaded) {
+                        builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(dispatchReg)), "fc_api dispatch pointer");
+                        if (!hasEighthArg) fcDispatchLoaded = true;
+                    }
                     builder.emit(Asm.bl(Asm.ind(dispatchReg)), "fc_api");
                     if (hasEighthArg) {
                         popInto(REG_FRAME);
@@ -4304,11 +4395,14 @@ public final class Tms9900CodeGenerator {
                         dispatchReg = REG_FRAME;
                         pushRegister(REG_FRAME);
                     } else {
-                        dispatchReg = REG_SCRATCH;
+                        dispatchReg = REG_FC_DISPATCH;
                     }
                     spillRegisterVars();
                     builder.emit(Asm.li(REG_ORDINAL, importEntry.ordinal()), null);
-                    builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(dispatchReg)), "fc_api dispatch pointer");
+                    if (call.arguments().size() == 8 || !fcDispatchLoaded) {
+                        builder.emit(Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(dispatchReg)), "fc_api dispatch pointer");
+                        if (call.arguments().size() != 8) fcDispatchLoaded = true;
+                    }
                     builder.emit(Asm.bl(Asm.ind(dispatchReg)), "fc_api");
                     if (call.arguments().size() == 8) {
                         popInto(REG_FRAME);

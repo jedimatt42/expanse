@@ -106,9 +106,11 @@ class GoldenValidationTest {
             .orElseThrow();
 
         assertEquals("AI", main.instructions().get(0).mnemonic());
-        assertEquals(List.of("R10", ">FFFA"), main.instructions().get(0).operands());
+        assertEquals(List.of("R10", ">FFF8"), main.instructions().get(0).operands());
         assertEquals("MOV", main.instructions().get(1).mnemonic());
-        assertEquals(List.of("R11", "@>0004(R10)"), main.instructions().get(1).operands());
+        assertEquals(List.of("R13", "@>0002(R10)"), main.instructions().get(1).operands());
+        assertEquals("MOV", main.instructions().get(2).mnemonic());
+        assertEquals(List.of("R11", "@>0006(R10)"), main.instructions().get(2).operands());
     }
 
     @Test
@@ -123,10 +125,12 @@ class GoldenValidationTest {
 
         int size = main.instructions().size();
         // MOV R9,R10 is eliminated and compacted away by copy propagation.
+        assertEquals("MOV", main.instructions().get(size - 5).mnemonic());
+        assertEquals(List.of("@>0002(R9)", "R13"), main.instructions().get(size - 5).operands());
         assertEquals("MOV", main.instructions().get(size - 4).mnemonic());
         assertEquals(List.of("*R10+", "R9"), main.instructions().get(size - 4).operands());
-        assertEquals("INCT", main.instructions().get(size - 3).mnemonic());
-        assertEquals(List.of("R10"), main.instructions().get(size - 3).operands());
+        assertEquals("AI", main.instructions().get(size - 3).mnemonic());
+        assertEquals(List.of("R10", ">0004"), main.instructions().get(size - 3).operands());
         assertEquals("MOV", main.instructions().get(size - 2).mnemonic());
         assertEquals(List.of("*R10+", "R11"), main.instructions().get(size - 2).operands());
         assertEquals("B", main.instructions().get(size - 1).mnemonic());
@@ -284,8 +288,8 @@ class GoldenValidationTest {
         // R9 (frame pointer) is callee-saved by GCC, so it survives FC API dispatch without save/restore
         assertContainsSequence(main, List.of(
             instruction("LI", "R0", ">0001"),
-            instruction("MOV", "@>2000", "R8"),
-            instruction("BL", "*R8")
+            instruction("MOV", "@>2000", "R13"),
+            instruction("BL", "*R13")
         ));
     }
 

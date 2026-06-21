@@ -41,23 +41,25 @@ class Tms9900CodeGeneratorTest {
             .filter(function -> function.name().equals("main"))
             .findFirst()
             .orElseThrow();
-        // param args unused → no param store; local status at offset 2
+        // param args unused → no param store; local status at offset 4
         assertStartsWith(main, List.of(
-            instruction("AI", "R10", ">FFFA"),
-            instruction("MOV", "R11", "@>0004(R10)"),
+            instruction("AI", "R10", ">FFF8"),
+            instruction("MOV", "R13", "@>0002(R10)"),
+            instruction("MOV", "R11", "@>0006(R10)"),
             instruction("MOV", "R9", "*R10"),
             instruction("MOV", "R10", "R9")
         ));
         assertContainsSequence(main, List.of(
             instruction("LI", "R0", ">0001"),
-            instruction("MOV", "@>2000", "R8"),
-            instruction("BL", "*R8")
+            instruction("MOV", "@>2000", "R13"),
+            instruction("BL", "*R13")
         ));
-        // frameSize=4, epilogue skips R11 restore area with INCT R10.
+        // frameSize=6, epilogue skips R11 restore area with AI R10, >0004.
         // MOV R9,R10 is eliminated and compacted away by the peephole optimizer.
         assertEndsWith(main, List.of(
+            instruction("MOV", "@>0002(R9)", "R13"),
             instruction("MOV", "*R10+", "R9"),
-            instruction("INCT", "R10"),
+            instruction("AI", "R10", ">0004"),
             instruction("MOV", "*R10+", "R11"),
             instruction("B", "*R11")
         ));
@@ -740,7 +742,7 @@ class Tms9900CodeGeneratorTest {
     void splitsOversizedMainIntoContinuationFunctions() {
         StringBuilder sb = new StringBuilder();
         sb.append("int main(char* args) {\n");
-        for (int i = 0; i < 700; i++) {
+        for (int i = 0; i < 2000; i++) {
             sb.append("  term_puts(\"x\");\n");
         }
         sb.append("  return 0;\n");

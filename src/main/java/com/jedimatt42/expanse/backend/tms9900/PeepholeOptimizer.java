@@ -73,7 +73,7 @@ public final class PeepholeOptimizer {
                 || mnemonic.equals("AI") || mnemonic.equals("ANDI")
                 || mnemonic.equals("ORI"))) return true;
             if ((mnemonic.equals("BL") || mnemonic.equals("BLWP") || mnemonic.equals("XOP"))
-                && reg >= 1 && reg <= 8) return true;
+                && reg >= 0 && reg <= 8) return true;
             return false;
         }
     }
@@ -469,6 +469,7 @@ public final class PeepholeOptimizer {
             reads.add(STATUS_FLAGS);
         }
         if (inst.mnemonic().equals("BL") || inst.mnemonic().equals("BLWP") || inst.mnemonic().equals("XOP")) {
+            reads.add(0);
             for (int reg = 1; reg <= 8; reg++) {
                 reads.add(reg);
             }

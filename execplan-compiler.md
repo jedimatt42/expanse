@@ -247,7 +247,7 @@ This could be written as:
   MOV @variable, R1
 ```
 
-- [ ] Use callee preserved register for fc_api address. We are often loading 0x2000 into R8 for the purpose of the BL *R8 dispatch to the fc_api. If R8 was traded for a register known to be preserved by callees, then that state could be reused.
+- [x] Use callee preserved register for fc_api address. We are often loading 0x2000 into R8 for the purpose of the BL *R8 dispatch to the fc_api. If R8 was traded for a register known to be preserved by callees, then that state could be reused.
 
 ## Confirmed Decisions
 
