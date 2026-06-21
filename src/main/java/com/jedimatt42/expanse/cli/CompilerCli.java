@@ -2,7 +2,10 @@ package com.jedimatt42.expanse.cli;
 
 import com.jedimatt42.expanse.CompilerPipeline;
 import com.jedimatt42.expanse.backend.tms9900.Tms9900ModuleDumper;
+import com.jedimatt42.expanse.lexer.LexerException;
 import com.jedimatt42.expanse.lexer.SourceFile;
+import com.jedimatt42.expanse.parser.ParserException;
+import com.jedimatt42.expanse.sema.SemanticException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -112,9 +115,22 @@ public final class CompilerCli {
             System.err.println("I/O error: " + exception.getMessage());
             return 1;
         } catch (RuntimeException exception) {
-            System.err.println("compile error: " + exception.getMessage());
+            System.err.println("compile error: " + formattedCompileError(exception));
             return 1;
         }
+    }
+
+    private static String formattedCompileError(RuntimeException exception) {
+        if (exception instanceof LexerException lexerException) {
+            return lexerException.formattedMessage();
+        }
+        if (exception instanceof ParserException parserException) {
+            return parserException.formattedMessage();
+        }
+        if (exception instanceof SemanticException semanticException) {
+            return semanticException.formattedMessage();
+        }
+        return exception.getMessage();
     }
 
     private boolean addBankForce(Map<String, Integer> forcedBanks, String arg) {

@@ -83,6 +83,28 @@ class SemanticAnalyzerTest {
     }
 
     @Test
+    void rejectsAssignmentToPatternInitializedLocalWithSourceLocation() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze(
+                "int main() {\n"
+                    + "  char pointer[2] = pattern {\n"
+                    + "    .XXXXXX.\n"
+                    + "    XXXXXXXX\n"
+                    + "  };\n"
+                    + "  pointer[1] = 0;\n"
+                    + "  return 0;\n"
+                    + "}\n"
+            )
+        );
+
+        assertEquals("cannot assign to pattern-initialized local (read-only)", exception.getMessage());
+        assertTrue(exception.formattedMessage().contains("sample.xfc:6:3: cannot assign to pattern-initialized local (read-only)"), exception.formattedMessage());
+        assertTrue(exception.formattedMessage().contains("  pointer[1] = 0;"), exception.formattedMessage());
+        assertTrue(exception.formattedMessage().contains("  ^^^^^^^"), exception.formattedMessage());
+    }
+
+    @Test
     void rejectsVoidFunctionReturningAValue() {
         SemanticException exception = assertThrows(
             SemanticException.class,

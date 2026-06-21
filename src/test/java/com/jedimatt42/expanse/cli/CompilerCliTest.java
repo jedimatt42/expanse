@@ -3,7 +3,9 @@ package com.jedimatt42.expanse.cli;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -110,6 +112,38 @@ class CompilerCliTest {
         Path source = tempDir.resolve("hello.xfc");
         int exitCode = new CompilerCli().run(new String[] {source.toString()});
         assertEquals(1, exitCode);
+    }
+
+    @Test
+    void compileErrorReportsSourceLineAndToken() throws IOException {
+        Path source = tempDir.resolve("bad.xfc");
+        Path program = tempDir.resolve("BAD");
+
+        Files.writeString(
+            source,
+            "int main() {\n" +
+            "    missing = 1;\n" +
+            "    return 0;\n" +
+            "}\n",
+            StandardCharsets.UTF_8
+        );
+
+        ByteArrayOutputStream err = new ByteArrayOutputStream();
+        PrintStream originalErr = System.err;
+        try {
+            System.setErr(new PrintStream(err, true, StandardCharsets.UTF_8));
+            int exitCode = new CompilerCli().run(new String[] {
+                source.toString(), "--output", program.toString()
+            });
+            assertEquals(1, exitCode);
+        } finally {
+            System.setErr(originalErr);
+        }
+
+        String diagnostic = err.toString(StandardCharsets.UTF_8);
+        assertTrue(diagnostic.contains(source + ":2:5: undefined identifier 'missing'"), diagnostic);
+        assertTrue(diagnostic.contains("    missing = 1;"), diagnostic);
+        assertTrue(diagnostic.contains("    ^^^^^^^"), diagnostic);
     }
 
     @Test

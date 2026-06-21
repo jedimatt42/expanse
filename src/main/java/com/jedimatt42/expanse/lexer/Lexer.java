@@ -1,5 +1,6 @@
 package com.jedimatt42.expanse.lexer;
 
+import com.jedimatt42.expanse.diagnostic.SourceLocation;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -288,6 +289,6 @@ public final class Lexer {
     }
 
     private static LexerException error(SourceFile sourceFile, int offset, String message) {
-        return new LexerException(sourceFile.name() + ":" + offset + ": " + message);
+        return new LexerException(SourceLocation.at(sourceFile, offset), message);
     }
 }

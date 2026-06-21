@@ -41,6 +41,7 @@ import com.jedimatt42.expanse.ast.MemberAccessExpression;
 import com.jedimatt42.expanse.ast.Parameter;
 import com.jedimatt42.expanse.ast.PostfixExpression;
 import com.jedimatt42.expanse.ast.ReturnStatement;
+import com.jedimatt42.expanse.ast.SourceMap;
 import com.jedimatt42.expanse.ast.Statement;
 import com.jedimatt42.expanse.ast.StringLiteralExpression;
 import com.jedimatt42.expanse.ast.SizeofExpression;
@@ -53,6 +54,7 @@ import com.jedimatt42.expanse.ast.VariableDeclarationForInitializer;
 import com.jedimatt42.expanse.ast.VariableDeclarationStatement;
 import com.jedimatt42.expanse.ast.WhileStatement;
 import com.jedimatt42.expanse.ast.TypedefDeclaration;
+import com.jedimatt42.expanse.diagnostic.SourceLocation;
 import com.jedimatt42.expanse.ir.IrLowerer;
 import com.jedimatt42.expanse.ir.ModuleIr;
 import java.util.ArrayDeque;
@@ -63,6 +65,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.function.Supplier;
 
 public final class SemanticAnalyzer {
     private final ApiRegistry apiRegistry = new ApiRegistry();
@@ -72,7 +75,9 @@ public final class SemanticAnalyzer {
     private final Map<String, FunctionSymbol> functions = new LinkedHashMap<>();
     private final Map<String, VariableSymbol> globals = new LinkedHashMap<>();
     private final Deque<Map<String, VariableSymbol>> scopes = new ArrayDeque<>();
+    private final Deque<Object> contextNodes = new ArrayDeque<>();
 
+    private SourceMap sourceMap = SourceMap.empty();
     private FunctionSymbol currentFunction;
     private int breakDepth;
     private int loopDepth;
@@ -84,6 +89,8 @@ public final class SemanticAnalyzer {
         functions.clear();
         globals.clear();
         scopes.clear();
+        contextNodes.clear();
+        sourceMap = translationUnit.sourceMap();
         currentFunction = null;
         breakDepth = 0;
         loopDepth = 0;
@@ -342,31 +349,37 @@ public final class SemanticAnalyzer {
 
     private void collectAggregateHeaders(TranslationUnit translationUnit) {
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
-            if (declaration instanceof AggregateDefinition aggregateDefinition) {
-                declareAggregateHeader(aggregateDefinition.kind(), aggregateDefinition.name());
-            } else if (declaration instanceof TypedefDeclaration typedefDeclaration && typedefDeclaration.aggregateDefinition() != null) {
-                AggregateDefinition aggregateDefinition = typedefDeclaration.aggregateDefinition();
-                declareAggregateHeader(aggregateDefinition.kind(), effectiveAggregateName(typedefDeclaration));
-            }
+            withNode(declaration, () -> {
+                if (declaration instanceof AggregateDefinition aggregateDefinition) {
+                    declareAggregateHeader(aggregateDefinition.kind(), aggregateDefinition.name());
+                } else if (declaration instanceof TypedefDeclaration typedefDeclaration && typedefDeclaration.aggregateDefinition() != null) {
+                    AggregateDefinition aggregateDefinition = typedefDeclaration.aggregateDefinition();
+                    declareAggregateHeader(aggregateDefinition.kind(), effectiveAggregateName(typedefDeclaration));
+                }
+            });
         }
     }
 
     private void collectTypedefSymbols(TranslationUnit translationUnit) {
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
-            if (declaration instanceof TypedefDeclaration typedefDeclaration) {
-                declareTypedef(typedefDeclaration);
-            }
+            withNode(declaration, () -> {
+                if (declaration instanceof TypedefDeclaration typedefDeclaration) {
+                    declareTypedef(typedefDeclaration);
+                }
+            });
         }
     }
 
     private void populateAggregateSymbols(TranslationUnit translationUnit) {
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
-            if (declaration instanceof AggregateDefinition aggregateDefinition) {
-                populateAggregateSymbol(aggregateDefinition.kind(), aggregateDefinition.name(), aggregateDefinition.members());
-            } else if (declaration instanceof TypedefDeclaration typedefDeclaration && typedefDeclaration.aggregateDefinition() != null) {
-                AggregateDefinition aggregateDefinition = typedefDeclaration.aggregateDefinition();
-                populateAggregateSymbol(aggregateDefinition.kind(), effectiveAggregateName(typedefDeclaration), aggregateDefinition.members());
-            }
+            withNode(declaration, () -> {
+                if (declaration instanceof AggregateDefinition aggregateDefinition) {
+                    populateAggregateSymbol(aggregateDefinition.kind(), aggregateDefinition.name(), aggregateDefinition.members());
+                } else if (declaration instanceof TypedefDeclaration typedefDeclaration && typedefDeclaration.aggregateDefinition() != null) {
+                    AggregateDefinition aggregateDefinition = typedefDeclaration.aggregateDefinition();
+                    populateAggregateSymbol(aggregateDefinition.kind(), effectiveAggregateName(typedefDeclaration), aggregateDefinition.members());
+                }
+            });
         }
     }
 
@@ -401,9 +414,11 @@ public final class SemanticAnalyzer {
 
     private void collectEnumConstants(TranslationUnit translationUnit) {
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
-            if (declaration instanceof EnumDefinition enumDefinition) {
-                declareEnumConstants(enumDefinition);
-            }
+            withNode(declaration, () -> {
+                if (declaration instanceof EnumDefinition enumDefinition) {
+                    declareEnumConstants(enumDefinition);
+                }
+            });
         }
     }
 
@@ -563,14 +578,16 @@ public final class SemanticAnalyzer {
 
     private void collectTopLevelSymbols(TranslationUnit translationUnit) {
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
-            if (declaration instanceof FunctionDefinition functionDefinition) {
-                if (apiRegistry.isKnown(functionDefinition.name())) {
-                    throw error("FC API '" + functionDefinition.name() + "' may not be redefined");
+            withNode(declaration, () -> {
+                if (declaration instanceof FunctionDefinition functionDefinition) {
+                    if (apiRegistry.isKnown(functionDefinition.name())) {
+                        throw error("FC API '" + functionDefinition.name() + "' may not be redefined");
+                    }
+                    declareFunction(functionDefinition.name(), buildFunctionType(functionDefinition.returnType(), functionDefinition.pointerDepth(), functionDefinition.parameters()), true);
+                } else if (declaration instanceof GlobalVariableDeclaration globalVariableDeclaration) {
+                    declareGlobalVariableDeclaration(globalVariableDeclaration.declaration());
                 }
-                declareFunction(functionDefinition.name(), buildFunctionType(functionDefinition.returnType(), functionDefinition.pointerDepth(), functionDefinition.parameters()), true);
-            } else if (declaration instanceof GlobalVariableDeclaration globalVariableDeclaration) {
-                declareGlobalVariableDeclaration(globalVariableDeclaration.declaration());
-            }
+            });
         }
     }
 
@@ -652,6 +669,10 @@ public final class SemanticAnalyzer {
     }
 
     private void analyzeExternalDeclaration(ExternalDeclaration declaration) {
+        withNode(declaration, () -> analyzeExternalDeclarationNode(declaration));
+    }
+
+    private void analyzeExternalDeclarationNode(ExternalDeclaration declaration) {
         if (declaration instanceof FunctionDefinition functionDefinition) {
             analyzeFunctionDefinition(functionDefinition);
         } else if (declaration instanceof GlobalVariableDeclaration globalVariableDeclaration) {
@@ -677,7 +698,7 @@ public final class SemanticAnalyzer {
             SemanticType parameterType = buildVariableType(parameter.type(), parameter.declarator()).decayIfNeeded(true);
             validateTypeReference(parameterType, "parameter '" + parameter.declarator().name() + "'");
             validateParameterType(parameterType, parameter.declarator().name());
-            declareLocal(parameter.declarator().name(), parameterType);
+            declareLocal(parameter.declarator().name(), parameterType, false);
         }
 
         analyzeCompoundStatement(definition.body(), false, null);
@@ -710,6 +731,10 @@ public final class SemanticAnalyzer {
     }
 
     private void analyzeStatement(Statement statement, SwitchContext switchContext) {
+        withNode(statement, () -> analyzeStatementNode(statement, switchContext));
+    }
+
+    private void analyzeStatementNode(Statement statement, SwitchContext switchContext) {
         if (statement instanceof CompoundStatement compoundStatement) {
             analyzeCompoundStatement(compoundStatement, true, switchContext);
             return;
@@ -923,7 +948,7 @@ public final class SemanticAnalyzer {
             validateVariableType(type, initDeclarator.declarator().name(), global ? "global variable" : "local variable");
 
             if (!global) {
-                declareLocal(initDeclarator.declarator().name(), type);
+                declareLocal(initDeclarator.declarator().name(), type, initDeclarator.initializer() instanceof PatternInitializer);
             }
 
             if (initDeclarator.initializer() != null) {
@@ -933,6 +958,10 @@ public final class SemanticAnalyzer {
     }
 
     private void analyzeInitializer(SemanticType targetType, Initializer initializer) {
+        withNode(initializer, () -> analyzeInitializerNode(targetType, initializer));
+    }
+
+    private void analyzeInitializerNode(SemanticType targetType, Initializer initializer) {
         if (initializer instanceof PatternInitializer) {
             if (!targetType.isArray()) {
                 throw error("pattern initializer requires an array type");
@@ -958,6 +987,10 @@ public final class SemanticAnalyzer {
     }
 
     private ExpressionInfo analyzeExpression(Expression expression, boolean decayArrays) {
+        return withNode(expression, () -> analyzeExpressionNode(expression, decayArrays));
+    }
+
+    private ExpressionInfo analyzeExpressionNode(Expression expression, boolean decayArrays) {
         if (expression instanceof IdentifierExpression identifierExpression) {
             VariableSymbol variable = resolveVariable(identifierExpression.name());
             if (variable != null) {
@@ -1009,6 +1042,7 @@ public final class SemanticAnalyzer {
             if (!target.assignable()) {
                 throw error("assignment target is not assignable");
             }
+            rejectReadOnlyPatternLocalTarget(assignmentExpression.target());
             ExpressionInfo value = analyzeExpression(assignmentExpression.value(), true);
             if (assignmentExpression.operator().equals("=")) {
                 requireAssignable(target.type(), value.type(), "assignment");
@@ -1056,6 +1090,7 @@ public final class SemanticAnalyzer {
             if (!operand.assignable()) {
                 throw error("'" + postfixExpression.operator() + "' requires an lvalue");
             }
+            rejectReadOnlyPatternLocalTarget(postfixExpression.operand());
             if (!operand.type().isNumeric() && !operand.type().isPointerLike()) {
                 throw error("'" + postfixExpression.operator() + "' requires a numeric or pointer operand");
             }
@@ -1133,6 +1168,7 @@ public final class SemanticAnalyzer {
                 if (!operand.assignable()) {
                     throw error("prefix '" + unaryExpression.operator() + "' requires an lvalue");
                 }
+                rejectReadOnlyPatternLocalTarget(unaryExpression.operand());
                 if (!operand.type().isNumeric() && !operand.type().isPointerLike()) {
                     throw error("prefix '" + unaryExpression.operator() + "' requires a numeric or pointer operand");
                 }
@@ -1361,16 +1397,45 @@ public final class SemanticAnalyzer {
         if (enumConstants.containsKey(name)) {
             throw error("global variable '" + name + "' conflicts with enum constant '" + name + "'");
         }
-        if (globals.putIfAbsent(name, new VariableSymbol(name, type)) != null) {
+        if (globals.putIfAbsent(name, new VariableSymbol(name, type, false)) != null) {
             throw error("global variable '" + name + "' is declared more than once");
         }
     }
 
-    private void declareLocal(String name, SemanticType type) {
+    private void declareLocal(String name, SemanticType type, boolean patternInitialized) {
         Map<String, VariableSymbol> scope = scopes.peek();
-        if (scope.putIfAbsent(name, new VariableSymbol(name, type)) != null) {
+        if (scope.putIfAbsent(name, new VariableSymbol(name, type, patternInitialized)) != null) {
             throw error("local variable '" + name + "' is declared more than once in the same scope");
         }
+    }
+
+    private void rejectReadOnlyPatternLocalTarget(Expression target) {
+        Expression patternLocal = findReadOnlyPatternLocalTarget(target);
+        if (patternLocal != null) {
+            withNode(patternLocal, () -> {
+                throw error("cannot assign to pattern-initialized local (read-only)");
+            });
+        }
+    }
+
+    private Expression findReadOnlyPatternLocalTarget(Expression expression) {
+        if (expression instanceof IdentifierExpression identifierExpression) {
+            VariableSymbol variable = resolveVariable(identifierExpression.name());
+            if (variable != null && variable.patternInitialized()) {
+                return expression;
+            }
+            return null;
+        }
+        if (expression instanceof IndexExpression indexExpression) {
+            return findReadOnlyPatternLocalTarget(indexExpression.target());
+        }
+        if (expression instanceof MemberAccessExpression memberAccessExpression) {
+            return findReadOnlyPatternLocalTarget(memberAccessExpression.target());
+        }
+        if (expression instanceof UnaryExpression unaryExpression && unaryExpression.operator().equals("*")) {
+            return findReadOnlyPatternLocalTarget(unaryExpression.operand());
+        }
+        return null;
     }
 
     private VariableSymbol resolveVariable(String name) {
@@ -1609,7 +1674,43 @@ public final class SemanticAnalyzer {
     }
 
     private SemanticException error(String message) {
-        return new SemanticException(message);
+        SourceLocation location = currentLocation();
+        return location == null ? new SemanticException(message) : new SemanticException(location, message);
+    }
+
+    private SourceLocation currentLocation() {
+        for (Object node : contextNodes) {
+            SourceLocation location = sourceMap.location(node);
+            if (location != null) {
+                return location;
+            }
+        }
+        return null;
+    }
+
+    private void withNode(Object node, Runnable action) {
+        if (node == null) {
+            action.run();
+            return;
+        }
+        contextNodes.push(node);
+        try {
+            action.run();
+        } finally {
+            contextNodes.pop();
+        }
+    }
+
+    private <T> T withNode(Object node, Supplier<T> action) {
+        if (node == null) {
+            return action.get();
+        }
+        contextNodes.push(node);
+        try {
+            return action.get();
+        } finally {
+            contextNodes.pop();
+        }
     }
 
     private record AggregateKey(AggregateKind kind, String name) {
@@ -1621,7 +1722,7 @@ public final class SemanticAnalyzer {
     private record AggregateSymbol(AggregateKey key, Map<String, SemanticType> members) {
     }
 
-    private record VariableSymbol(String name, SemanticType type) {
+    private record VariableSymbol(String name, SemanticType type, boolean patternInitialized) {
     }
 
     private record FunctionSymbol(String name, FunctionType type, boolean defined) {

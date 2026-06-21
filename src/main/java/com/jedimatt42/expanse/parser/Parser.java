@@ -42,6 +42,7 @@ import com.jedimatt42.expanse.ast.PostfixExpression;
 import com.jedimatt42.expanse.ast.ReturnStatement;
 import com.jedimatt42.expanse.ast.Statement;
 import com.jedimatt42.expanse.ast.StringLiteralExpression;
+import com.jedimatt42.expanse.ast.SourceMap;
 import com.jedimatt42.expanse.ast.SizeofExpression;
 import com.jedimatt42.expanse.ast.SwitchStatement;
 import com.jedimatt42.expanse.ast.TranslationUnit;
@@ -52,28 +53,32 @@ import com.jedimatt42.expanse.ast.VariableDeclarationForInitializer;
 import com.jedimatt42.expanse.ast.VariableDeclarationStatement;
 import com.jedimatt42.expanse.ast.WhileStatement;
 import com.jedimatt42.expanse.ast.TypedefDeclaration;
+import com.jedimatt42.expanse.diagnostic.SourceLocation;
 import com.jedimatt42.expanse.lexer.Token;
 import com.jedimatt42.expanse.lexer.TokenType;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Set;
 
 public final class Parser {
     private List<Token> tokens = List.of();
     private final Set<String> typedefNames = new HashSet<>();
+    private final IdentityHashMap<Object, SourceLocation> sourceLocations = new IdentityHashMap<>();
     private int current;
 
     public TranslationUnit parse(List<Token> tokens) {
         this.tokens = tokens;
         this.current = 0;
         this.typedefNames.clear();
+        this.sourceLocations.clear();
 
         List<ExternalDeclaration> declarations = new ArrayList<>();
         while (!isAtEnd()) {
             declarations.add(parseExternalDeclaration());
         }
-        return new TranslationUnit(List.copyOf(declarations));
+        return new TranslationUnit(List.copyOf(declarations), new SourceMap(sourceLocations));
     }
 
     private ExternalDeclaration parseExternalDeclaration() {
@@ -89,9 +94,11 @@ public final class Parser {
             return parseAggregateDefinition();
         }
 
+        Token start = peek();
         TypeName type = parseTypeName();
         int pointerDepth = parsePointerDepth();
-        String name = expectIdentifier("expected declarator name").lexeme();
+        Token nameToken = expectIdentifier("expected declarator name");
+        String name = nameToken.lexeme();
 
         if (matchSymbol("(")) {
             List<Parameter> parameters = parseParameterList();
@@ -99,22 +106,23 @@ public final class Parser {
 
             if (matchSymbol("{")) {
                 CompoundStatement body = parseCompoundStatementAfterOpenBrace();
-                return new FunctionDefinition(type, name, pointerDepth, parameters, body);
+                return at(new FunctionDefinition(type, name, pointerDepth, parameters, body), nameToken);
             }
 
             throw error(peek(), "function declaration without body is not supported");
         }
 
         List<InitDeclarator> declarators = new ArrayList<>();
-        declarators.add(parseCompletedInitDeclarator(name, pointerDepth));
+        declarators.add(parseCompletedInitDeclarator(nameToken, pointerDepth));
         while (matchSymbol(",")) {
             declarators.add(parseInitDeclarator());
         }
         expectSymbol(";", "expected ';' after global declaration");
-        return new GlobalVariableDeclaration(new VariableDeclaration(type, List.copyOf(declarators)));
+        return at(new GlobalVariableDeclaration(at(new VariableDeclaration(type, List.copyOf(declarators)), start)), start);
     }
 
     private TypedefDeclaration parseTypedefDeclaration() {
+        Token start = previous();
         TypedefType typedefType = parseTypedefTypeSpecifier();
         int pointerDepth = parsePointerDepth();
         String name = expectIdentifier("expected typedef name").lexeme();
@@ -131,7 +139,7 @@ public final class Parser {
 
         expectSymbol(";", "expected ';' after typedef declaration");
         typedefNames.add(name);
-        return new TypedefDeclaration(finalType, name, typedefType.aggregateDefinition());
+        return at(new TypedefDeclaration(finalType, name, typedefType.aggregateDefinition()), start);
     }
 
     private TypedefType parseTypedefTypeSpecifier() {
@@ -143,13 +151,14 @@ public final class Parser {
             }
 
             if (matchSymbol("{")) {
+                Token openBrace = previous();
                 List<AggregateMember> members = new ArrayList<>();
                 while (!checkSymbol("}")) {
                     TypeName memberType = parseTypeName();
                     members.addAll(parseAggregateMembers(memberType));
                 }
                 expectSymbol("}", "expected '}' after struct/union member list");
-                AggregateDefinition aggregateDefinition = new AggregateDefinition(kind, name, List.copyOf(members));
+                AggregateDefinition aggregateDefinition = at(new AggregateDefinition(kind, name, List.copyOf(members)), openBrace);
                 return new TypedefType(TypeName.aggregate(kind, name), aggregateDefinition);
             }
 
@@ -163,6 +172,7 @@ public final class Parser {
     }
 
     private AggregateDefinition parseAggregateDefinition() {
+        Token start = peek();
         AggregateKind kind = parseAggregateKindKeyword();
         String name = expectIdentifier("expected aggregate name").lexeme();
         expectSymbol("{", "expected '{' after aggregate name");
@@ -175,10 +185,11 @@ public final class Parser {
 
         expectSymbol("}", "expected '}' after aggregate definition");
         expectSymbol(";", "expected ';' after aggregate definition");
-        return new AggregateDefinition(kind, name, List.copyOf(members));
+        return at(new AggregateDefinition(kind, name, List.copyOf(members)), start);
     }
 
     private EnumDefinition parseEnumDefinition() {
+        Token start = peek();
         matchKeyword("enum");
         String name = expectIdentifier("expected enum name").lexeme();
         expectSymbol("{", "expected '{' after enum name");
@@ -186,12 +197,13 @@ public final class Parser {
         List<EnumConstant> constants = new ArrayList<>();
         int nextValue = 0;
         while (!checkSymbol("}")) {
-            String constantName = expectIdentifier("expected enum constant name").lexeme();
+            Token constantToken = expectIdentifier("expected enum constant name");
+            String constantName = constantToken.lexeme();
             Expression value = null;
             if (matchSymbol("=")) {
                 value = parseAssignmentExpression();
             }
-            constants.add(new EnumConstant(constantName, value));
+            constants.add(at(new EnumConstant(constantName, value), constantToken));
             if (!checkSymbol("}")) {
                 expectSymbol(",", "expected ',' or '}' in enum definition");
             }
@@ -199,7 +211,7 @@ public final class Parser {
 
         expectSymbol("}", "expected '}' after enum constant list");
         expectSymbol(";", "expected ';' after enum definition");
-        return new EnumDefinition(name, List.copyOf(constants));
+        return at(new EnumDefinition(name, List.copyOf(constants)), start);
     }
 
     private boolean isEnumDefinitionStart() {
@@ -214,9 +226,11 @@ public final class Parser {
 
     private List<AggregateMember> parseAggregateMembers(TypeName type) {
         List<AggregateMember> members = new ArrayList<>();
-        members.add(new AggregateMember(type, parseDeclarator()));
+        Declarator first = parseDeclarator();
+        members.add(at(new AggregateMember(type, first), locationOf(first)));
         while (matchSymbol(",")) {
-            members.add(new AggregateMember(type, parseDeclarator()));
+            Declarator declarator = parseDeclarator();
+            members.add(at(new AggregateMember(type, declarator), locationOf(declarator)));
         }
         expectSymbol(";", "expected ';' after aggregate member declaration");
         return List.copyOf(members);
@@ -302,22 +316,23 @@ public final class Parser {
         if (matchSymbol("=")) {
             initializer = parseInitializer();
         }
-        return new InitDeclarator(declarator, initializer);
+        return at(new InitDeclarator(declarator, initializer), locationOf(declarator));
     }
 
-    private InitDeclarator parseCompletedInitDeclarator(String name, int pointerDepth) {
+    private InitDeclarator parseCompletedInitDeclarator(Token nameToken, int pointerDepth) {
         List<Integer> arrayLengths = parseArraySuffixes();
         Initializer initializer = null;
         if (matchSymbol("=")) {
             initializer = parseInitializer();
         }
-        return new InitDeclarator(new Declarator(name, pointerDepth, List.copyOf(arrayLengths)), initializer);
+        Declarator declarator = at(new Declarator(nameToken.lexeme(), pointerDepth, List.copyOf(arrayLengths)), nameToken);
+        return at(new InitDeclarator(declarator, initializer), nameToken);
     }
 
     private Declarator parseDeclarator() {
         int pointerDepth = parsePointerDepth();
-        String name = expectIdentifier("expected declarator name").lexeme();
-        return new Declarator(name, pointerDepth, List.copyOf(parseArraySuffixes()));
+        Token nameToken = expectIdentifier("expected declarator name");
+        return at(new Declarator(nameToken.lexeme(), pointerDepth, List.copyOf(parseArraySuffixes())), nameToken);
     }
 
     private List<Integer> parseArraySuffixes() {
@@ -336,6 +351,7 @@ public final class Parser {
         }
 
         if (matchSymbol("{")) {
+            Token start = previous();
             List<Initializer> initializers = new ArrayList<>();
             if (!checkSymbol("}")) {
                 do {
@@ -343,10 +359,11 @@ public final class Parser {
                 } while (matchSymbol(","));
             }
             expectSymbol("}", "expected '}' after initializer list");
-            return new InitializerList(List.copyOf(initializers));
+            return at(new InitializerList(List.copyOf(initializers)), start);
         }
 
-        return new ExpressionInitializer(parseAssignmentExpression());
+        Expression expression = parseAssignmentExpression();
+        return at(new ExpressionInitializer(expression), locationOf(expression));
     }
 
     private Initializer parsePatternInitializer() {
@@ -404,7 +421,7 @@ public final class Parser {
         }
 
         byte[] data = computePatternBytes(rows, width);
-        return new PatternInitializer(data);
+        return at(new PatternInitializer(data), openBrace);
     }
 
     private static byte[] computePatternBytes(List<String> rows, int width) {
@@ -449,104 +466,113 @@ public final class Parser {
         List<Parameter> parameters = new ArrayList<>();
         do {
             TypeName type = parseTypeName();
-            parameters.add(new Parameter(type, parseDeclarator()));
+            Declarator declarator = parseDeclarator();
+            parameters.add(at(new Parameter(type, declarator), locationOf(declarator)));
         } while (matchSymbol(","));
         return List.copyOf(parameters);
     }
 
     private Statement parseStatement() {
         if (matchSymbol("{")) {
-            return parseCompoundStatementAfterOpenBrace();
+            return parseCompoundStatementAfterOpenBrace(previous());
         }
         if (matchKeyword("if")) {
-            return parseIfStatement();
+            return parseIfStatement(previous());
         }
         if (matchKeyword("while")) {
-            return parseWhileStatement();
+            return parseWhileStatement(previous());
         }
         if (matchKeyword("switch")) {
-            return parseSwitchStatement();
+            return parseSwitchStatement(previous());
         }
         if (matchKeyword("case")) {
-            return parseCaseStatement();
+            return parseCaseStatement(previous());
         }
         if (matchKeyword("default")) {
-            return parseDefaultStatement();
+            return parseDefaultStatement(previous());
         }
         if (matchKeyword("for")) {
-            return parseForStatement();
+            return parseForStatement(previous());
         }
         if (matchKeyword("return")) {
-            return parseReturnStatement();
+            return parseReturnStatement(previous());
         }
         if (matchKeyword("break")) {
+            Token start = previous();
             expectSymbol(";", "expected ';' after break");
-            return new BreakStatement();
+            return at(new BreakStatement(), start);
         }
         if (matchKeyword("continue")) {
+            Token start = previous();
             expectSymbol(";", "expected ';' after continue");
-            return new ContinueStatement();
+            return at(new ContinueStatement(), start);
         }
         if (isTypeSpecifier(peek())) {
-            return new VariableDeclarationStatement(parseVariableDeclaration("expected ';' after variable declaration"));
+            Token start = peek();
+            return at(new VariableDeclarationStatement(parseVariableDeclaration("expected ';' after variable declaration")), start);
         }
         return parseExpressionStatement();
     }
 
     private CompoundStatement parseCompoundStatementAfterOpenBrace() {
+        return parseCompoundStatementAfterOpenBrace(previous());
+    }
+
+    private CompoundStatement parseCompoundStatementAfterOpenBrace(Token start) {
         List<Statement> statements = new ArrayList<>();
         while (!checkSymbol("}") && !isAtEnd()) {
             statements.add(parseStatement());
         }
         expectSymbol("}", "expected '}' after compound statement");
-        return new CompoundStatement(List.copyOf(statements));
+        return at(new CompoundStatement(List.copyOf(statements)), start);
     }
 
-    private Statement parseIfStatement() {
+    private Statement parseIfStatement(Token start) {
         expectSymbol("(", "expected '(' after if");
         Expression condition = parseExpression();
         expectSymbol(")", "expected ')' after if condition");
         Statement thenBranch = parseStatement();
         Statement elseBranch = matchKeyword("else") ? parseStatement() : null;
-        return new IfStatement(condition, thenBranch, elseBranch);
+        return at(new IfStatement(condition, thenBranch, elseBranch), start);
     }
 
-    private Statement parseWhileStatement() {
+    private Statement parseWhileStatement(Token start) {
         expectSymbol("(", "expected '(' after while");
         Expression condition = parseExpression();
         expectSymbol(")", "expected ')' after while condition");
-        return new WhileStatement(condition, parseStatement());
+        return at(new WhileStatement(condition, parseStatement()), start);
     }
 
-    private Statement parseSwitchStatement() {
+    private Statement parseSwitchStatement(Token start) {
         expectSymbol("(", "expected '(' after switch");
         Expression expression = parseExpression();
         expectSymbol(")", "expected ')' after switch expression");
-        return new SwitchStatement(expression, parseStatement());
+        return at(new SwitchStatement(expression, parseStatement()), start);
     }
 
-    private Statement parseCaseStatement() {
+    private Statement parseCaseStatement(Token start) {
         Expression value = parseExpression();
         expectSymbol(":", "expected ':' after case value");
-        return new CaseStatement(value, parseStatement());
+        return at(new CaseStatement(value, parseStatement()), start);
     }
 
-    private Statement parseDefaultStatement() {
+    private Statement parseDefaultStatement(Token start) {
         expectSymbol(":", "expected ':' after default");
-        return new DefaultStatement(parseStatement());
+        return at(new DefaultStatement(parseStatement()), start);
     }
 
-    private Statement parseForStatement() {
+    private Statement parseForStatement(Token start) {
         expectSymbol("(", "expected '(' after for");
 
         ForInitializer initializer = null;
         if (!checkSymbol(";")) {
             if (isTypeSpecifier(peek())) {
-                initializer = new VariableDeclarationForInitializer(parseVariableDeclaration("expected ';' after for initializer"));
+                Token initializerStart = peek();
+                initializer = at(new VariableDeclarationForInitializer(parseVariableDeclaration("expected ';' after for initializer")), initializerStart);
             } else {
                 Expression expression = parseExpression();
                 expectSymbol(";", "expected ';' after for initializer expression");
-                initializer = new ExpressionForInitializer(expression);
+                initializer = at(new ExpressionForInitializer(expression), locationOf(expression));
             }
         } else {
             advance();
@@ -564,28 +590,30 @@ public final class Parser {
         }
         expectSymbol(")", "expected ')' after for clauses");
 
-        return new ForStatement(initializer, condition, update, parseStatement());
+        return at(new ForStatement(initializer, condition, update, parseStatement()), start);
     }
 
-    private Statement parseReturnStatement() {
+    private Statement parseReturnStatement(Token start) {
         Expression expression = null;
         if (!checkSymbol(";")) {
             expression = parseExpression();
         }
         expectSymbol(";", "expected ';' after return statement");
-        return new ReturnStatement(expression);
+        return at(new ReturnStatement(expression), start);
     }
 
     private Statement parseExpressionStatement() {
+        Token start = peek();
         Expression expression = null;
         if (!checkSymbol(";")) {
             expression = parseExpression();
         }
         expectSymbol(";", "expected ';' after expression");
-        return new ExpressionStatement(expression);
+        return at(new ExpressionStatement(expression), expression != null ? locationOf(expression) : SourceLocation.from(start));
     }
 
     private VariableDeclaration parseVariableDeclaration(String semicolonMessage) {
+        Token start = peek();
         TypeName type = parseTypeName();
         List<InitDeclarator> declarators = new ArrayList<>();
         declarators.add(parseInitDeclarator());
@@ -593,26 +621,30 @@ public final class Parser {
             declarators.add(parseInitDeclarator());
         }
         expectSymbol(";", semicolonMessage);
-        return new VariableDeclaration(type, List.copyOf(declarators));
+        return at(new VariableDeclaration(type, List.copyOf(declarators)), start);
     }
 
     private Expression parseExpression() {
         List<Expression> expressions = new ArrayList<>();
         expressions.add(parseAssignmentExpression());
+        Token commaToken = null;
         while (matchSymbol(",")) {
+            if (commaToken == null) {
+                commaToken = previous();
+            }
             expressions.add(parseAssignmentExpression());
         }
         if (expressions.size() == 1) {
             return expressions.get(0);
         }
-        return new CommaExpression(List.copyOf(expressions));
+        return at(new CommaExpression(List.copyOf(expressions)), commaToken);
     }
 
     private Expression parseAssignmentExpression() {
         Expression left = parseLogicalOrExpression();
         if (matchSymbol("=", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>=")) {
-            String operator = previous().lexeme();
-            return new AssignmentExpression(left, operator, parseAssignmentExpression());
+            Token operatorToken = previous();
+            return at(new AssignmentExpression(left, operatorToken.lexeme(), parseAssignmentExpression()), operatorToken);
         }
         return left;
     }
@@ -659,26 +691,28 @@ public final class Parser {
 
     private Expression parseUnaryExpression() {
         if (matchKeyword("sizeof")) {
+            Token start = previous();
             expectSymbol("(", "expected '(' after 'sizeof'");
             TypeName baseType = parseTypeName();
             int pointerDepth = parsePointerDepth();
             List<Integer> arrayLengths = parseArraySuffixes();
             expectSymbol(")", "expected ')' after sizeof type");
             TypeName typeName = new TypeName(baseType.name(), baseType.aggregateKind(), baseType.handleTarget(), baseType.pointerDepth() + pointerDepth, arrayLengths, baseType.funcptrReturnType(), baseType.funcptrParamTypes());
-            return new SizeofExpression(typeName);
+            return at(new SizeofExpression(typeName), start);
         }
         if (isSymbol(peek(), "(") && looksLikeCast()) {
-            advance(); // consume '('
+            Token start = advance(); // consume '('
             TypeName baseType = parseTypeName();
             int pointerDepth = parsePointerDepth();
             List<Integer> arrayLengths = parseArraySuffixes();
             expectSymbol(")", "expected ')' after cast type");
             TypeName typeName = new TypeName(baseType.name(), baseType.aggregateKind(), baseType.handleTarget(), baseType.pointerDepth() + pointerDepth, arrayLengths, baseType.funcptrReturnType(), baseType.funcptrParamTypes());
             Expression expression = parseUnaryExpression();
-            return new CastExpression(typeName, expression);
+            return at(new CastExpression(typeName, expression), start);
         }
         if (matchSymbol("++", "--", "-", "!", "~", "&", "*")) {
-            return new UnaryExpression(previous().lexeme(), parseUnaryExpression());
+            Token operatorToken = previous();
+            return at(new UnaryExpression(operatorToken.lexeme(), parseUnaryExpression()), operatorToken);
         }
         return parsePostfixExpression();
     }
@@ -769,12 +803,14 @@ public final class Parser {
         Expression expression = parsePrimaryExpression();
         while (true) {
             if (matchSymbol("[")) {
+                Token start = previous();
                 Expression index = parseExpression();
                 expectSymbol("]", "expected ']' after index expression");
-                expression = new IndexExpression(expression, index);
+                expression = at(new IndexExpression(expression, index), start);
                 continue;
             }
             if (matchSymbol("(")) {
+                Token start = previous();
                 List<Expression> arguments = new ArrayList<>();
                 if (!checkSymbol(")")) {
                     do {
@@ -782,20 +818,23 @@ public final class Parser {
                     } while (matchSymbol(","));
                 }
                 expectSymbol(")", "expected ')' after argument list");
-                expression = new CallExpression(expression, List.copyOf(arguments));
+                expression = at(new CallExpression(expression, List.copyOf(arguments)), start);
                 continue;
             }
             if (matchSymbol(".")) {
-                expression = new MemberAccessExpression(expression, expectIdentifier("expected member name").lexeme());
+                Token start = previous();
+                expression = at(new MemberAccessExpression(expression, expectIdentifier("expected member name").lexeme()), start);
                 continue;
             }
             if (matchSymbol("->")) {
+                Token start = previous();
                 String member = expectIdentifier("expected member name").lexeme();
-                expression = new MemberAccessExpression(new UnaryExpression("*", expression), member);
+                expression = at(new MemberAccessExpression(at(new UnaryExpression("*", expression), start), member), start);
                 continue;
             }
             if (matchSymbol("++", "--")) {
-                expression = new PostfixExpression(expression, previous().lexeme());
+                Token operatorToken = previous();
+                expression = at(new PostfixExpression(expression, operatorToken.lexeme()), operatorToken);
                 continue;
             }
             break;
@@ -806,25 +845,25 @@ public final class Parser {
     private Expression parsePrimaryExpression() {
         Token token = advance();
         if (token.type() == TokenType.IDENTIFIER) {
-            return new IdentifierExpression(token.lexeme());
+            return at(new IdentifierExpression(token.lexeme()), token);
         }
         if (token.type() == TokenType.INTEGER) {
-            return new IntegerLiteralExpression(token.lexeme());
+            return at(new IntegerLiteralExpression(token.lexeme()), token);
         }
         if (token.type() == TokenType.FLOAT) {
-            return new FloatLiteralExpression(token.lexeme());
+            return at(new FloatLiteralExpression(token.lexeme()), token);
         }
         if (token.type() == TokenType.STRING) {
-            return new StringLiteralExpression(token.lexeme());
+            return at(new StringLiteralExpression(token.lexeme()), token);
         }
         if (token.type() == TokenType.CHARACTER) {
-            return new CharacterLiteralExpression(token.lexeme());
+            return at(new CharacterLiteralExpression(token.lexeme()), token);
         }
         if (token.type() == TokenType.KEYWORD && token.lexeme().equals("true")) {
-            return new BooleanLiteralExpression(true);
+            return at(new BooleanLiteralExpression(true), token);
         }
         if (token.type() == TokenType.KEYWORD && token.lexeme().equals("false")) {
-            return new BooleanLiteralExpression(false);
+            return at(new BooleanLiteralExpression(false), token);
         }
         if (isSymbol(token, "(")) {
             Expression expression = parseExpression();
@@ -837,8 +876,8 @@ public final class Parser {
     private Expression parseLeftAssociative(ExpressionParser operandParser, String... operators) {
         Expression expression = operandParser.parse();
         while (matchSymbol(operators)) {
-            String operator = previous().lexeme();
-            expression = new BinaryExpression(expression, operator, operandParser.parse());
+            Token operatorToken = previous();
+            expression = at(new BinaryExpression(expression, operatorToken.lexeme(), operandParser.parse()), operatorToken);
         }
         return expression;
     }
@@ -977,7 +1016,29 @@ public final class Parser {
     }
 
     private ParserException error(Token token, String message) {
-        return new ParserException(token.source().name() + ":" + token.offset() + ": " + message + " near '" + token.lexeme() + "'");
+        return new ParserException(SourceLocation.from(token), message + " near " + describeToken(token));
+    }
+
+    private <T> T at(T node, Token token) {
+        return at(node, SourceLocation.from(token));
+    }
+
+    private <T> T at(T node, SourceLocation location) {
+        if (node != null && location != null) {
+            sourceLocations.put(node, location);
+        }
+        return node;
+    }
+
+    private SourceLocation locationOf(Object node) {
+        return node == null ? null : sourceLocations.get(node);
+    }
+
+    private String describeToken(Token token) {
+        if (token.type() == TokenType.EOF) {
+            return "end of file";
+        }
+        return "'" + token.lexeme() + "'";
     }
 
     @FunctionalInterface

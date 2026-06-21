@@ -51,7 +51,7 @@ class LexerTest {
             () -> lexer.tokenize(new SourceFile("sample.xfc", "/* unterminated"))
         );
 
-        assertEquals("sample.xfc:0: unterminated block comment", exception.getMessage());
+        assertEquals("sample.xfc:1:1: unterminated block comment\n/* unterminated\n^", exception.formattedMessage());
     }
 
     @Test
@@ -61,7 +61,7 @@ class LexerTest {
             () -> lexer.tokenize(new SourceFile("sample.xfc", "0x"))
         );
 
-        assertEquals("sample.xfc:0: hex literal requires at least one hex digit", exception.getMessage());
+        assertEquals("sample.xfc:1:1: hex literal requires at least one hex digit\n0x\n^", exception.formattedMessage());
     }
 
     @Test
@@ -71,7 +71,7 @@ class LexerTest {
             () -> lexer.tokenize(new SourceFile("sample.xfc", "'ab'"))
         );
 
-        assertEquals("sample.xfc:0: character literal may contain only one character", exception.getMessage());
+        assertEquals("sample.xfc:1:1: character literal may contain only one character\n'ab'\n^", exception.formattedMessage());
     }
 
     @Test
@@ -140,7 +140,7 @@ class LexerTest {
             () -> lexer.tokenize(new SourceFile("sample.xfc", "\"bad\\x\""))
         );
 
-        assertEquals("sample.xfc:5: unsupported escape sequence '\\x'", exception.getMessage());
+        assertEquals("sample.xfc:1:6: unsupported escape sequence '\\x'\n\"bad\\x\"\n     ^", exception.formattedMessage());
     }
 
     private static void assertToken(Token token, TokenType type, String lexeme, int offset) {

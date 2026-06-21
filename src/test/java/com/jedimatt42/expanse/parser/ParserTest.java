@@ -3,6 +3,7 @@ package com.jedimatt42.expanse.parser;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jedimatt42.expanse.ast.AssignmentExpression;
 import com.jedimatt42.expanse.ast.AggregateDefinition;
@@ -46,6 +47,18 @@ class ParserTest {
     @Test
     void rejectsFunctionDeclarationWithoutBody() {
         assertThrows(ParserException.class, () -> parse("int foo(char* msg);"));
+    }
+
+    @Test
+    void parserErrorReportsSourceLineAndToken() {
+        ParserException exception = assertThrows(
+            ParserException.class,
+            () -> parse("int main() {\n  return 0\n}\n")
+        );
+
+        String diagnostic = exception.formattedMessage();
+        assertTrue(diagnostic.contains("sample.xfc:3:1: expected ';' after return statement near '}'"), diagnostic);
+        assertTrue(diagnostic.contains("}\n^"), diagnostic);
     }
 
     @Test
