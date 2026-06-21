@@ -194,9 +194,9 @@ Built-in heap management:
 
 | Function | Purpose |
 |----------|---------|
-| `cc_malloc(int size, handle* out)` | Allocate SAMS heap pages |
-| `cc_calloc(int count, int size, handle* out)` | Allocate and zero pages |
-| `cc_free(handle* h)` | Free SAMS heap pages |
+| `sams_malloc(int size, handle* out)` | Allocate SAMS heap pages |
+| `sams_calloc(int count, int size, handle* out)` | Allocate and zero pages |
+| `sams_free(handle* h)` | Free SAMS heap pages |
 
 ## Funcptr Type
 

@@ -81,7 +81,7 @@ A `currentMappedPage` field tracks which page is mapped at `0xC000` between acce
 
 ## Heap Handles
 
-The `handle` type (4 bytes) is supported for `cc_malloc`/`cc_free`/`cc_calloc`. Dereference (`*h`) calls the `__deref_handle` runtime helper via the dispatch pointer at `0x2036`. Handle copy (`h2 = h`) copies 4 bytes. At most 2 handle arguments per FC API call (compile-time error).
+The `handle` type (4 bytes) is supported for `sams_malloc`/`sams_free`/`sams_calloc`. Dereference (`*h`) calls the `__deref_handle` runtime helper via the dispatch pointer at `0x2036`. Handle copy (`h2 = h`) copies 4 bytes. At most 2 handle arguments per FC API call (compile-time error).
 
 ### Handle Representation
 
@@ -94,9 +94,9 @@ Word 1: [page_id:16]         — SAMS page number (0-65535)
 
 ```
 0x2036: deref_handle_addr   — pointer to cc_deref_handle (2 bytes)
-0x2038: cc_malloc_addr   — pointer to cc_malloc (2 bytes)
-0x203A: cc_free_addr     — pointer to cc_free (2 bytes)
-0x203C: cc_calloc_addr   — pointer to cc_calloc (2 bytes)
+0x2038: sams_malloc_addr   — pointer to sams_malloc (2 bytes)
+0x203A: sams_free_addr     — pointer to sams_free (2 bytes)
+0x203C: sams_calloc_addr   — pointer to sams_calloc (2 bytes)
 ```
 
 ## Page Table and Address Computation

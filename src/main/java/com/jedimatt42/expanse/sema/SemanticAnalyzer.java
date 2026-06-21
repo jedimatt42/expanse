@@ -312,11 +312,11 @@ public final class SemanticAnalyzer {
         SemanticType handlePtrType = new SemanticType("handle", null, 1, List.of(), null);
         SemanticType voidType = SemanticType.scalar("void");
 
-        functions.put("cc_malloc", new FunctionSymbol("cc_malloc",
+        functions.put("sams_malloc", new FunctionSymbol("sams_malloc",
             new FunctionType(intType, List.of(intType, handlePtrType)), false));
-        functions.put("cc_calloc", new FunctionSymbol("cc_calloc",
+        functions.put("sams_calloc", new FunctionSymbol("sams_calloc",
             new FunctionType(intType, List.of(intType, intType, handlePtrType)), false));
-        functions.put("cc_free", new FunctionSymbol("cc_free",
+        functions.put("sams_free", new FunctionSymbol("sams_free",
             new FunctionType(intType, List.of(handlePtrType)), false));
 
         functions.put("cru_set", new FunctionSymbol("cru_set",
@@ -1427,7 +1427,7 @@ public final class SemanticAnalyzer {
     }
 
     private boolean isHeapIntrinsic(String name) {
-        return name.equals("cc_malloc") || name.equals("cc_calloc") || name.equals("cc_free");
+        return name.equals("sams_malloc") || name.equals("sams_calloc") || name.equals("sams_free");
     }
 
     private void validateCruCall(CallExpression callExpression) {

@@ -424,9 +424,9 @@ always available:
 
 | Function | Signature | Purpose |
 |----------|-----------|---------|
-| `cc_malloc` | `int cc_malloc(int size, handle* out)` | Allocate SAMS heap memory |
-| `cc_calloc` | `int cc_calloc(int count, int size, handle* out)` | Allocate and zero SAMS heap memory |
-| `cc_free` | `int cc_free(handle* h)` | Free SAMS heap memory |
+| `sams_malloc` | `int sams_malloc(int size, handle* out)` | Allocate SAMS heap memory |
+| `sams_calloc` | `int sams_calloc(int count, int size, handle* out)` | Allocate and zero SAMS heap memory |
+| `sams_free` | `int sams_free(handle* h)` | Free SAMS heap memory |
 
 ## Inlined Built-ins
 

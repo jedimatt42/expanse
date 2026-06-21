@@ -1602,9 +1602,9 @@ public final class Tms9900CodeGenerator {
 
     private static int heapIntrinsicDispatch(String name) {
         return switch (name) {
-            case "cc_malloc" -> FC_CC_MALLOC_DISPATCH;
-            case "cc_calloc" -> FC_CC_CALLOC_DISPATCH;
-            case "cc_free" -> FC_CC_FREE_DISPATCH;
+            case "sams_malloc" -> FC_CC_MALLOC_DISPATCH;
+            case "sams_calloc" -> FC_CC_CALLOC_DISPATCH;
+            case "sams_free" -> FC_CC_FREE_DISPATCH;
             default -> -1;
         };
     }

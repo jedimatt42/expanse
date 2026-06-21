@@ -504,7 +504,7 @@ class Tms9900CodeGeneratorTest {
             false,
             new ModuleIr.BlockIr(List.of(
                 new ModuleIr.ExpressionStatementIr(
-                    new ModuleIr.CallIr("cc_malloc", List.of(new ModuleIr.IntegerLiteralIr("16")))
+                    new ModuleIr.CallIr("sams_malloc", List.of(new ModuleIr.IntegerLiteralIr("16")))
                 ),
                 new ModuleIr.ReturnIr(new ModuleIr.IntegerLiteralIr("0"))
             ))
@@ -526,7 +526,7 @@ class Tms9900CodeGeneratorTest {
             false,
             new ModuleIr.BlockIr(List.of(
                 new ModuleIr.ExpressionStatementIr(
-                    new ModuleIr.CallIr("cc_calloc", List.of(
+                    new ModuleIr.CallIr("sams_calloc", List.of(
                         new ModuleIr.IntegerLiteralIr("4"),
                         new ModuleIr.IntegerLiteralIr("16")
                     ))
@@ -551,7 +551,7 @@ class Tms9900CodeGeneratorTest {
             false,
             new ModuleIr.BlockIr(List.of(
                 new ModuleIr.ExpressionStatementIr(
-                    new ModuleIr.CallIr("cc_free", List.of(new ModuleIr.IntegerLiteralIr("0")))
+                    new ModuleIr.CallIr("sams_free", List.of(new ModuleIr.IntegerLiteralIr("0")))
                 ),
                 new ModuleIr.ReturnIr(new ModuleIr.IntegerLiteralIr("0"))
             ))

@@ -418,7 +418,7 @@ public final class IrLowerer {
     }
 
     private void declareBuiltinFunctions(Map<String, ModuleIr.FunctionIr> loweredFunctions, Set<String> calledFunctions) {
-        String[] builtins = {"cc_malloc", "cc_calloc", "cc_free"};
+        String[] builtins = {"sams_malloc", "sams_calloc", "sams_free"};
         for (String name : builtins) {
             if (loweredFunctions.containsKey(name)) {
                 continue;
@@ -432,13 +432,13 @@ public final class IrLowerer {
 
             List<ModuleIr.ParameterIr> parameters;
             ModuleIr.IrType returnType;
-            if (name.equals("cc_malloc")) {
+            if (name.equals("sams_malloc")) {
                 parameters = List.of(
                     new ModuleIr.ParameterIr("", intType),
                     new ModuleIr.ParameterIr("", handlePtrType)
                 );
                 returnType = intType;
-            } else if (name.equals("cc_calloc")) {
+            } else if (name.equals("sams_calloc")) {
                 parameters = List.of(
                     new ModuleIr.ParameterIr("", intType),
                     new ModuleIr.ParameterIr("", intType),
@@ -1290,7 +1290,7 @@ public final class IrLowerer {
         if (apiRegistry.isKnown(name)) {
             return true;
         }
-        return name.equals("cc_malloc") || name.equals("cc_calloc") || name.equals("cc_free")
+        return name.equals("sams_malloc") || name.equals("sams_calloc") || name.equals("sams_free")
             || name.equals("cru_set") || name.equals("cru_clear") || name.equals("cru_test")
             || name.equals("cru_write") || name.equals("cru_read")
             || name.equals("vdp_set_address") || name.equals("vdp_set_address_write")
