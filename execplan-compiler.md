@@ -249,6 +249,66 @@ This could be written as:
 
 - [x] Use callee preserved register for fc_api address. We are often loading 0x2000 into R8 for the purpose of the BL *R8 dispatch to the fc_api. If R8 was traded for a register known to be preserved by callees, then that state could be reused.
 
+### Phase 14: Code-Page Const Data
+
+Place read-only data (string literals, pattern data, const arrays) in the function's code bank instead of the data section at `0xC000+`. Saves data space, avoids data-page switches, and eliminates runtime copying.
+
+#### Phase 14a: Infer placement for string literals (first pass)
+
+*Inference only — no `const` keyword needed yet.*
+
+- [x] Design complete: inference-based, function-local string literals only, placed at end of bank.
+- [ ] **Track literal → function ownership.**
+  - Extend the scanning phase (`scanBlockForLiterals`) to record which function references each literal.
+  - Also track whether a literal is referenced by any global initializer.
+  - Data structure: `Map<String, LiteralUsage>` where `LiteralUsage` holds `Set<String> referencingFunctions` + `boolean referencedByGlobalInit`.
+- [ ] **Classify literals after scan.** A literal is a code-page candidate iff:
+  - Referenced by exactly one function
+  - Not referenced by any global initializer (the global-init path writes the literal address into data-section data)
+  - All other literals stay in the data section (existing path).
+- [ ] **Account for literal sizes during bank assignment.** In `assignBanks()`, augment each function's `SizeEntry` to include the total encoded length of its exclusive code-page literals. The bin-packer then reserves room for both code and its associated const data.
+- [ ] **Emit literals at end of bank.** After all function code + trampoline data for a bank, pack exclusive literals (word-aligned, null-terminated) before the final zero-padding to 8K. Bank layout becomes: `[function code][trampoline data][code-page literals][zero-padding]`.
+- [ ] **Address resolution.** For code-page literals, resolve `$lit$<hash>` to `bankBaseAddress(bankId) + offsetInBank` (in the `0xA000-0xBFFF` range) instead of `DATA_BASE_ADDRESS + dataOffset`. The existing `PatchKind.ABSOLUTE` mechanism handles this without changes.
+- [ ] **Fallback for edge cases:**
+  - Literal referenced from >1 function in different banks → data section (conservative; avoids replication or circular dependency during bank fitting).
+  - Literal referenced from >1 function in same bank → data section for now. Future: emit once in that bank.
+  - Bank overflow after adding literals → fall back affected literals to data section.
+  - Literal referenced by a global initializer `char* p = "..."` → data section (global init expects address in data space).
+  - Literal inlined into `char[]` global initializer → already in the global's data bytes, not in the literal pool at all. No change needed.
+- [ ] **Update dumper.** `Tms9900ModuleDumper` should annotate each string literal with its placement (code bank vs data section) and bank ID.
+
+**Files to modify:**
+  - `Tms9900CodeGenerator.java` — literal ownership tracking, classification, bank size accounting, emission, address mapping.
+  - `Tms9900ModuleDumper.java` — placement annotation.
+
+**No front-end changes** (lexer/parser/AST/sema/IR) — all inference happens in the backend.
+
+#### Phase 14b: Allow function-local pattern data (follow-up)
+
+- [ ] **Parser:** Allow `pattern { ... }` initializer in local variable declarations. Currently `parseInitializer()` is only called from global declaration context. Handle `pattern` keyword in local initializer positions.
+- [ ] **Semantic analyzer:** Allow `PatternInitializer` for local variables. Currently `analyzeInitializer()` only checks array type — no changes needed beyond making the parser reachable.
+- [ ] **IR/Codegen:** For a local `char sprite[8] = pattern { ... }` that is read-only (no writes), emit the pattern data in the code bank and treat the variable as an address-constant pointing into the bank. Same mechanism as string literals in Phase 14a.
+
+#### Phase 14c: `const` keyword (future)
+
+- [ ] **Lexer:** Add `CONST` token type, recognize `const` keyword.
+- [ ] **Parser:** Handle `const` as a type qualifier before the base type.
+- [ ] **AST/Sema:** Add const flag to type representation. Reject assignment to const-qualified LHS.
+- [ ] **IR:** Pass const qualifier through to `GlobalIr` and `IrType`.
+- [ ] **Codegen:** For file-scope `const` globals, keep in data section (semantic checking only). For function-local `const` arrays, apply code-page placement using the same mechanism as Phase 14a.
+- [ ] **File-scope const strategy:** For now, `const` at file scope stays in the data section. The benefit is semantic (prevent writes at compile time). A future phase could place file-scope `const` in a dedicated rodata SAMS page or replicate into referencing banks, but cross-bank reference handling (error vs replication) needs design before implementation.
+
+#### Design Summary
+
+| Aspect | Phase 14a | Phase 14b | Phase 14c |
+|--------|-----------|-----------|-----------|
+| Detection | Inference (string literals) | Inference (pattern data) | Explicit `const` keyword |
+| Scope | Function-local only | Function-local only | All scopes |
+| Placement | End of code bank | End of code bank | Function-local: code bank; file-scope: data section |
+| Addressing | `LI Rn, 0xA000+offset` | `LI Rn, 0xA000+offset` | Same |
+| Multi-bank fallback | Data section | Data section | Data section |
+| Needs front-end changes | No | Parser only | Lexer, parser, sema, IR |
+
 ## Confirmed Decisions
 
 - The compiler itself should be written in Java.
@@ -344,6 +404,11 @@ This could be written as:
 ## Change Log
 
 ### 2026-06-20
+
+  - **Phase 14 plan: Code-page const data.** Replaced the one-line Phase 14 placeholder with a three-sub-phase plan for placing read-only data in code banks:
+    - **Phase 14a (immediate):** Infer placement for function-local string literals — no `const` keyword needed. Track literal→function ownership during scanning, classify literals as code-page candidates (single-function, not global-init-referenced), account for literal sizes during bank fitting, emit at end of bank after trampoline data, resolve addresses in the `0xA000-0xBFFF` range. Multi-bank and global-init-referenced literals fall back to the data section.
+    - **Phase 14b (follow-up):** Allow `pattern { ... }` initializers in local variable declarations (parser change), emit pattern data in code banks using the same mechanism.
+    - **Phase 14c (future):** Add `const` keyword for explicit user control, with file-scope `const` staying in the data section for now.
 
   - **Phase 13: `pattern` keyword for visual bitmap initializers.** Added a new `pattern` initializer syntax for declaring sprite and character pattern data as ASCII art:
 
