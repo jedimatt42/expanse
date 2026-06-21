@@ -122,11 +122,6 @@ The entry point is `main(char* args)`. It receives command-line arguments as a
 single C string (the text after the program name on the Force Command command
 line).
 
-### Parameters
-
-Parameters are passed by value in registers `R1`-`R7` (internal calls) or
-`R1`-`R8` (FC API calls). Arrays are passed as pointers (decay rule).
-
 ## Expressions
 
 ### Operator Precedence (highest to lowest)
