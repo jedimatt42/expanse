@@ -76,6 +76,7 @@ public final class Tms9900ModuleDumper {
                     .append(i)
                     .append("] offset=")
                     .append(String.format("0x%04X", literal.offset()))
+                    .append(literal.isCodePage() ? " bank=" + literal.codePageBankId() + " (code)" : " (data)")
                     .append(' ')
                     .append(literal.lexeme())
                     .append('\n');

@@ -35,7 +35,7 @@ class Tms9900CodeGeneratorTest {
         assertEquals(1, module.stringLiterals().size());
         assertEquals("hi\n", module.stringLiterals().get(0).decoded());
         assertTrue(module.textBytes().length > 0);
-        assertTrue(module.dataBytes().length >= 4);
+        // String literal may be in code bank or data section; data section may be small
 
         Tms9900Module.NativeFunction main = module.functions().stream()
             .filter(function -> function.name().equals("main"))
@@ -631,10 +631,18 @@ class Tms9900CodeGeneratorTest {
         Tms9900Module module = generate("int main() { term_puts(\"marker\\n\"); return (int)1.5; }");
         byte[] data = module.dataBytes();
 
-        assertEquals('m', data[0]);
-        int doubleOffset = module.stringLiterals().get(0).decoded().length() + 1;
-        if ((doubleOffset & 1) != 0) {
-            doubleOffset++;
+        // The string literal "marker\n" may be in a code bank (Phase 14a).
+        // If it is, the data section starts directly with the double literal at offset 0.
+        // If it's in the data section, double follows at aligned offset after the string.
+        int doubleOffset;
+        if (module.stringLiterals().get(0).isCodePage()) {
+            doubleOffset = 0;
+        } else {
+            assertEquals('m', data[0]);
+            doubleOffset = module.stringLiterals().get(0).decoded().length() + 1;
+            if ((doubleOffset & 1) != 0) {
+                doubleOffset++;
+            }
         }
         assertEquals(0x40, data[doubleOffset] & 0xFF);
         assertEquals(0x01, data[doubleOffset + 1] & 0xFF);

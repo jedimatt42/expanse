@@ -295,9 +295,10 @@ class GoldenValidationTest {
 
     @Test
     void stringLiteralsAreEncodedInDataSection() {
+        // Reference literal from a global initializer to force data-section placement
         Tms9900Module module = pipeline.buildNativeModule(
             "literal.xfc",
-            "int main(char* args) { term_puts(\"hello\"); return 0; }"
+            "char* msg = \"hello\"; int main(char* args) { term_puts(msg); return 0; }"
         );
 
         assertEquals(1, module.stringLiterals().size());

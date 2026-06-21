@@ -91,7 +91,8 @@ public record Tms9900Module(
     public record NativeGlobal(String name, int storageOffset, int storageSize, boolean external, int dataPageId) {
     }
 
-    public record StringLiteral(int offset, String lexeme, String decoded, int dataPageId) {
+    public record StringLiteral(int offset, String lexeme, String decoded, int dataPageId, int codePageBankId) {
+        public boolean isCodePage() { return codePageBankId >= 0; }
     }
 
     public record DataPageInfo(int pageId, int samsPageNumber, int byteOffset, int size) {

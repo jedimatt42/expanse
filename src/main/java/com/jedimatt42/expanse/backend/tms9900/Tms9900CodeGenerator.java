@@ -88,6 +88,10 @@ public final class Tms9900CodeGenerator {
     private static final int RESIDENT_DATA_PAGE_COUNT = 4;
     private static final IrType INT_TYPE = new IrType("int", 0, List.of());
     private static final IrType BOOL_TYPE = new IrType("bool", 0, List.of());
+
+    // Tracking for code-page literal placement (Phase 14a)
+    private final Map<String, Set<String>> literalFunctionUsers = new HashMap<>();
+    private final Set<String> literalReferencedByGlobalInit = new HashSet<>();
     private static final IrType CHAR_TYPE = new IrType("char", 0, List.of());
     private static final IrType DOUBLE_TYPE = new IrType("double", 0, List.of());
 
@@ -126,6 +130,9 @@ public final class Tms9900CodeGenerator {
         Map<String, FunctionIr> internalFunctions = new LinkedHashMap<>();
         LiteralPool literalPool = new LiteralPool();
 
+        literalFunctionUsers.clear();
+        literalReferencedByGlobalInit.clear();
+
         for (FunctionIr function : module.functions()) {
             functionsByName.put(function.name(), function);
             if (function.external()) {
@@ -141,7 +148,9 @@ public final class Tms9900CodeGenerator {
                 }
             } else {
                 internalFunctions.put(function.name(), function);
-                if (function.body() != null) scanBlockForLiterals(function.body(), literalPool);
+                if (function.body() != null) {
+                    scanBlockForLiterals(function.body(), literalPool, function.name());
+                }
             }
         }
 
@@ -150,20 +159,50 @@ public final class Tms9900CodeGenerator {
             scanGlobalInitializerForLiterals(global, literalPool);
         }
 
-        // Compute flat data layout and partition into data pages
-        byte[] literalBytes = literalPool.toBytes();
-        List<LiteralLayout> literalLayouts = new ArrayList<>();
-        int runningLiteralOffset = 0;
+        // Classify literals: code-page candidates are single-function + not global-init-referenced
+        Set<String> codePageLiteralSymbols = new HashSet<>();
         for (LiteralPool.Entry entry : literalPool.entries()) {
+            String sym = literalSymbol(entry.lexeme());
+            if (!literalReferencedByGlobalInit.contains(sym)
+                && literalFunctionUsers.getOrDefault(sym, Set.of()).size() == 1) {
+                codePageLiteralSymbols.add(sym);
+            }
+        }
+        // Map: code-page literal symbol → owner function name (single user)
+        Map<String, String> codePageLiteralOwner = new HashMap<>();
+        for (String sym : codePageLiteralSymbols) {
+            codePageLiteralOwner.put(sym, literalFunctionUsers.get(sym).iterator().next());
+        }
+
+        // Compute flat data layout and partition into data pages
+        // Code-page literals (Phase 14a) are EXCLUDED from the data section
+        List<LiteralLayout> literalLayouts = new ArrayList<>();
+        int literalBytesLength = 0;
+        for (LiteralPool.Entry entry : literalPool.entries()) {
+            String sym = literalSymbol(entry.lexeme());
+            if (codePageLiteralSymbols.contains(sym)) {
+                continue;
+            }
             literalLayouts.add(new LiteralLayout(
-                literalSymbol(entry.lexeme()), runningLiteralOffset, entry.encodedLength(),
+                sym, literalBytesLength, entry.encodedLength(),
                 entry.lexeme(), entry.decoded()
             ));
-            runningLiteralOffset += entry.encodedLength();
+            literalBytesLength += entry.encodedLength();
+        }
+        byte[] literalBytes = new byte[literalBytesLength];
+        int literalOffset = 0;
+        for (LiteralPool.Entry entry : literalPool.entries()) {
+            String sym = literalSymbol(entry.lexeme());
+            if (codePageLiteralSymbols.contains(sym)) {
+                continue;
+            }
+            byte[] encoded = entry.encodedBytes();
+            System.arraycopy(encoded, 0, literalBytes, literalOffset, encoded.length);
+            literalOffset += encoded.length;
         }
 
         Map<String, int[]> floatLiterals = collectFloatLiterals(module);
-        int floatLiteralOffset = align(literalBytes.length, 2);
+        int floatLiteralOffset = align(literalBytesLength, 2);
         Map<String, Integer> floatLiteralOffsets = new LinkedHashMap<>();
         for (Map.Entry<String, int[]> entry : floatLiterals.entrySet()) {
             floatLiteralOffsets.put(entry.getKey(), floatLiteralOffset);
@@ -247,7 +286,20 @@ public final class Tms9900CodeGenerator {
 
         allBuilders = splitOversizedFunctions(allBuilders);
 
-        Map<String, Integer> functionBankMap = assignBanks(allBuilders, forcedBanks);
+        // Compute per-function code-page literal sizes for bank packing (Phase 14a)
+        Map<String, Integer> functionCodePageLiteralSizes = new HashMap<>();
+        Map<String, byte[]> codePageLiteralEncoded = new HashMap<>();
+        for (LiteralPool.Entry entry : literalPool.entries()) {
+            String sym = literalSymbol(entry.lexeme());
+            if (codePageLiteralSymbols.contains(sym)) {
+                String owner = codePageLiteralOwner.get(sym);
+                byte[] encoded = entry.encodedBytes();
+                codePageLiteralEncoded.put(sym, encoded);
+                functionCodePageLiteralSizes.merge(owner, encoded.length, Integer::sum);
+            }
+        }
+
+        Map<String, Integer> functionBankMap = assignBanks(allBuilders, forcedBanks, functionCodePageLiteralSizes);
 
         TrampolineData trampolineData = new TrampolineData();
         for (FunctionBuilder builder : allBuilders) {
@@ -333,7 +385,7 @@ public final class Tms9900CodeGenerator {
             }
             symbolAddresses.put(ll.symbol(), address);
             stringLiterals.add(new Tms9900Module.StringLiteral(
-                offsetInData, ll.lexeme(), ll.decoded(), pageId
+                offsetInData, ll.lexeme(), ll.decoded(), pageId, -1
             ));
         }
 
@@ -370,6 +422,7 @@ public final class Tms9900CodeGenerator {
         }
 
         Map<Integer, Integer> trampDataBaseOffsets = new HashMap<>();
+        Map<Integer, Map<String, Integer>> codePageLiteralBankOffsets = new HashMap<>();
         for (int bankId = 0; bankId <= maxBankId; bankId++) {
             List<FunctionBuilder> builders = bankedFunctions.getOrDefault(bankId, List.of());
             int totalFuncBytes = builders.stream().mapToInt(FunctionBuilder::byteLength).sum();
@@ -378,8 +431,25 @@ public final class Tms9900CodeGenerator {
 
             int trampDataSize = trampEntriesByBank.getOrDefault(bankId, List.of()).size() * 6;
             int limit = bankId == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE : SAMS_BANK_SIZE;
-            if (totalFuncBytes + trampDataSize > limit) {
-                throw new IllegalStateException("Bank " + bankId + " overflow: " + totalFuncBytes + " bytes of code + " + trampDataSize + " bytes of trampoline data exceeds " + limit);
+
+            // Compute code-page literal space for this bank and set symbol addresses (Phase 14a)
+            int codePageLiteralTotal = 0;
+            Map<String, Integer> bankLiteralOffsets = new LinkedHashMap<>();
+            for (String sym : codePageLiteralSymbols) {
+                String owner = codePageLiteralOwner.get(sym);
+                int literalBank = functionBankMap.getOrDefault(owner, 0);
+                if (literalBank == bankId) {
+                    int litOff = trampDataBaseOffset + trampDataSize + codePageLiteralTotal;
+                    bankLiteralOffsets.put(sym, litOff);
+                    int address = Tms9900Module.bankBaseAddress(bankId) + litOff;
+                    symbolAddresses.put(sym, address);
+                    codePageLiteralTotal += codePageLiteralEncoded.get(sym).length;
+                }
+            }
+            codePageLiteralBankOffsets.put(bankId, bankLiteralOffsets);
+
+            if (totalFuncBytes + trampDataSize + codePageLiteralTotal > limit) {
+                throw new IllegalStateException("Bank " + bankId + " overflow: " + totalFuncBytes + " bytes of code + " + trampDataSize + " bytes of trampoline data + " + codePageLiteralTotal + " bytes of code-page literals exceeds " + limit);
             }
 
             List<TrampolineEntry> bankEntries = trampEntriesByBank.getOrDefault(bankId, List.of());
@@ -460,7 +530,12 @@ public final class Tms9900CodeGenerator {
                 .mapToInt(FunctionBuilder::byteLength).sum();
             int trampDataBaseOffset = trampDataBaseOffsets.get(bankId);
             int trampDataSize = trampEntriesByBank.getOrDefault(bankId, List.of()).size() * 6;
-            byte[] bankBytes = new byte[funcBytesTotal + trampDataSize];
+            Map<String, Integer> bankLitOffsets = codePageLiteralBankOffsets.getOrDefault(bankId, Map.of());
+            int bankLitTotal = 0;
+            for (Map.Entry<String, Integer> e : bankLitOffsets.entrySet()) {
+                bankLitTotal += codePageLiteralEncoded.get(e.getKey()).length;
+            }
+            byte[] bankBytes = new byte[funcBytesTotal + trampDataSize + bankLitTotal];
             int bankOffset = 0;
             for (FunctionBuilder builder : bankedFunctions.getOrDefault(bankId, List.of())) {
                 FinalizedFunction finalized = builder.finalize(symbolAddresses);
@@ -487,6 +562,24 @@ public final class Tms9900CodeGenerator {
                 writeWord(bankBytes, dataOff + 2, callerBank);
                 writeWord(bankBytes, dataOff + 4, funcAddr != null ? funcAddr : 0);
                 entryIndex++;
+            }
+            // Write code-page literal bytes, assign addresses, and add to metadata (Phase 14a)
+            for (Map.Entry<String, Integer> e : bankLitOffsets.entrySet()) {
+                String sym = e.getKey();
+                int litOff = e.getValue();
+                byte[] encoded = codePageLiteralEncoded.get(sym);
+                System.arraycopy(encoded, 0, bankBytes, litOff, encoded.length);
+                int address = Tms9900Module.bankBaseAddress(bankId) + litOff;
+                symbolAddresses.put(sym, address);
+                // Find the LiteralPool.Entry to build metadata
+                for (LiteralPool.Entry entry : literalPool.entries()) {
+                    if (literalSymbol(entry.lexeme()).equals(sym)) {
+                        stringLiterals.add(new Tms9900Module.StringLiteral(
+                            litOff, entry.lexeme(), entry.decoded(), -1, bankId
+                        ));
+                        break;
+                    }
+                }
             }
             banks.add(new Tms9900Module.BankText(bankId, bankBytes));
         }
@@ -714,7 +807,11 @@ public final class Tms9900CodeGenerator {
     private record LiteralLayout(String symbol, int dataPageOffset, int encodedLength, String lexeme, String decoded) {
     }
 
-    private Map<String, Integer> assignBanks(List<FunctionBuilder> builders, Map<String, Integer> forcedBanks) {
+    private Map<String, Integer> assignBanks(
+        List<FunctionBuilder> builders,
+        Map<String, Integer> forcedBanks,
+        Map<String, Integer> functionCodePageLiteralSizes
+    ) {
         List<Integer> bankSizes = new ArrayList<>();
         bankSizes.add(0);
 
@@ -736,17 +833,19 @@ public final class Tms9900CodeGenerator {
                 bankSizes.add(0);
             }
             int limit = targetBank == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE - BANK0_TRAMPOLINE_RESERVE : SAMS_BANK_SIZE;
-            if (bankSizes.get(targetBank) + builder.byteLength() > limit) {
-                throw new IllegalStateException("Function " + name + " (" + builder.byteLength() + " bytes) does not fit in bank " + targetBank);
+            int augmentedSize = builder.byteLength() + functionCodePageLiteralSizes.getOrDefault(name, 0);
+            if (bankSizes.get(targetBank) + augmentedSize > limit) {
+                throw new IllegalStateException("Function " + name + " (code=" + builder.byteLength() + " + literals=" + functionCodePageLiteralSizes.getOrDefault(name, 0) + " bytes) does not fit in bank " + targetBank);
             }
-            bankSizes.set(targetBank, bankSizes.get(targetBank) + builder.byteLength());
+            bankSizes.set(targetBank, bankSizes.get(targetBank) + augmentedSize);
             result.put(name, targetBank);
         }
 
         List<SizeEntry> entries = new ArrayList<>();
         for (FunctionBuilder b : builders) {
             if (!result.containsKey(b.name)) {
-                entries.add(new SizeEntry(b.name, b.byteLength()));
+                int augmentedSize = b.byteLength() + functionCodePageLiteralSizes.getOrDefault(b.name, 0);
+                entries.add(new SizeEntry(b.name, augmentedSize));
             }
         }
 
@@ -1173,67 +1272,67 @@ public final class Tms9900CodeGenerator {
         return result;
     }
 
-    private void scanBlockForLiterals(BlockIr block, LiteralPool literals) {
+    private void scanBlockForLiterals(BlockIr block, LiteralPool literals, String currentFunction) {
         for (StatementIr statement : block.statements()) {
-            scanStatementForLiterals(statement, literals);
+            scanStatementForLiterals(statement, literals, currentFunction);
         }
     }
 
-    private void scanStatementForLiterals(StatementIr statement, LiteralPool literals) {
+    private void scanStatementForLiterals(StatementIr statement, LiteralPool literals, String currentFunction) {
         if (statement instanceof BlockIr block) {
-            scanBlockForLiterals(block, literals);
+            scanBlockForLiterals(block, literals, currentFunction);
         } else if (statement instanceof IfIr ifIr) {
-            scanExpressionForLiterals(ifIr.condition(), literals);
-            scanStatementForLiterals(ifIr.thenBranch(), literals);
+            scanExpressionForLiterals(ifIr.condition(), literals, currentFunction);
+            scanStatementForLiterals(ifIr.thenBranch(), literals, currentFunction);
             if (ifIr.elseBranch() != null) {
-                scanStatementForLiterals(ifIr.elseBranch(), literals);
+                scanStatementForLiterals(ifIr.elseBranch(), literals, currentFunction);
             }
         } else if (statement instanceof WhileIr whileIr) {
-            scanExpressionForLiterals(whileIr.condition(), literals);
-            scanStatementForLiterals(whileIr.body(), literals);
+            scanExpressionForLiterals(whileIr.condition(), literals, currentFunction);
+            scanStatementForLiterals(whileIr.body(), literals, currentFunction);
         } else if (statement instanceof ForIr forIr) {
-            scanForInitializerForLiterals(forIr.initializer(), literals);
+            scanForInitializerForLiterals(forIr.initializer(), literals, currentFunction);
             if (forIr.condition() != null) {
-                scanExpressionForLiterals(forIr.condition(), literals);
+                scanExpressionForLiterals(forIr.condition(), literals, currentFunction);
             }
             if (forIr.update() != null) {
-                scanExpressionForLiterals(forIr.update(), literals);
+                scanExpressionForLiterals(forIr.update(), literals, currentFunction);
             }
-            scanStatementForLiterals(forIr.body(), literals);
+            scanStatementForLiterals(forIr.body(), literals, currentFunction);
         } else if (statement instanceof ReturnIr returnIr) {
             if (returnIr.expression() != null) {
-                scanExpressionForLiterals(returnIr.expression(), literals);
+                scanExpressionForLiterals(returnIr.expression(), literals, currentFunction);
             }
         } else if (statement instanceof ExpressionStatementIr expressionStatement) {
             if (expressionStatement.expression() != null) {
-                scanExpressionForLiterals(expressionStatement.expression(), literals);
+                scanExpressionForLiterals(expressionStatement.expression(), literals, currentFunction);
             }
         } else if (statement instanceof VariableDeclarationStatementIr declarationStatement) {
             for (VariableInitIr declaration : declarationStatement.declarations()) {
-                scanInitializerForLiterals(declaration.initializer(), literals);
+                scanInitializerForLiterals(declaration.initializer(), literals, currentFunction);
             }
         }
     }
 
-    private void scanForInitializerForLiterals(ForInitializerIr initializer, LiteralPool literals) {
+    private void scanForInitializerForLiterals(ForInitializerIr initializer, LiteralPool literals, String currentFunction) {
         if (initializer instanceof ExpressionForInitializerIr expressionInitializer) {
-            scanExpressionForLiterals(expressionInitializer.expression(), literals);
+            scanExpressionForLiterals(expressionInitializer.expression(), literals, currentFunction);
         } else if (initializer instanceof VariableDeclarationForInitializerIr declarationInitializer) {
             for (VariableInitIr declaration : declarationInitializer.declarations()) {
-                scanInitializerForLiterals(declaration.initializer(), literals);
+                scanInitializerForLiterals(declaration.initializer(), literals, currentFunction);
             }
         }
     }
 
-    private void scanInitializerForLiterals(InitializerIr initializer, LiteralPool literals) {
+    private void scanInitializerForLiterals(InitializerIr initializer, LiteralPool literals, String currentFunction) {
         if (initializer == null) {
             return;
         }
         if (initializer instanceof ExpressionInitializerIr expressionInitializer) {
-            scanExpressionForLiterals(expressionInitializer.expression(), literals);
+            scanExpressionForLiterals(expressionInitializer.expression(), literals, currentFunction);
         } else if (initializer instanceof InitializerListIr listInitializer) {
             for (InitializerIr nested : listInitializer.initializers()) {
-                scanInitializerForLiterals(nested, literals);
+                scanInitializerForLiterals(nested, literals, currentFunction);
             }
         } else if (initializer instanceof PatternInitializerIr) {
             // No literals to scan
@@ -1246,35 +1345,40 @@ public final class Tms9900CodeGenerator {
             && isCharArray(global.type())) {
             return;
         }
-        scanInitializerForLiterals(global.initializer(), literals);
+        scanInitializerForLiterals(global.initializer(), literals, null);
     }
 
-    private void scanExpressionForLiterals(ExpressionIr expression, LiteralPool literals) {
+    private void scanExpressionForLiterals(ExpressionIr expression, LiteralPool literals, String currentFunction) {
         if (expression instanceof StringLiteralIr stringLiteral) {
-            literals.intern(stringLiteral.lexeme());
+            String sym = literals.intern(stringLiteral.lexeme()).symbol();
+            if (currentFunction != null) {
+                literalFunctionUsers.computeIfAbsent(sym, k -> new HashSet<>()).add(currentFunction);
+            } else {
+                literalReferencedByGlobalInit.add(sym);
+            }
         } else if (expression instanceof UnaryIr unary) {
-            scanExpressionForLiterals(unary.operand(), literals);
+            scanExpressionForLiterals(unary.operand(), literals, currentFunction);
         } else if (expression instanceof BinaryIr binary) {
-            scanExpressionForLiterals(binary.left(), literals);
-            scanExpressionForLiterals(binary.right(), literals);
+            scanExpressionForLiterals(binary.left(), literals, currentFunction);
+            scanExpressionForLiterals(binary.right(), literals, currentFunction);
         } else if (expression instanceof AssignmentIr assignment) {
-            scanExpressionForLiterals(assignment.target(), literals);
-            scanExpressionForLiterals(assignment.value(), literals);
+            scanExpressionForLiterals(assignment.target(), literals, currentFunction);
+            scanExpressionForLiterals(assignment.value(), literals, currentFunction);
         } else if (expression instanceof CallIr call) {
             for (ExpressionIr argument : call.arguments()) {
-                scanExpressionForLiterals(argument, literals);
+                scanExpressionForLiterals(argument, literals, currentFunction);
             }
         } else if (expression instanceof IndexIr index) {
-            scanExpressionForLiterals(index.target(), literals);
-            scanExpressionForLiterals(index.index(), literals);
+            scanExpressionForLiterals(index.target(), literals, currentFunction);
+            scanExpressionForLiterals(index.index(), literals, currentFunction);
         } else if (expression instanceof MemberAccessIr memberAccess) {
-            scanExpressionForLiterals(memberAccess.target(), literals);
+            scanExpressionForLiterals(memberAccess.target(), literals, currentFunction);
         } else if (expression instanceof CommaIr comma) {
             for (ExpressionIr nested : comma.expressions()) {
-                scanExpressionForLiterals(nested, literals);
+                scanExpressionForLiterals(nested, literals, currentFunction);
             }
         } else if (expression instanceof PostfixIr postfix) {
-            scanExpressionForLiterals(postfix.operand(), literals);
+            scanExpressionForLiterals(postfix.operand(), literals, currentFunction);
         }
     }
 

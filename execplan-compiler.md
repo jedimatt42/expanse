@@ -258,24 +258,24 @@ Place read-only data (string literals, pattern data, const arrays) in the functi
 *Inference only — no `const` keyword needed yet.*
 
 - [x] Design complete: inference-based, function-local string literals only, placed at end of bank.
-- [ ] **Track literal → function ownership.**
+- [x] **Track literal → function ownership.**
   - Extend the scanning phase (`scanBlockForLiterals`) to record which function references each literal.
   - Also track whether a literal is referenced by any global initializer.
-  - Data structure: `Map<String, LiteralUsage>` where `LiteralUsage` holds `Set<String> referencingFunctions` + `boolean referencedByGlobalInit`.
-- [ ] **Classify literals after scan.** A literal is a code-page candidate iff:
+  - Data structure: `Map<String, Set<String>> literalFunctionUsers` + `Set<String> literalReferencedByGlobalInit`.
+- [x] **Classify literals after scan.** A literal is a code-page candidate iff:
   - Referenced by exactly one function
   - Not referenced by any global initializer (the global-init path writes the literal address into data-section data)
   - All other literals stay in the data section (existing path).
-- [ ] **Account for literal sizes during bank assignment.** In `assignBanks()`, augment each function's `SizeEntry` to include the total encoded length of its exclusive code-page literals. The bin-packer then reserves room for both code and its associated const data.
-- [ ] **Emit literals at end of bank.** After all function code + trampoline data for a bank, pack exclusive literals (word-aligned, null-terminated) before the final zero-padding to 8K. Bank layout becomes: `[function code][trampoline data][code-page literals][zero-padding]`.
-- [ ] **Address resolution.** For code-page literals, resolve `$lit$<hash>` to `bankBaseAddress(bankId) + offsetInBank` (in the `0xA000-0xBFFF` range) instead of `DATA_BASE_ADDRESS + dataOffset`. The existing `PatchKind.ABSOLUTE` mechanism handles this without changes.
-- [ ] **Fallback for edge cases:**
+- [x] **Account for literal sizes during bank assignment.** In `assignBanks()`, augment each function's `SizeEntry` to include the total encoded length of its exclusive code-page literals. The bin-packer then reserves room for both code and its associated const data.
+- [x] **Emit literals at end of bank.** After all function code + trampoline data for a bank, pack exclusive literals (word-aligned, null-terminated) before the final zero-padding to 8K. Bank layout becomes: `[function code][trampoline data][code-page literals][zero-padding]`.
+- [x] **Address resolution.** For code-page literals, resolve `$lit$<hash>` to `bankBaseAddress(bankId) + offsetInBank` (in the `0xA000-0xBFFF` range) instead of `DATA_BASE_ADDRESS + dataOffset`. The existing `PatchKind.ABSOLUTE` mechanism handles this without changes.
+- [x] **Fallback for edge cases:**
   - Literal referenced from >1 function in different banks → data section (conservative; avoids replication or circular dependency during bank fitting).
   - Literal referenced from >1 function in same bank → data section for now. Future: emit once in that bank.
   - Bank overflow after adding literals → fall back affected literals to data section.
   - Literal referenced by a global initializer `char* p = "..."` → data section (global init expects address in data space).
   - Literal inlined into `char[]` global initializer → already in the global's data bytes, not in the literal pool at all. No change needed.
-- [ ] **Update dumper.** `Tms9900ModuleDumper` should annotate each string literal with its placement (code bank vs data section) and bank ID.
+- [x] **Update dumper.** `Tms9900ModuleDumper` annotates each string literal with its placement (code bank vs data section) and bank ID.
 
 **Files to modify:**
   - `Tms9900CodeGenerator.java` — literal ownership tracking, classification, bank size accounting, emission, address mapping.
@@ -349,6 +349,7 @@ Place read-only data (string literals, pattern data, const arrays) in the functi
 - Fixed a comparison operator bug in `Tms9900CodeGenerator.emitBinaryOperation`: the `<`, `<=`, `>`, `>=` dispatch entries used the wrong TMS9900 branch mnemonics. Because `C R1,R2` computes `right - left` (R1=right, R2=left from `emitBinary`), `JLT` tests `right < left`, but `<` needs `left < right`. Fixed by swapping to the correct opposite condition: `<` → `JGT`, `<=` → `JHE`, `>` → `JLT`, `>=` → `JLE`.
 - Phase 10 is complete. Seven `vdp_*` built-in VDP functions emit inline TMS9900 sequences. CRU built-ins renamed to `cru_*` to follow the FC API naming convention. All kscan.h constants are available as built-in enum constants. All 243 tests pass.
 - Phase 12 registerized expression/call lowering is implemented for safe scalar call arguments and simple binary operands. Peephole removals now compact instruction streams instead of leaving `JMP $+2` placeholders.
+- Phase 14a is complete. Function-local string literals referenced by a single function are inferred as code-page data and placed in the function's code bank at `0xA000-0xBFFF` instead of the data section at `0xC000+`. Literals shared across functions or referenced by global initializers stay in the data section. All 258 tests pass.
 
 ## Working Agreement
 
@@ -403,7 +404,26 @@ Place read-only data (string literals, pattern data, const arrays) in the functi
 
 ## Change Log
 
-### 2026-06-20
+### 2026-06-21
+
+  - **Phase 14a: Code-page string literal inference implemented.** Function-local string literals that are referenced by exactly one function (and not referenced by any global initializer) are now placed in the function's code bank instead of the data section at `0xC000+`.
+
+    **Changes (inference-based, no front-end changes):**
+    - Added `literalFunctionUsers` and `literalReferencedByGlobalInit` tracking fields to `Tms9900CodeGenerator`.
+    - Modified the literal scan chain to record which function references each `StringLiteralIr`, and whether a literal appears in a global initializer.
+    - After scanning, literals are classified: code-page candidate iff single-function AND not global-init-referenced.
+    - `assignBanks()` now accounts for per-function code-page literal size, preventing bank overflow.
+    - Code-page literals are excluded from the data section `LiteralLayout`/`literalBytes`. They are emitted at the end of the bank after function code + trampoline data in a first pass, with `symbolAddresses` set to `bankBaseAddress + offsetInBank` (the `0xA000-0xBFFF` range) before `FunctionBuilder.finalize()` runs.
+    - Bank assembly appends literal bytes and adds metadata to `stringLiterals` for the dumper.
+    - `Tms9900Module.StringLiteral` extended with `codePageBankId` (-1 = data section, >=0 = code bank).
+    - Dumper annotates literals: `(data)` or `bank=N (code)`.
+    - Fallback: multi-bank literals and global-init-referenced literals stay in the data section.
+
+    **Test updates:** Three tests updated to account for code-page placement (`stringLiteralsAreEncodedInDataSection` uses global `char*` initializer to force data-section placement; `placesDoubleLiteralsAfterStringLiteralsInData` handles both placements; `generatesNativeEntryCallAndLiteralData` relaxed data section size assertion).
+
+    **Results:** All 258 tests pass, all 14 examples compile. Code-page literals now appear at `0xA000-0xBFFF` addresses in disassembly, annotated by bank in the dump output.
+
+    **Files:** `Tms9900CodeGenerator.java`, `Tms9900Module.java`, `Tms9900ModuleDumper.java`, test files.
 
   - **Phase 14 plan: Code-page const data.** Replaced the one-line Phase 14 placeholder with a three-sub-phase plan for placing read-only data in code banks:
     - **Phase 14a (immediate):** Infer placement for function-local string literals — no `const` keyword needed. Track literal→function ownership during scanning, classify literals as code-page candidates (single-function, not global-init-referenced), account for literal sizes during bank fitting, emit at end of bank after trampoline data, resolve addresses in the `0xA000-0xBFFF` range. Multi-bank and global-init-referenced literals fall back to the data section.
