@@ -170,4 +170,62 @@ class CompilerCliTest {
         int exitCode = new CompilerCli().run(new String[] {"--help"});
         assertEquals(0, exitCode);
     }
+
+    @Test
+    void versionFlagPrintsVersionAndReturnsZero() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        try {
+            System.setOut(new PrintStream(out, true, StandardCharsets.UTF_8));
+            int exitCode = new CompilerCli().run(new String[] {"--version"});
+            assertEquals(0, exitCode);
+        } finally {
+            System.setOut(originalOut);
+        }
+        String output = out.toString(StandardCharsets.UTF_8);
+        assertTrue(output.contains("Expanse v"));
+        assertTrue(output.contains(Version.VERSION));
+        assertTrue(output.contains(Version.URL));
+    }
+
+    @Test
+    void versionShortFlagWorks() throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        try {
+            System.setOut(new PrintStream(out, true, StandardCharsets.UTF_8));
+            int exitCode = new CompilerCli().run(new String[] {"-V"});
+            assertEquals(0, exitCode);
+        } finally {
+            System.setOut(originalOut);
+        }
+        String output = out.toString(StandardCharsets.UTF_8);
+        assertTrue(output.contains(Version.VERSION));
+    }
+
+    @Test
+    void compilePrintsBanner() throws IOException {
+        Path source = tempDir.resolve("hello.xfc");
+        Path program = tempDir.resolve("HELLO");
+        Files.writeString(
+            source,
+            "int main(char* args) { term_puts(\"hi\\n\"); return 0; }",
+            StandardCharsets.UTF_8
+        );
+
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        PrintStream originalOut = System.out;
+        try {
+            System.setOut(new PrintStream(out, true, StandardCharsets.UTF_8));
+            int exitCode = new CompilerCli().run(new String[] {
+                source.toString(), "--output", program.toString()
+            });
+            assertEquals(0, exitCode);
+        } finally {
+            System.setOut(originalOut);
+        }
+        String output = out.toString(StandardCharsets.UTF_8);
+        assertTrue(output.contains(Version.VERSION));
+        assertTrue(output.contains("███████"));
+    }
 }

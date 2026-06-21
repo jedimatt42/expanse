@@ -17,6 +17,11 @@ import java.util.Map;
 
 public final class CompilerCli {
     public int run(String[] args) {
+        if (args.length >= 1 && (args[0].equals("--version") || args[0].equals("-V"))) {
+            Version.printVersion();
+            return 0;
+        }
+
         if (args.length == 0 || args[0].equals("help") || args[0].equals("--help") || args[0].equals("-h")) {
             printUsage();
             return 0;
@@ -77,6 +82,8 @@ public final class CompilerCli {
             printUsage();
             return 1;
         }
+
+        Version.printBanner();
 
         try {
             String sourceText = Files.readString(sourcePath, StandardCharsets.UTF_8);

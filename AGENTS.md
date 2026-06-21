@@ -24,6 +24,8 @@ Expanse for ForceCommand (`expanse`) — a Java cross-compiler that compiles the
 
 ```sh
 expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--bank <function>:<bankId>]...
+expanse --version
+expanse --help
 ```
 
 - `--output <file>` is required. By default writes a TIFILES PROGRAM file.

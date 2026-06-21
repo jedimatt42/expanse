@@ -38,6 +38,37 @@ tasks.named('test') {
     useJUnitPlatform()
 }
 
+// ---- Generated version resource ----
+
+def versionPropsDir = layout.buildDirectory.dir('generated/resources/main')
+def versionPropsFile = versionPropsDir.map { it.file('version.properties') }
+
+tasks.register('generateVersionProperties') {
+    group = 'build'
+    description = 'Generates version.properties with version and build date'
+    outputs.file(versionPropsFile)
+    outputs.upToDateWhen { false }
+
+    doLast {
+        def file = versionPropsFile.get().asFile
+        file.parentFile.mkdirs()
+        def buildDate = new Date().format('yyyy-MM-dd')
+        file.text = "version=${project.version}\nbuild.date=${buildDate}\n"
+    }
+}
+
+sourceSets {
+    main {
+        resources {
+            srcDir versionPropsDir
+        }
+    }
+}
+
+tasks.named('processResources') {
+    dependsOn tasks.named('generateVersionProperties')
+}
+
 tasks.named('assemble') {
     dependsOn tasks.named('nativeCompile'), tasks.named('compileExamples')
 }
