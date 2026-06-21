@@ -44,6 +44,7 @@ import com.jedimatt42.expanse.ast.PostfixExpression;
 import com.jedimatt42.expanse.ast.ReturnStatement;
 import com.jedimatt42.expanse.ast.Statement;
 import com.jedimatt42.expanse.ast.StringLiteralExpression;
+import com.jedimatt42.expanse.ast.SourceMap;
 import com.jedimatt42.expanse.ast.SizeofExpression;
 import com.jedimatt42.expanse.ast.SwitchStatement;
 import com.jedimatt42.expanse.ast.TranslationUnit;
@@ -53,6 +54,7 @@ import com.jedimatt42.expanse.ast.VariableDeclaration;
 import com.jedimatt42.expanse.ast.VariableDeclarationForInitializer;
 import com.jedimatt42.expanse.ast.VariableDeclarationStatement;
 import com.jedimatt42.expanse.ast.WhileStatement;
+import com.jedimatt42.expanse.diagnostic.SourceLocation;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -71,6 +73,7 @@ public final class IrLowerer {
     private final Map<String, ModuleIr.FunctionIr> functions = new LinkedHashMap<>();
     private final Deque<Map<String, ReferenceBinding>> scopes = new ArrayDeque<>();
 
+    private SourceMap sourceMap = SourceMap.empty();
     private List<ModuleIr.LocalIr> currentLocals = new ArrayList<>();
 
     public IrLowerer(ApiRegistry apiRegistry) {
@@ -84,6 +87,7 @@ public final class IrLowerer {
         globals.clear();
         functions.clear();
         scopes.clear();
+        sourceMap = translationUnit.sourceMap();
 
         collectTypeAliases(translationUnit);
         populateBuiltinEnumConstants();
@@ -802,7 +806,7 @@ public final class IrLowerer {
         for (InitDeclarator initDeclarator : declaration.declarators()) {
             ModuleIr.IrType type = toIrType(declaration.type(), initDeclarator.declarator());
             ModuleIr.InitializerIr initializer = initDeclarator.initializer() == null ? null : lowerInitializer(initDeclarator.initializer());
-            lowered.add(new ModuleIr.GlobalIr(initDeclarator.declarator().name(), type, initializer, false));
+            lowered.add(new ModuleIr.GlobalIr(initDeclarator.declarator().name(), type, initializer, false, locationOf(initDeclarator)));
         }
         return List.copyOf(lowered);
     }
@@ -829,7 +833,8 @@ public final class IrLowerer {
             parameters,
             List.copyOf(locals),
             false,
-            body
+            body,
+            locationOf(definition)
         );
     }
 
@@ -840,8 +845,13 @@ public final class IrLowerer {
             lowerParameters(definition.parameters()),
             List.of(),
             false,
-            null
+            null,
+            locationOf(definition)
         );
+    }
+
+    private SourceLocation locationOf(Object node) {
+        return sourceMap.location(node);
     }
 
     private List<ModuleIr.ParameterIr> lowerParameters(List<Parameter> parameters) {

@@ -73,6 +73,17 @@ class SemanticAnalyzerTest {
     }
 
     @Test
+    void rejectsFunctionWithTooManyParameters() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int many(int a, int b, int c, int d, int e, int f, int g, int h) { return a; }")
+        );
+
+        assertEquals("function 'many' has 8 parameters; more than 7 parameters are not yet supported", exception.getMessage());
+        assertTrue(exception.formattedMessage().contains("sample.xfc:1:5"), exception.formattedMessage());
+    }
+
+    @Test
     void rejectsAssignmentToArrayVariable() {
         SemanticException exception = assertThrows(
             SemanticException.class,
@@ -102,6 +113,37 @@ class SemanticAnalyzerTest {
         assertTrue(exception.formattedMessage().contains("sample.xfc:6:3: cannot assign to pattern-initialized local (read-only)"), exception.formattedMessage());
         assertTrue(exception.formattedMessage().contains("  pointer[1] = 0;"), exception.formattedMessage());
         assertTrue(exception.formattedMessage().contains("  ^^^^^^^"), exception.formattedMessage());
+    }
+
+    @Test
+    void rejectsLocalBraceInitializerBeforeCodegen() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int main() { int values[2] = {1, 2}; return values[0]; }")
+        );
+
+        assertEquals("non-scalar local initializers are not yet supported", exception.getMessage());
+    }
+
+    @Test
+    void rejectsTooManyGlobalArrayInitializersBeforeCodegen() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("int values[2] = {1, 2, 3}; int main() { return 0; }")
+        );
+
+        assertEquals("too many initializers for array", exception.getMessage());
+        assertTrue(exception.formattedMessage().contains("sample.xfc:1:17"), exception.formattedMessage());
+    }
+
+    @Test
+    void rejectsIndirectAggregateValueCycleBeforeCodegen() {
+        SemanticException exception = assertThrows(
+            SemanticException.class,
+            () -> analyze("struct A { struct B b; }; struct B { struct A a; }; int main() { return 0; }")
+        );
+
+        assertTrue(exception.getMessage().contains("contains itself by value"), exception.getMessage());
     }
 
     @Test

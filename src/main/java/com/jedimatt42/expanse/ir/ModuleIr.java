@@ -1,6 +1,7 @@
 package com.jedimatt42.expanse.ir;
 
 import com.jedimatt42.expanse.ast.AggregateKind;
+import com.jedimatt42.expanse.diagnostic.SourceLocation;
 import java.util.List;
 
 public record ModuleIr(List<AggregateTypeIr> aggregates, List<FunctionIr> functions, List<GlobalIr> globals) {
@@ -32,11 +33,18 @@ public record ModuleIr(List<AggregateTypeIr> aggregates, List<FunctionIr> functi
         List<ParameterIr> parameters,
         List<LocalIr> locals,
         boolean external,
-        BlockIr body
+        BlockIr body,
+        SourceLocation location
     ) {
+        public FunctionIr(String name, IrType returnType, List<ParameterIr> parameters, List<LocalIr> locals, boolean external, BlockIr body) {
+            this(name, returnType, parameters, locals, external, body, null);
+        }
     }
 
-    public record GlobalIr(String name, IrType type, InitializerIr initializer, boolean external) {
+    public record GlobalIr(String name, IrType type, InitializerIr initializer, boolean external, SourceLocation location) {
+        public GlobalIr(String name, IrType type, InitializerIr initializer, boolean external) {
+            this(name, type, initializer, external, null);
+        }
     }
 
     public record ParameterIr(String name, IrType type) {

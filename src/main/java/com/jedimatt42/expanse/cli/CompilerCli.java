@@ -2,6 +2,7 @@ package com.jedimatt42.expanse.cli;
 
 import com.jedimatt42.expanse.CompilerPipeline;
 import com.jedimatt42.expanse.backend.tms9900.Tms9900ModuleDumper;
+import com.jedimatt42.expanse.diagnostic.CompilerDiagnosticException;
 import com.jedimatt42.expanse.lexer.LexerException;
 import com.jedimatt42.expanse.lexer.SourceFile;
 import com.jedimatt42.expanse.parser.ParserException;
@@ -129,6 +130,9 @@ public final class CompilerCli {
         }
         if (exception instanceof SemanticException semanticException) {
             return semanticException.formattedMessage();
+        }
+        if (exception instanceof CompilerDiagnosticException diagnosticException) {
+            return diagnosticException.formattedMessage();
         }
         return exception.getMessage();
     }

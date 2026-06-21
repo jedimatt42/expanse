@@ -100,6 +100,7 @@ public final class SemanticAnalyzer {
         declareBuiltinEnumConstants();
         collectEnumConstants(translationUnit);
         populateAggregateSymbols(translationUnit);
+        validateAggregateValueCycles(translationUnit);
         declareFcApiAggregates();
         declareFcApiFunctions();
         declareBuiltinFunctions();
@@ -383,6 +384,39 @@ public final class SemanticAnalyzer {
         }
     }
 
+    private void validateAggregateValueCycles(TranslationUnit translationUnit) {
+        for (ExternalDeclaration declaration : translationUnit.declarations()) {
+            withNode(declaration, () -> {
+                if (declaration instanceof AggregateDefinition aggregateDefinition) {
+                    AggregateKey key = new AggregateKey(aggregateDefinition.kind(), aggregateDefinition.name());
+                    validateAggregateValueCycle(key, key, new HashSet<>());
+                } else if (declaration instanceof TypedefDeclaration typedefDeclaration && typedefDeclaration.aggregateDefinition() != null) {
+                    AggregateDefinition aggregateDefinition = typedefDeclaration.aggregateDefinition();
+                    AggregateKey key = new AggregateKey(aggregateDefinition.kind(), effectiveAggregateName(typedefDeclaration));
+                    validateAggregateValueCycle(key, key, new HashSet<>());
+                }
+            });
+        }
+    }
+
+    private void validateAggregateValueCycle(AggregateKey root, AggregateKey current, Set<AggregateKey> visiting) {
+        AggregateSymbol aggregate = aggregates.get(current);
+        if (aggregate == null || !visiting.add(current)) {
+            return;
+        }
+        for (SemanticType memberType : aggregate.members().values()) {
+            if (!memberType.isAggregateValue()) {
+                continue;
+            }
+            AggregateKey memberKey = memberType.aggregateKey();
+            if (root.equals(memberKey)) {
+                throw error(root.describe() + " contains itself by value through member type " + memberKey.describe());
+            }
+            validateAggregateValueCycle(root, memberKey, visiting);
+        }
+        visiting.remove(current);
+    }
+
     private void declareBuiltinEnumConstants() {
         for (Map.Entry<String, Integer> entry : VocabConstants.getConstants().entrySet()) {
             String name = entry.getKey();
@@ -583,6 +617,7 @@ public final class SemanticAnalyzer {
                     if (apiRegistry.isKnown(functionDefinition.name())) {
                         throw error("FC API '" + functionDefinition.name() + "' may not be redefined");
                     }
+                    validateFunctionParameterCount(functionDefinition.name(), functionDefinition.parameters().size());
                     declareFunction(functionDefinition.name(), buildFunctionType(functionDefinition.returnType(), functionDefinition.pointerDepth(), functionDefinition.parameters()), true);
                 } else if (declaration instanceof GlobalVariableDeclaration globalVariableDeclaration) {
                     declareGlobalVariableDeclaration(globalVariableDeclaration.declaration());
@@ -690,6 +725,7 @@ public final class SemanticAnalyzer {
     }
 
     private void analyzeFunctionDefinition(FunctionDefinition definition) {
+        validateFunctionParameterCount(definition.name(), definition.parameters().size());
         FunctionSymbol function = functions.get(definition.name());
         currentFunction = function;
         pushScope();
@@ -952,16 +988,16 @@ public final class SemanticAnalyzer {
             }
 
             if (initDeclarator.initializer() != null) {
-                analyzeInitializer(type, initDeclarator.initializer());
+                analyzeInitializer(type, initDeclarator.initializer(), global);
             }
         }
     }
 
-    private void analyzeInitializer(SemanticType targetType, Initializer initializer) {
-        withNode(initializer, () -> analyzeInitializerNode(targetType, initializer));
+    private void analyzeInitializer(SemanticType targetType, Initializer initializer, boolean global) {
+        withNode(initializer, () -> analyzeInitializerNode(targetType, initializer, global));
     }
 
-    private void analyzeInitializerNode(SemanticType targetType, Initializer initializer) {
+    private void analyzeInitializerNode(SemanticType targetType, Initializer initializer, boolean global) {
         if (initializer instanceof PatternInitializer) {
             if (!targetType.isArray()) {
                 throw error("pattern initializer requires an array type");
@@ -972,6 +1008,9 @@ public final class SemanticAnalyzer {
         if (initializer instanceof ExpressionInitializer expressionInitializer) {
             ExpressionInfo value = analyzeExpression(expressionInitializer.expression(), true);
             requireAssignable(targetType, value.type(), "initializer");
+            if (global) {
+                validateGlobalExpressionInitializer(targetType, expressionInitializer.expression());
+            }
             return;
         }
 
@@ -979,11 +1018,86 @@ public final class SemanticAnalyzer {
         if (!targetType.isArray()) {
             throw error("brace initializer requires an array type");
         }
+        if (!global) {
+            throw error("non-scalar local initializers are not yet supported");
+        }
+        if (initializerList.initializers().size() > targetType.arrayLengths().get(0)) {
+            throw error("too many initializers for array");
+        }
 
         SemanticType elementType = targetType.elementType();
         for (Initializer nested : initializerList.initializers()) {
-            analyzeInitializer(elementType, nested);
+            analyzeInitializer(elementType, nested, true);
         }
+    }
+
+    private void validateGlobalExpressionInitializer(SemanticType targetType, Expression expression) {
+        if (targetType.isArray()) {
+            if (isCharArray(targetType) && expression instanceof StringLiteralExpression stringLiteral) {
+                if (decodedStringLength(stringLiteral.lexeme()) > typeStorageSize(targetType)) {
+                    throw error("string initializer is too large for array");
+                }
+                return;
+            }
+            throw error("array initializer requires a brace list or string literal");
+        }
+        if (typeStorageSize(targetType) > 2) {
+            throw error("global initializer width not yet supported");
+        }
+        if (!isGlobalConstantExpression(expression)) {
+            throw error("global initializer must be a compile-time constant");
+        }
+    }
+
+    private boolean isGlobalConstantExpression(Expression expression) {
+        if (expression instanceof IntegerLiteralExpression
+            || expression instanceof CharacterLiteralExpression
+            || expression instanceof BooleanLiteralExpression
+            || expression instanceof StringLiteralExpression
+            || expression instanceof SizeofExpression) {
+            return true;
+        }
+        if (expression instanceof IdentifierExpression identifierExpression) {
+            if (enumConstants.containsKey(identifierExpression.name())) {
+                return true;
+            }
+            VariableSymbol variable = globals.get(identifierExpression.name());
+            if (variable != null) {
+                SemanticType type = variable.type();
+                return type.isArray() || type.pointerDepth() > 0;
+            }
+            return functions.containsKey(identifierExpression.name());
+        }
+        if (expression instanceof UnaryExpression unaryExpression) {
+            return switch (unaryExpression.operator()) {
+                case "+", "-", "~" -> isGlobalConstantExpression(unaryExpression.operand());
+                case "&" -> unaryExpression.operand() instanceof IdentifierExpression;
+                default -> false;
+            };
+        }
+        if (expression instanceof BinaryExpression binaryExpression) {
+            return switch (binaryExpression.operator()) {
+                case "+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>" ->
+                    isGlobalConstantExpression(binaryExpression.left()) && isGlobalConstantExpression(binaryExpression.right());
+                default -> false;
+            };
+        }
+        return false;
+    }
+
+    private boolean isCharArray(SemanticType type) {
+        return type.aggregateKind() == null && type.name().equals("char") && type.pointerDepth() == 0 && type.isArray();
+    }
+
+    private int decodedStringLength(String lexeme) {
+        int length = 0;
+        for (int i = 1; i < lexeme.length() - 1; i++) {
+            if (lexeme.charAt(i) == '\\') {
+                i++;
+            }
+            length++;
+        }
+        return length;
     }
 
     private ExpressionInfo analyzeExpression(Expression expression, boolean decayArrays) {
@@ -1242,10 +1356,13 @@ public final class SemanticAnalyzer {
             if (callExpression.arguments().size() != function.type().parameters().size()) {
                 throw error("function '" + function.name() + "' expects " + function.type().parameters().size() + " arguments but received " + callExpression.arguments().size());
             }
+            validateDirectCallArgumentLimit(function.name(), callExpression.arguments().size());
             for (int i = 0; i < callExpression.arguments().size(); i++) {
                 ExpressionInfo argument = analyzeExpression(callExpression.arguments().get(i), true);
                 requireAssignable(function.type().parameters().get(i), argument.type(), "argument " + i + " to '" + function.name() + "'");
             }
+            validateApiHandleArgumentCount(function.name(), callExpression.arguments());
+            validateHeapIntrinsicArguments(function.name(), callExpression.arguments());
             validateCruCall(callExpression);
             validateVdpCall(callExpression);
             return ExpressionInfo.value(function.type().returnType().decayIfNeeded(true));
@@ -1260,11 +1377,57 @@ public final class SemanticAnalyzer {
         if (callExpression.arguments().size() != paramTypes.size()) {
             throw error("function pointer expects " + paramTypes.size() + " arguments but received " + callExpression.arguments().size());
         }
+        if (callExpression.arguments().size() > 7) {
+            throw error("function pointer calls with more than 7 arguments are not yet supported");
+        }
         for (int i = 0; i < callExpression.arguments().size(); i++) {
             ExpressionInfo argument = analyzeExpression(callExpression.arguments().get(i), true);
             requireAssignable(paramTypes.get(i), argument.type(), "argument " + i + " to function pointer");
         }
         return ExpressionInfo.value(calleeInfo.type().funcptrReturnType().decayIfNeeded(true));
+    }
+
+    private void validateFunctionParameterCount(String name, int count) {
+        if (count > 7) {
+            throw error("function '" + name + "' has " + count + " parameters; more than 7 parameters are not yet supported");
+        }
+    }
+
+    private void validateDirectCallArgumentLimit(String name, int count) {
+        int maxArguments = apiRegistry.isKnown(name) ? 8 : 7;
+        if (count > maxArguments) {
+            throw error("calls to '" + name + "' with more than " + maxArguments + " arguments are not yet supported");
+        }
+    }
+
+    private void validateApiHandleArgumentCount(String name, List<Expression> arguments) {
+        if (!apiRegistry.isKnown(name)) {
+            return;
+        }
+        int handleArgCount = 0;
+        for (Expression argument : arguments) {
+            if (analyzeExpression(argument, true).type().isHandle()) {
+                handleArgCount++;
+            }
+        }
+        if (handleArgCount > 2) {
+            throw error("FC API calls with more than 2 handle arguments are not supported (got " + handleArgCount + ")");
+        }
+    }
+
+    private void validateHeapIntrinsicArguments(String name, List<Expression> arguments) {
+        if (!isHeapIntrinsic(name)) {
+            return;
+        }
+        for (Expression argument : arguments) {
+            if (analyzeExpression(argument, true).type().name().equals("double")) {
+                throw error("heap intrinsic double arguments are not supported");
+            }
+        }
+    }
+
+    private boolean isHeapIntrinsic(String name) {
+        return name.equals("cc_malloc") || name.equals("cc_calloc") || name.equals("cc_free");
     }
 
     private void validateCruCall(CallExpression callExpression) {

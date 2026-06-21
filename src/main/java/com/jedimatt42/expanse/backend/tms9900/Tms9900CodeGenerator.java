@@ -4,6 +4,8 @@ import com.jedimatt42.expanse.api.ApiRegistry;
 import com.jedimatt42.expanse.backend.tms9900.PeepholeOptimizer;
 import com.jedimatt42.expanse.api.ApiSymbol;
 import com.jedimatt42.expanse.ast.AggregateKind;
+import com.jedimatt42.expanse.diagnostic.CompilerDiagnosticException;
+import com.jedimatt42.expanse.diagnostic.SourceLocation;
 import com.jedimatt42.expanse.ir.ModuleIr;
 import com.jedimatt42.expanse.ir.ModuleIr.AggregateTypeIr;
 import com.jedimatt42.expanse.ir.ModuleIr.AssignmentIr;
@@ -118,6 +120,10 @@ public final class Tms9900CodeGenerator {
 
     public Tms9900Module generate(ModuleIr module) {
         return generate(module, Map.of());
+    }
+
+    private static CompilerDiagnosticException diagnostic(SourceLocation location, String message) {
+        return new CompilerDiagnosticException(location, message);
     }
 
     public Tms9900Module generate(ModuleIr module, Map<String, Integer> forcedBanks) {
@@ -277,6 +283,13 @@ public final class Tms9900CodeGenerator {
             Set<Integer> referencedPages = scanFunctionDataPages(
                 function, symbolDataPages, literalPool
             );
+            boolean hasResident = referencedPages.stream().anyMatch(p -> p < RESIDENT_DATA_PAGE_COUNT && p >= 0);
+            boolean hasPaged = referencedPages.stream().anyMatch(p -> p >= RESIDENT_DATA_PAGE_COUNT);
+            if (hasResident && hasPaged) {
+                throw diagnostic(function.location(),
+                    "functions accessing both resident (pages 0-3) and paged (pages 4+) globals "
+                        + "are not yet supported (referenced pages: " + referencedPages + ")");
+            }
             int primaryPage = referencedPages.stream()
                 .filter(p -> p >= RESIDENT_DATA_PAGE_COUNT)
                 .findFirst().orElse(-1);
@@ -477,7 +490,12 @@ public final class Tms9900CodeGenerator {
             codePagePatternBankOffsets.put(bankId, bankPatternOffsets);
 
             if (totalFuncBytes + trampDataSize + codePageAndPatternTotal > limit) {
-                throw new IllegalStateException("Bank " + bankId + " overflow: " + totalFuncBytes + " bytes of code + " + trampDataSize + " bytes of trampoline data + " + codePageAndPatternTotal + " bytes of code-page literals/patterns exceeds " + limit);
+                SourceLocation bankLocation = bankedFunctions.getOrDefault(bankId, List.of()).stream()
+                    .map(builder -> builder.location)
+                    .filter(location -> location != null)
+                    .findFirst()
+                    .orElse(null);
+                throw diagnostic(bankLocation, "bank " + bankId + " overflow: " + totalFuncBytes + " bytes of code + " + trampDataSize + " bytes of trampoline data + " + codePageAndPatternTotal + " bytes of code-page literals/patterns exceeds " + limit);
             }
 
             List<TrampolineEntry> bankEntries = trampEntriesByBank.getOrDefault(bankId, List.of());
@@ -835,14 +853,7 @@ public final class Tms9900CodeGenerator {
 
     private record FunctionDataPageInfo(Set<Integer> referencedPages, int primaryPage, boolean needsPageSave) {
         FunctionDataPageInfo {
-            boolean hasResident = referencedPages.stream().anyMatch(p -> p < RESIDENT_DATA_PAGE_COUNT && p >= 0);
-            boolean hasPaged = referencedPages.stream().anyMatch(p -> p >= RESIDENT_DATA_PAGE_COUNT);
-            if (hasResident && hasPaged) {
-                throw new UnsupportedOperationException(
-                    "Functions accessing both resident (pages 0-3) and paged (pages 4+) globals "
-                    + "are not yet supported (referenced pages: " + referencedPages + ")");
-            }
-            needsPageSave = hasPaged;
+            needsPageSave = referencedPages.stream().anyMatch(p -> p >= RESIDENT_DATA_PAGE_COUNT);
         }
     }
 
@@ -877,7 +888,7 @@ public final class Tms9900CodeGenerator {
             int limit = targetBank == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE - BANK0_TRAMPOLINE_RESERVE : SAMS_BANK_SIZE;
             int augmentedSize = builder.byteLength() + functionCodePageLiteralSizes.getOrDefault(name, 0);
             if (bankSizes.get(targetBank) + augmentedSize > limit) {
-                throw new IllegalStateException("Function " + name + " (code=" + builder.byteLength() + " + literals=" + functionCodePageLiteralSizes.getOrDefault(name, 0) + " bytes) does not fit in bank " + targetBank);
+                throw diagnostic(builder.location, "function " + name + " (code=" + builder.byteLength() + " + literals=" + functionCodePageLiteralSizes.getOrDefault(name, 0) + " bytes) does not fit in bank " + targetBank);
             }
             bankSizes.set(targetBank, bankSizes.get(targetBank) + augmentedSize);
             result.put(name, targetBank);
@@ -905,7 +916,8 @@ public final class Tms9900CodeGenerator {
         if (mainEntry != null) {
             int limit = SAMS_BANK_SIZE - FC_HEADER_SIZE;
             if (bankSizes.get(0) + mainEntry.size > limit) {
-                throw new IllegalStateException("main function too large for bank 0");
+                FunctionBuilder mainBuilder = builders.stream().filter(b -> b.name.equals("main")).findFirst().orElse(null);
+                throw diagnostic(mainBuilder == null ? null : mainBuilder.location, "main function too large for bank 0");
             }
             bankSizes.set(0, bankSizes.get(0) + mainEntry.size);
             result.put(mainEntry.name, 0);
@@ -933,7 +945,7 @@ public final class Tms9900CodeGenerator {
     }
 
     private FunctionBuilder createTrampolineStub(String stubName, String trampDataSymbol, boolean isContinuation) {
-        FunctionBuilder stub = new FunctionBuilder(stubName, 0, 0);
+        FunctionBuilder stub = new FunctionBuilder(stubName, 0, 0, null);
         if (!isContinuation) {
             stub.emit(Asm.ai(REG_STACK, -2), null);
             stub.emit(Asm.mov(Asm.r(REG_RETURN), Asm.ind(REG_STACK)), null);
@@ -989,7 +1001,7 @@ public final class Tms9900CodeGenerator {
                 ? baseName
                 : baseName + "$$cont" + (pieceIndex - 1);
 
-            FunctionBuilder piece = new FunctionBuilder(pieceName, builder.parameterCount, builder.localCount);
+            FunctionBuilder piece = new FunctionBuilder(pieceName, builder.parameterCount, builder.localCount, builder.location);
             piece.nextLabelId = builder.nextLabelId;
 
             int entryWordOffset = 0;
@@ -1086,7 +1098,7 @@ public final class Tms9900CodeGenerator {
             }
             splitWord--;
         }
-        throw new IllegalStateException("Cannot find valid split point in function " + builder.name
+        throw diagnostic(builder.location, "cannot find valid split point in function " + builder.name
             + " (size=" + builder.byteLength() + " bytes)");
     }
 
@@ -1100,10 +1112,10 @@ public final class Tms9900CodeGenerator {
         Map<String, Integer> adapterAddrs
     ) {
         if (function.parameters().size() > 7) {
-            throw new UnsupportedOperationException("Functions with more than 7 parameters are not yet supported");
+            throw diagnostic(function.location(), "functions with more than 7 parameters are not yet supported");
         }
 
-        FunctionBuilder builder = new FunctionBuilder(function.name(), function.parameters().size(), function.locals().size());
+        FunctionBuilder builder = new FunctionBuilder(function.name(), function.parameters().size(), function.locals().size(), function.location());
         FunctionEmitter emitter = new FunctionEmitter(function, builder, importsByName, functionsByName, globalsByName, symbolDataPages, pageInfo, adapterAddrs);
         emitter.emitFunction();
         return builder;
@@ -5392,6 +5404,7 @@ public final class Tms9900CodeGenerator {
         private final String name;
         private final int parameterCount;
         private final int localCount;
+        private final SourceLocation location;
         private final List<Integer> words = new ArrayList<>();
         private final List<Patch> patches = new ArrayList<>();
         private final List<InstructionSeed> instructions = new ArrayList<>();
@@ -5401,10 +5414,11 @@ public final class Tms9900CodeGenerator {
         private int entryOffset;
         private boolean optimized;
 
-        private FunctionBuilder(String name, int parameterCount, int localCount) {
+        private FunctionBuilder(String name, int parameterCount, int localCount, SourceLocation location) {
             this.name = name;
             this.parameterCount = parameterCount;
             this.localCount = localCount;
+            this.location = location;
         }
 
         private int byteLength() {

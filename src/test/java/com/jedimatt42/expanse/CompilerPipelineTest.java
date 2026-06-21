@@ -2,7 +2,9 @@ package com.jedimatt42.expanse;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.jedimatt42.expanse.diagnostic.CompilerDiagnosticException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -191,6 +193,23 @@ class CompilerPipelineTest {
         assertTrue(mainFunc.instructions().stream()
             .noneMatch(i -> i.mnemonic().equals("SBZ")),
             "page 0 globals should not trigger SAMS mapper restore");
+    }
+
+    @Test
+    void backendDataPageErrorReportsFunctionSourceLocation() {
+        String source = "int small;\n"
+            + "int pad1[4096]; int pad2[4096];\n"
+            + "int target;\n"
+            + "int main() { return small + target; }\n";
+
+        CompilerDiagnosticException exception = assertThrows(
+            CompilerDiagnosticException.class,
+            () -> new CompilerPipeline().compile("mixpages.xfc", source, "MIXPAGE")
+        );
+
+        assertTrue(exception.getMessage().contains("resident"), exception.getMessage());
+        assertTrue(exception.formattedMessage().contains("mixpages.xfc:4:5"), exception.formattedMessage());
+        assertTrue(exception.formattedMessage().contains("int main()"), exception.formattedMessage());
     }
 
     @Test

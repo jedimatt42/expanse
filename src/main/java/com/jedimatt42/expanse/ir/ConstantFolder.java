@@ -30,7 +30,7 @@ public class ConstantFolder {
             } else {
                 folded.add(new ModuleIr.FunctionIr(
                     f.name(), f.returnType(), f.parameters(), f.locals(), false,
-                    foldBlock(f.body())));
+                    foldBlock(f.body()), f.location()));
             }
         }
         return new ModuleIr(module.aggregates(), folded, module.globals());
@@ -343,7 +343,7 @@ public class ConstantFolder {
                 Map<String, ModuleIr.ExpressionIr> constants = new HashMap<>();
                 ModuleIr.BlockIr body = propagateBlock(f.body(), constants);
                 result.add(new ModuleIr.FunctionIr(
-                    f.name(), f.returnType(), f.parameters(), f.locals(), false, body));
+                    f.name(), f.returnType(), f.parameters(), f.locals(), false, body, f.location()));
             }
         }
         return new ModuleIr(module.aggregates(), result, module.globals());
