@@ -46,6 +46,17 @@ Use `--bank` to pin a function to a specific SAMS bank:
 expanse game.xfc --output GAME --bank draw_scene:1
 ```
 
+Use `--not-screen-safe` to mark the program as not screen-safe:
+
+```sh
+expanse game.xfc --output GAME --not-screen-safe
+```
+
+By default the program header marks it as screen-safe (`0xFCFC`), which means
+Force Command will not reset the screen when the program finishes. Pass
+`--not-screen-safe` to write `0x0000` instead, signaling Force Command to
+restore the screen on return.
+
 ## Output Files
 
 By default the compiler writes a single file:
@@ -78,10 +89,11 @@ Force Command prompt.
 ## CLI Reference
 
 ```
-expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--bank <function>:<bankId>]...
+expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--not-screen-safe] [--bank <function>:<bankId>]...
 ```
 
 - `--output <file>`: Output file path (required).
 - `--raw`: Write raw executable instead of TIFILES PROGRAM.
 - `--dump <dumpfile>`: Write disassembly dump to file.
+- `--not-screen-safe`: Mark the program as not screen-safe (default is screen-safe).
 - `--bank <function>:<bankId>`: Force a function into a specific SAMS bank (repeatable).
