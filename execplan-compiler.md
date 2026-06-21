@@ -298,6 +298,10 @@ Place read-only data (string literals, pattern data, const arrays) in the functi
 - [ ] **Codegen:** For file-scope `const` globals, keep in data section (semantic checking only). For function-local `const` arrays, apply code-page placement using the same mechanism as Phase 14a.
 - [ ] **File-scope const strategy:** For now, `const` at file scope stays in the data section. The benefit is semantic (prevent writes at compile time). A future phase could place file-scope `const` in a dedicated rodata SAMS page or replicate into referencing banks, but cross-bank reference handling (error vs replication) needs design before implementation.
 
+### Phase 15: compact executables
+
+- [ ] when packing executables, they shouldn't need to be all padded to 12k minimum. Consult the implementation in FCMD for the SAMS based loader, and determine how we can adjust the size. Consider changes to the loader if that would help. Some programs may have no data, as they only use constants and stack with no global variables. In those cases, I wouldn't expect to see anything bigger than 8k. And if there is no data section, I would and the code pages are smaller than 8k, I would expect the loader can handle smaller files. 
+
 #### Design Summary
 
 | Aspect | Phase 14a | Phase 14b | Phase 14c |
