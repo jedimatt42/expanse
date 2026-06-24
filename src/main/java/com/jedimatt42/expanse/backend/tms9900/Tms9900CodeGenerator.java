@@ -2592,9 +2592,14 @@ public final class Tms9900CodeGenerator {
         private void emitFunction() {
             emitPrologue();
             emitBlock(function.body());
-            if (isVoid(function.returnType())) {
+            if (isVoid(function.returnType()) && !endsWithReturn(function.body())) {
                 emitEpilogue();
             }
+        }
+
+        private static boolean endsWithReturn(BlockIr block) {
+            var stmts = block.statements();
+            return !stmts.isEmpty() && stmts.get(stmts.size() - 1) instanceof ReturnIr;
         }
 
         private boolean hasFrame() {
