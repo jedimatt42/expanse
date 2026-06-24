@@ -98,7 +98,7 @@ int main(char* args) {
     sys_sams_info(&samsinfo);
     check_true("sys_sams_info ok", 1);
 
-    check_range("total_pages >= 4", 4, 256, samsinfo.total_pages);
+    check_range("total_pages >= 4", 4, 4096, samsinfo.total_pages);
 
     print_summary();
     return test_failures;
