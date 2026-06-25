@@ -2603,8 +2603,20 @@ public final class Tms9900CodeGenerator {
         }
 
         private boolean hasFrame() {
-            // A frame is needed if any parameter is used, any locals exist,
+            // A frame is needed if any parameter requires stack storage, any locals exist,
             // page save is needed, or callee-saved registers must be preserved
+            if (isLeaf && !needsPageSave && calleeSavedUsed.isEmpty()
+                && function.locals().isEmpty()) {
+                boolean allRegParams = true;
+                for (ParameterIr p : function.parameters()) {
+                    if (referencedParams.contains(p.name())
+                        && !variableRegisters.containsKey(p.name())) {
+                        allRegParams = false;
+                        break;
+                    }
+                }
+                if (allRegParams) return false;
+            }
             for (ParameterIr p : function.parameters()) {
                 if (referencedParams.contains(p.name())) return true;
             }
@@ -2613,8 +2625,22 @@ public final class Tms9900CodeGenerator {
 
         private void emitPrologue() {
             if (isLeaf && !hasFrame()) {
-                // Leaf function with no used parameters, no locals, no page save:
-                // no frame needed, no registers to save
+                // Leaf function with no frame, no locals, no page save, no callee-saved regs:
+                // emit register-allocated parameter moves from incoming to scratch registers
+                int slot = 0;
+                for (ParameterIr parameter : function.parameters()) {
+                    if (!referencedParams.contains(parameter.name())) { slot++; continue; }
+                    Integer reg = variableRegisters.get(parameter.name());
+                    if (reg != null && slot < 7) {
+                        int incomingReg = argSlotToRegister(slot);
+                        if (incomingReg != reg) {
+                            builder.emit(Asm.mov(Asm.r(incomingReg), Asm.r(reg)), null);
+                        }
+                        slot++;
+                    } else {
+                        slot++;
+                    }
+                }
                 return;
             }
 

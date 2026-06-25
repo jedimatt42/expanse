@@ -126,15 +126,10 @@ class Tms9900CodeGeneratorTest {
         Tms9900Module.NativeFunction helper = function(module, "helper");
         Tms9900Module.NativeFunction main = function(module, "main");
 
-        // helper has used param, no calls → leaf with frame
-        assertStartsWith(helper, List.of(
-            instruction("AI", "R10", ">FFFC"),
-            instruction("MOV", "R9", "*R10")
-        ));
-        // MOV R9,R10 in epilogue is eliminated and compacted away by copy propagation.
+        // helper is leaf with all-register params, no locals → no frame needed.
+        // After copy prop + DSE, MOV R1,R4 is also eliminated (all uses of R4
+        // are rewritten to use R1), leaving just B *R11.
         assertEndsWith(helper, List.of(
-            instruction("MOV", "*R10+", "R9"),
-            instruction("INCT", "R10"),
             instruction("B", "*R11")
         ));
         assertTrue(main.instructions().stream().anyMatch(instruction -> instruction.mnemonic().equals("BL") && instruction.operands().equals(List.of("@helper"))));
