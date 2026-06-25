@@ -285,6 +285,7 @@ public final class PeepholeOptimizer {
         List<DecodedInstruction> decoded, Block block, List<Integer> words
     ) {
         boolean changed = false;
+        changed |= applyIdentitySwapElimination(decoded, block);
         changed |= applyBranchToNext(decoded, block);
         changed |= applyCopyPropagation(decoded, block, words);
         changed |= applyDeadMovElimination(decoded, block);
@@ -522,6 +523,29 @@ public final class PeepholeOptimizer {
             || inst.mnemonic().equals("C") || inst.mnemonic().equals("CB")
             || inst.mnemonic().equals("CI") || inst.mnemonic().equals("COC")
             || inst.mnemonic().equals("CZC");
+    }
+
+    // ── Rule R2: Identity swap elimination ─────────────────────────────
+
+    private static boolean applyIdentitySwapElimination(
+        List<DecodedInstruction> decoded, Block block
+    ) {
+        boolean changed = false;
+        for (int i = block.startIdx(); i < block.endIdx() - 1; i++) {
+            DecodedInstruction a = decoded.get(i);
+            DecodedInstruction b = decoded.get(i + 1);
+            if (a.removed() || b.removed()) continue;
+            if (!a.mnemonic().equals("MOV") || !b.mnemonic().equals("MOV")) continue;
+            if (!a.isRegReg() || !b.isRegReg()) continue;
+            if (a.hasPatch() || b.hasPatch()) continue;
+            if (a.dstReg() != b.srcReg() || a.srcReg() != b.dstReg()) continue;
+            if (a.srcReg() == a.dstReg()) continue;
+            // MOV Ra,Rb; MOV Rb,Ra — both instructions are dead
+            decoded.set(i, markRemoved(a));
+            decoded.set(i + 1, markRemoved(b));
+            changed = true;
+        }
+        return changed;
     }
 
     // ── Rule R4: Branch-to-next elimination ───────────────────────────

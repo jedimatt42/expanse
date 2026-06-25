@@ -258,10 +258,9 @@ class PeepholeOptimizerTest {
 
     @Test
     void identitySwapCollapses() {
-        // MOV R4,R1; MOV R1,R4  →  MOV R4,R1 (swap becomes one copy)
-        // After copy prop: MOV R4,R1; MOV R4,R4 (self-move eliminated)
+        // MOV R4,R1; MOV R1,R4  →  R2 eliminates both
         // LI R5,>00AA removed by DSE (R5 is a scratch register, not live at exit)
-        // Result: just MOV R4,R1
+        // Result: no instructions remain
         List<Integer> words = new ArrayList<>(List.of(
             mov(4, 1),   // MOV R4,R1
             mov(1, 4),   // MOV R1,R4
@@ -278,8 +277,8 @@ class PeepholeOptimizerTest {
 
         PeepholeOptimizer.optimize(words, seeds, labels, patches);
 
-        assertEquals(mov(4, 1), words.get(0));
-        assertEquals(1, seeds.size());
+        assertEquals(0, words.size());
+        assertEquals(0, seeds.size());
     }
 
     // ── Test: Identity swap both eliminated when both overwritten ──────
