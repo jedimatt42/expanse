@@ -322,7 +322,7 @@ Analysis of `build/examples/FAIL.dump` revealed remaining local optimization opp
 
 - [ ] **Peephole R5: Jump-to-jump chain collapsing.** `JMP L1; ... L1: JMP L2` → rewrite all references to L1 as references to L2, then eliminate L1's JMP if no other references remain. Implement as a post-rewrite pass over the decoded instruction list that chases unconditional jumps to their final target. Also handles `JMP L1; ... L1: B @L2` and similar chains. See `internal-docs/peephole-optimizer.md` R5 design.
 
-- [ ] **Peephole R6: Stack adjustment folding.** Adjacent `AI R10,-N; AI R10,+M` → single `AI R10,N-M` when no intervening instruction reads or writes R10. A forward basic-block scan that patches AI immediates in-place, folding to a single instruction (or eliminating both when the net is zero). See `internal-docs/peephole-optimizer.md` R6 design. The existing `applyStackAdjustFolding()` method in `PeepholeOptimizer` needs verification and activation.
+- [x] **Peephole R6: Stack adjustment folding.** Adjacent `AI R10,-N; AI R10,+M` → single `AI R10,N-M` (or eliminate both when net is zero). Activates the existing `applyStackAdjustFolding()` in `PeepholeOptimizer`, rewritten to scan past removed instructions so it catches pairs created by other optimization passes (copy propagation, dead-MOV elimination, DSE) that remove instructions between two stack adjustments. The safety check ensures no intervening non-removed instruction reads/writes R10 or is a label target. Four new tests: net non-zero fold, net zero elimination, R10-use blocking, and skip-over-removed-instruction folding.
 
 #### Design Summary
 

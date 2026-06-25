@@ -286,6 +286,7 @@ public final class PeepholeOptimizer {
     ) {
         boolean changed = false;
         changed |= applyIdentitySwapElimination(decoded, block);
+        changed |= applyStackAdjustFolding(decoded, block, words);
         changed |= applyBranchToNext(decoded, block);
         changed |= applyCopyPropagation(decoded, block, words);
         changed |= applyDeadMovElimination(decoded, block);
@@ -735,44 +736,44 @@ public final class PeepholeOptimizer {
         List<DecodedInstruction> decoded, Block block, List<Integer> words
     ) {
         boolean changed = false;
-        for (int i = block.startIdx(); i < block.endIdx() - 1; i++) {
+        for (int i = block.startIdx(); i < block.endIdx(); i++) {
             DecodedInstruction a = decoded.get(i);
-            DecodedInstruction b = decoded.get(i + 1);
-            if (a.removed() || b.removed()) continue;
+            if (a.removed()) continue;
+            if (!a.mnemonic().equals("AI") || a.dstReg() != 10 || a.hasPatch()) continue;
+            if (a.labelId() >= 0) continue;
 
-            if (a.mnemonic().equals("AI") && a.dstReg() == 10 && !a.hasPatch()
-                && b.mnemonic().equals("AI") && b.dstReg() == 10 && !b.hasPatch()) {
-                if (!isStackAdjustSafe(decoded, block, i, i + 1)) continue;
+            // Scan ahead past removed instructions for the next non-removed AI R10
+            for (int j = i + 1; j < block.endIdx(); j++) {
+                DecodedInstruction b = decoded.get(j);
+                if (b.removed()) continue;
+                if (!b.mnemonic().equals("AI") || b.dstReg() != 10 || b.hasPatch()) break;
+                if (b.labelId() >= 0) break;
+
+                // Check that no intervening instruction reads/writes R10 or is a label target
+                boolean safe = true;
+                for (int k = i + 1; k < j; k++) {
+                    DecodedInstruction mid = decoded.get(k);
+                    if (mid.removed()) continue;
+                    if (mid.dstReg() == 10 || mid.srcReg() == 10 || mid.labelId() >= 0) {
+                        safe = false;
+                        break;
+                    }
+                }
+                if (!safe) break;
 
                 int total = extendSign16(a.immediate()) + extendSign16(b.immediate());
                 if (total == 0) {
                     decoded.set(i, markRemoved(a));
-                    decoded.set(i + 1, markRemoved(b));
-                    changed = true;
+                    decoded.set(j, markRemoved(b));
                 } else {
                     decoded.set(i, foldedAi(a, total & 0xFFFF));
-                    decoded.set(i + 1, markRemoved(b));
-                    changed = true;
+                    decoded.set(j, markRemoved(b));
                 }
-                continue;
+                changed = true;
+                break;
             }
         }
         return changed;
-    }
-
-    private static boolean isStackAdjustSafe(
-        List<DecodedInstruction> decoded, Block block, int idxA, int idxB
-    ) {
-        if (decoded.get(idxA).labelId() >= 0 || decoded.get(idxB).labelId() >= 0) {
-            return false;
-        }
-        for (int i = idxA + 1; i < idxB; i++) {
-            DecodedInstruction inst = decoded.get(i);
-            if (inst.removed()) continue;
-            if (inst.dstReg() == 10 || inst.srcReg() == 10) return false;
-            if (inst.labelId() >= 0) return false;
-        }
-        return true;
     }
 
     private static int extendSign16(int value) {

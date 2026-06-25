@@ -557,4 +557,116 @@ class PeepholeOptimizerTest {
         // MOV R1,R3 must be preserved
         assertEquals(mov(1, 3), words.get(0));
     }
+
+    // ── Test: Stack adjustment folding — net non-zero ────────────────
+
+    @Test
+    void stackAdjustFoldingNetNonZero() {
+        // AI R10,-6; AI R10,+4 → AI R10,-2
+        List<Integer> words = new ArrayList<>(List.of(
+            ai(10, -6),  // AI R10,>FFFA (opcode)
+            0xFFFA,      // immediate: -6
+            ai(10, 4),   // AI R10,>0004 (opcode)
+            0x0004       // immediate: +4
+        ));
+        List<Tms9900CodeGenerator.InstructionSeed> seeds = new ArrayList<>(List.of(
+            seed(0, 2, "AI"),
+            seed(2, 2, "AI")
+        ));
+        Map<Integer, Integer> labels = new HashMap<>();
+        List<Tms9900CodeGenerator.Patch> patches = new ArrayList<>();
+
+        PeepholeOptimizer.optimize(words, seeds, labels, patches);
+
+        // First AI folded to AI R10,>FFFE (-2), second removed
+        assertEquals(2, words.size());
+        assertEquals(ai(10, -2), words.get(0));
+        assertEquals(0xFFFE, words.get(1));
+        assertEquals(1, seeds.size());
+    }
+
+    // ── Test: Stack adjustment folding — net zero ─────────────────────
+
+    @Test
+    void stackAdjustFoldingNetZero() {
+        // AI R10,-4; AI R10,+4 → both eliminated
+        List<Integer> words = new ArrayList<>(List.of(
+            ai(10, -4),  // AI R10,>FFFC (opcode)
+            0xFFFC,      // immediate: -4
+            ai(10, 4),   // AI R10,>0004 (opcode)
+            0x0004       // immediate: +4
+        ));
+        List<Tms9900CodeGenerator.InstructionSeed> seeds = new ArrayList<>(List.of(
+            seed(0, 2, "AI"),
+            seed(2, 2, "AI")
+        ));
+        Map<Integer, Integer> labels = new HashMap<>();
+        List<Tms9900CodeGenerator.Patch> patches = new ArrayList<>();
+
+        PeepholeOptimizer.optimize(words, seeds, labels, patches);
+
+        assertEquals(0, words.size());
+        assertEquals(0, seeds.size());
+    }
+
+    // ── Test: Stack adjustment folding — blocked by R10 use ──────────
+
+    @Test
+    void stackAdjustFoldingBlockedByR10Use() {
+        // AI R10,-2; MOV R10,R9; AI R10,-2 → NOT folded (MOV reads R10)
+        List<Integer> words = new ArrayList<>(List.of(
+            ai(10, -2),  // AI R10,>FFFE (opcode)
+            0xFFFE,      // immediate: -2
+            mov(10, 9),  // MOV R10,R9
+            ai(10, -2),  // AI R10,>FFFE (opcode)
+            0xFFFE       // immediate: -2
+        ));
+        List<Tms9900CodeGenerator.InstructionSeed> seeds = new ArrayList<>(List.of(
+            seed(0, 2, "AI"),
+            seed(2, 1, "MOV"),
+            seed(3, 2, "AI")
+        ));
+        Map<Integer, Integer> labels = new HashMap<>();
+        List<Tms9900CodeGenerator.Patch> patches = new ArrayList<>();
+
+        PeepholeOptimizer.optimize(words, seeds, labels, patches);
+
+        // No folding should occur — all three instructions preserved
+        assertEquals(5, words.size());
+        assertEquals(3, seeds.size());
+    }
+
+    // ── Test: Stack adjustment folding — skips removed instructions ──
+
+    @Test
+    void stackAdjustFoldingSkipsRemovedMov() {
+        // AI R10,-4; MOV R1,R4 (dead — R4 never read); AI R10,-2
+        // → DSE removes MOV R1,R4 (R4 not live at exit)
+        // → On next iteration, R6 folds AI R10,-4; AI R10,-2 → AI R10,-6
+        List<Integer> words = new ArrayList<>(List.of(
+            ai(10, -4),  // AI R10,>FFFC (opcode)
+            0xFFFC,      // immediate: -4
+            mov(1, 4),   // MOV R1,R4 (dead — R4 scratch, not live)
+            ai(10, -2),  // AI R10,>FFFE (opcode)
+            0xFFFE       // immediate: -2
+        ));
+        List<Tms9900CodeGenerator.InstructionSeed> seeds = new ArrayList<>(List.of(
+            seed(0, 2, "AI"),
+            seed(2, 1, "MOV"),
+            seed(3, 2, "AI")
+        ));
+        Map<Integer, Integer> labels = new HashMap<>();
+        List<Tms9900CodeGenerator.Patch> patches = new ArrayList<>();
+
+        PeepholeOptimizer.optimize(words, seeds, labels, patches);
+
+        // MOV R1,R4 removed by DSE (R4 scratch, not live at exit).
+        // Then AI R10,-4; AI R10,-2 folded to AI R10,-6.
+        assertEquals(2, words.size());
+        assertEquals(ai(10, -6), words.get(0));
+        assertEquals(0xFFFA, words.get(1));
+        assertEquals(1, seeds.size());
+    }
+
+    // ---- helpers ----
 }
