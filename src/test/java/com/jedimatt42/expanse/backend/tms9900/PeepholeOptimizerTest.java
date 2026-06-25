@@ -77,10 +77,12 @@ class PeepholeOptimizerTest {
     @Test
     void copyPropagationShortensMovChain() {
         // MOV R4,R1; MOV R1,R14  →  MOV R4,R1; MOV R4,R14
+        // Third MOV (MOV R1,R5) is rewritten to MOV R4,R5 and then removed
+        // by dead-store elimination (R5 is a scratch register, not live at exit).
         List<Integer> words = new ArrayList<>(List.of(
             mov(4, 1),   // MOV R4,R1
             mov(1, 14),  // MOV R1,R14
-            mov(1, 5)    // MOV R1,R5 (uses R1, prevents dead-MOV elimination)
+            mov(1, 5)    // MOV R1,R5 → MOV R4,R5 → removed as dead store
         ));
         List<Tms9900CodeGenerator.InstructionSeed> seeds = new ArrayList<>(List.of(
             seed(0, 1, "MOV"),
@@ -94,20 +96,22 @@ class PeepholeOptimizerTest {
 
         // Second MOV should now be MOV R4,R14 (src=4, dst=14)
         assertEquals(mov(4, 14), words.get(1));
-        // Third MOV should now be MOV R4,R5 (src=4, dst=5)
-        assertEquals(mov(4, 5), words.get(2));
+        assertEquals(2, seeds.size());
     }
 
     // ── Test: Copy propagation with chained copies ────────────────────
 
     @Test
     void copyPropagationChainedCopies() {
-        // MOV R3,R4; MOV R4,R1; MOV R1,R14  →  MOV R3,R4; MOV R3,R1; MOV R3,R14
+        // MOV R3,R4; MOV R4,R1; MOV R1,R14; MOV R1,R5
+        // → After copy prop: MOV R3,R4; MOV R3,R1; MOV R3,R14; MOV R3,R5
+        // → DSE removes MOV R3,R4 (R4 dead) and MOV R3,R5 (R5 dead)
+        // Result: MOV R3,R1; MOV R3,R14
         List<Integer> words = new ArrayList<>(List.of(
             mov(3, 4),   // MOV R3,R4
             mov(4, 1),   // MOV R4,R1
             mov(1, 14),  // MOV R1,R14
-            mov(1, 5)    // MOV R1,R5 (prevents dead elimination)
+            mov(1, 5)    // MOV R1,R5
         ));
         List<Tms9900CodeGenerator.InstructionSeed> seeds = new ArrayList<>(List.of(
             seed(0, 1, "MOV"),
@@ -120,10 +124,9 @@ class PeepholeOptimizerTest {
 
         PeepholeOptimizer.optimize(words, seeds, labels, patches);
 
-        assertEquals(mov(3, 4), words.get(0));
-        assertEquals(mov(3, 1), words.get(1));
-        assertEquals(mov(3, 14), words.get(2));
-        assertEquals(mov(3, 5), words.get(3));
+        assertEquals(mov(3, 1), words.get(0));
+        assertEquals(mov(3, 14), words.get(1));
+        assertEquals(2, seeds.size());
     }
 
     // ── Test: Dead MOV eliminated when dest overwritten ───────────────
@@ -257,11 +260,12 @@ class PeepholeOptimizerTest {
     void identitySwapCollapses() {
         // MOV R4,R1; MOV R1,R4  →  MOV R4,R1 (swap becomes one copy)
         // After copy prop: MOV R4,R1; MOV R4,R4 (self-move eliminated)
-        // Dead-MOV check: R1 not overwritten → MOV R4,R1 kept (correct)
+        // LI R5,>00AA removed by DSE (R5 is a scratch register, not live at exit)
+        // Result: just MOV R4,R1
         List<Integer> words = new ArrayList<>(List.of(
             mov(4, 1),   // MOV R4,R1
             mov(1, 4),   // MOV R1,R4
-            li(5, 0x00AA), // LI R5,>00AA (unrelated, prevents dead-elim of MOV R4,R1)
+            li(5, 0x00AA), // LI R5,>00AA (R5 scratch → DSE removes)
             0x00AA
         ));
         List<Tms9900CodeGenerator.InstructionSeed> seeds = new ArrayList<>(List.of(
@@ -274,10 +278,8 @@ class PeepholeOptimizerTest {
 
         PeepholeOptimizer.optimize(words, seeds, labels, patches);
 
-        // First MOV kept (R1 = R4)
         assertEquals(mov(4, 1), words.get(0));
-        assertEquals(List.of(mov(4, 1), li(5, 0x00AA), 0x00AA), words);
-        assertEquals(2, seeds.size());
+        assertEquals(1, seeds.size());
     }
 
     // ── Test: Identity swap both eliminated when both overwritten ──────
@@ -287,7 +289,8 @@ class PeepholeOptimizerTest {
         // MOV R4,R1; MOV R1,R4; LI R1,>00FF; CLR R4
         // → After copy prop: MOV R4,R1; MOV R4,R4 (self-move eliminated)
         // → Dead-MOV: R1 overwritten by LI → MOV R4,R1 eliminated
-        // Result: just LI R1,>00FF; CLR R4
+        // → DSE: CLR R4 removed (R4 scratch, not live at exit)
+        // Result: just LI R1,>00FF
         List<Integer> words = new ArrayList<>(List.of(
             mov(4, 1),   // MOV R4,R1
             mov(1, 4),   // MOV R1,R4
@@ -306,8 +309,8 @@ class PeepholeOptimizerTest {
 
         PeepholeOptimizer.optimize(words, seeds, labels, patches);
 
-        assertEquals(List.of(li(1, 0x00FF), 0x00FF, clr(4)), words);
-        assertEquals(2, seeds.size());
+        assertEquals(List.of(li(1, 0x00FF), 0x00FF), words);
+        assertEquals(1, seeds.size());
     }
 
     // ── Test: Branch-to-next elimination ──────────────────────────────

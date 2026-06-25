@@ -3349,9 +3349,15 @@ public final class Tms9900CodeGenerator {
 
             if (canEmitDirectRegisterExpression(binary.left())
                 && canEmitDirectRegisterExpression(binary.right())) {
-                emitDirectRegisterExpression(binary.left(), REG_WORK);
-                emitDirectRegisterExpression(binary.right(), REG_RESULT);
-                emitBinaryOperation(binary.operator(), leftType, rightType);
+                if (binary.operator().equals("-")) {
+                    emitDirectRegisterExpression(binary.left(), REG_RESULT);
+                    emitDirectRegisterExpression(binary.right(), REG_WORK);
+                    builder.emit(Asm.s(Asm.r(REG_WORK), Asm.r(REG_RESULT)), "left-right");
+                } else {
+                    emitDirectRegisterExpression(binary.left(), REG_WORK);
+                    emitDirectRegisterExpression(binary.right(), REG_RESULT);
+                    emitBinaryOperation(binary.operator(), leftType, rightType);
+                }
                 return;
             }
 

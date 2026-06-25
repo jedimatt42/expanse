@@ -1,3 +1,7 @@
 int main(char* args) {
-    return 1;
+    return func(2, 1);
+}
+
+int func(int x, int y) {
+    return x - y;
 }

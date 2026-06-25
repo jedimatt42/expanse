@@ -310,6 +310,20 @@ Place read-only data (string literals, pattern data, const arrays) in the functi
 
 - [ ] when packing executables, they shouldn't need to be all padded to 12k minimum. Consult the implementation in FCMD for the SAMS based loader, and determine how we can adjust the size. Consider changes to the loader if that would help. Some programs may have no data, as they only use constants and stack with no global variables. In those cases, I wouldn't expect to see anything bigger than 8k. And if there is no data section, I would and the code pages are smaller than 8k, I would expect the loader can handle smaller files. 
 
+### Phase 16: FAIL-Inspired Codegen Refinements
+
+Analysis of `build/examples/FAIL.dump` revealed remaining local optimization opportunities in the TMS9900 backend for register-parameter leaf functions:
+
+- [ ] **Register-shuffle elimination for subtraction/comparison.** `S R1,R2` computes `R2 - R1` (dst - src). When function arguments arrive in R1/R2 and the expression is `x - y`, the backend currently shuffles through R4/R5 scratch registers instead of selecting `S R2,R1` directly. Fix: in `emitBinaryOperation`, detect when left/right operands are register-mapped to R1/R2 and the operator is `-`, then emit `S R2,R1` (or swap to `S R1,R2` as appropriate) instead of spilling through scratch registers. Saves 4 MOV instructions (8 bytes) per subtraction in register-allocated leaf functions. The same principle applies to comparison expressions where the argument registers already satisfy the `C` instruction operand order.
+
+- [ ] **Leaf frame elimination for all-register parameters.** `hasFrame()` (`Tms9900CodeGenerator.java:2605`) returns true when any parameter is referenced, even if all parameters are register-allocated and the function has no locals. For leaf functions with no spills, no page-save, and all-register parameters, the frame (AI + MOV R9 save/restore) is unnecessary — parameters live in volatile scratch registers and don't need frame preservation. Fix: skip frame allocation in `hasFrame()` when `isLeaf && calleeSavedUsed.isEmpty() && !needsPageSave && function.locals().isEmpty()`, regardless of parameter reference status. Saves 4 instructions (8 bytes) per affected leaf function.
+
+- [ ] **Peephole R2: Identity swap elimination.** `MOV Ra,Rb; MOV Rb,Ra` → eliminate both instructions. The existing copy propagation (R1) collapses some swap patterns via rewriting, but leaves the reciprocal move pair when both registers were live before the swap. A dedicated forward scan in `PeepholeOptimizer` should detect the reciprocal-move pair within a basic block and remove both. See `internal-docs/peephole-optimizer.md` R2 design.
+
+- [ ] **Peephole R5: Jump-to-jump chain collapsing.** `JMP L1; ... L1: JMP L2` → rewrite all references to L1 as references to L2, then eliminate L1's JMP if no other references remain. Implement as a post-rewrite pass over the decoded instruction list that chases unconditional jumps to their final target. Also handles `JMP L1; ... L1: B @L2` and similar chains. See `internal-docs/peephole-optimizer.md` R5 design.
+
+- [ ] **Peephole R6: Stack adjustment folding.** Adjacent `AI R10,-N; AI R10,+M` → single `AI R10,N-M` when no intervening instruction reads or writes R10. A forward basic-block scan that patches AI immediates in-place, folding to a single instruction (or eliminating both when the net is zero). See `internal-docs/peephole-optimizer.md` R6 design. The existing `applyStackAdjustFolding()` method in `PeepholeOptimizer` needs verification and activation.
+
 #### Design Summary
 
 | Aspect | Phase 14a | Phase 14b | Phase 14c |

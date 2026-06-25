@@ -436,11 +436,12 @@ public final class PeepholeOptimizer {
 
     private static Set<Integer> exitLiveRegisters() {
         Set<Integer> live = new HashSet<>();
-        // Treat all registers as live at function exit. This keeps the pass
-        // conservative: it removes writes proven overwritten on every path,
-        // but does not delete the last value assigned to an otherwise-unused
-        // register solely because the optimizer cannot see a later read.
-        for (int reg = 0; reg <= 15; reg++) {
+        // Only callee-saved registers (R9-R15) and the return-value register
+        // (R1) are implicitly live at function exit. Scratch registers R0-R8
+        // (except R1) are caller-saved per the ABI — the caller does not
+        // expect them preserved, so dead stores to them can be eliminated.
+        live.add(1);  // R1 = return value
+        for (int reg = 9; reg <= 15; reg++) {
             live.add(reg);
         }
         return live;
