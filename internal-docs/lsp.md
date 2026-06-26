@@ -89,6 +89,8 @@ Required requests and notifications:
 - `textDocument/definition`
 - `textDocument/references`
 - `textDocument/documentSymbol`
+- `textDocument/prepareRename`
+- `textDocument/rename`
 
 Advertised capabilities:
 
@@ -106,7 +108,10 @@ Advertised capabilities:
   "hoverProvider": true,
   "definitionProvider": true,
   "referencesProvider": true,
-  "documentSymbolProvider": true
+  "documentSymbolProvider": true,
+  "renameProvider": {
+    "prepareProvider": true
+  }
 }
 ```
 
@@ -186,6 +191,8 @@ Queries supported:
 - `completionsAt(position)` — scope-aware completions including visible locals/params
 - `documentSymbols()` — top-level declarations for outline view
 - `referencesTo(name)` — all references to a given declaration (used by find-references)
+- `renameLocations(name)` — declaration + reference ranges for rename workspace edit
+- `canRename(position)` — returns `RenameInfo` (name + range) for `prepareRename`
 
 ## VS Code Client
 

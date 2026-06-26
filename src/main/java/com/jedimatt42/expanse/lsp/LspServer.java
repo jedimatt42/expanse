@@ -99,6 +99,8 @@ public final class LspServer {
             case "textDocument/definition" -> sendResponse(id, definitionResult(params));
             case "textDocument/documentSymbol" -> sendResponse(id, documentSymbolResult(params));
             case "textDocument/references" -> sendResponse(id, referencesResult(params));
+            case "textDocument/prepareRename" -> sendResponse(id, prepareRenameResult(params));
+            case "textDocument/rename" -> sendResponse(id, renameResult(params));
             default -> sendError(id, METHOD_NOT_FOUND, "method not found: " + method);
         }
     }
@@ -136,6 +138,9 @@ public final class LspServer {
         capabilities.addProperty("definitionProvider", true);
         capabilities.addProperty("documentSymbolProvider", true);
         capabilities.addProperty("referencesProvider", true);
+        JsonObject renameProvider = new JsonObject();
+        renameProvider.addProperty("prepareProvider", true);
+        capabilities.add("renameProvider", renameProvider);
 
         JsonObject serverInfo = new JsonObject();
         serverInfo.addProperty("name", "expanse");
@@ -338,6 +343,65 @@ public final class LspServer {
             }
         }
         return text.length();
+    }
+
+    private JsonElement prepareRenameResult(JsonObject params) {
+        JsonObject textDocument = objectMember(params, "textDocument");
+        JsonObject position = objectMember(params, "position");
+        if (textDocument == null || position == null) {
+            return JsonNull.INSTANCE;
+        }
+        String uri = stringMember(textDocument, "uri");
+        Document document = documents.get(uri);
+        if (document == null) {
+            return JsonNull.INSTANCE;
+        }
+        int line = intMember(position, "line", 0);
+        int character = intMember(position, "character", 0);
+        return languageService.prepareRename(document.text(), line, character)
+            .<JsonElement>map(info -> {
+                JsonObject result = new JsonObject();
+                result.add("range", rangeToJson(info.range()));
+                result.addProperty("placeholder", info.name());
+                return result;
+            })
+            .orElse(JsonNull.INSTANCE);
+    }
+
+    private JsonElement renameResult(JsonObject params) {
+        JsonObject textDocument = objectMember(params, "textDocument");
+        JsonObject position = objectMember(params, "position");
+        String newName = stringMember(params, "newName");
+        if (textDocument == null || position == null || newName == null) {
+            return JsonNull.INSTANCE;
+        }
+        String uri = stringMember(textDocument, "uri");
+        Document document = documents.get(uri);
+        if (document == null) {
+            return JsonNull.INSTANCE;
+        }
+        int line = intMember(position, "line", 0);
+        int character = intMember(position, "character", 0);
+
+        List<ExpanseLanguageService.Range> locations = languageService.renameLocations(document.text(), line, character);
+        if (locations.isEmpty()) {
+            return JsonNull.INSTANCE;
+        }
+
+        JsonArray edits = new JsonArray();
+        for (ExpanseLanguageService.Range range : locations) {
+            JsonObject edit = new JsonObject();
+            edit.add("range", rangeToJson(range));
+            edit.addProperty("newText", newName);
+            edits.add(edit);
+        }
+
+        JsonObject changes = new JsonObject();
+        changes.add(uri, edits);
+
+        JsonObject result = new JsonObject();
+        result.add("changes", changes);
+        return result;
     }
 
     private static int symbolKind(SemanticIndex.DeclarationKind kind) {

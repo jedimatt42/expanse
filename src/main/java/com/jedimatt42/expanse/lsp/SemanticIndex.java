@@ -136,6 +136,68 @@ public final class SemanticIndex {
         return referencesByDeclarationName.getOrDefault(name, List.of());
     }
 
+    public List<ExpanseLanguageService.Range> renameLocations(String name) {
+        List<ExpanseLanguageService.Range> locations = new ArrayList<>();
+        List<Declaration> decls = declarationsByName.get(name);
+        if (decls != null) {
+            for (Declaration d : decls) {
+                locations.add(d.selectionRange());
+            }
+        }
+        for (Reference ref : referencesByDeclarationName.getOrDefault(name, List.of())) {
+            locations.add(ref.range());
+        }
+        return locations;
+    }
+
+    public record RenameInfo(String name, ExpanseLanguageService.Range range) {
+    }
+
+    public Optional<RenameInfo> canRename(ExpanseLanguageService.Position position) {
+        String word = wordAt(position);
+        if (word.isEmpty()) return Optional.empty();
+        if (isBuiltinName(word)) return Optional.empty();
+        List<Declaration> decls = declarationsByName.get(word);
+        if (decls != null && !decls.isEmpty()) {
+            return Optional.of(new RenameInfo(word, decls.get(0).selectionRange()));
+        }
+        for (Reference ref : references) {
+            if (rangeContains(ref.range(), position)) {
+                decls = declarationsByName.get(ref.declarationName());
+                if (decls != null && !decls.isEmpty()) {
+                    return Optional.of(new RenameInfo(ref.declarationName(), ref.range()));
+                }
+            }
+        }
+        return Optional.empty();
+    }
+
+    private String wordAt(ExpanseLanguageService.Position position) {
+        int offset = offsetAt(position);
+        if (offset < 0 || offset >= text.length()) return "";
+        if (!isIdentifierPart(text.charAt(offset))) {
+            if (offset > 0 && isIdentifierPart(text.charAt(offset - 1))) {
+                offset--;
+            } else {
+                return "";
+            }
+        }
+        int start = offset;
+        while (start > 0 && isIdentifierPart(text.charAt(start - 1))) start--;
+        int end = offset;
+        while (end < text.length() && isIdentifierPart(text.charAt(end))) end++;
+        return text.substring(start, end);
+    }
+
+    private static boolean isIdentifierPart(char c) {
+        return Character.isLetterOrDigit(c) || c == '_';
+    }
+
+    private static boolean isBuiltinName(String name) {
+        return name.equals("int") || name.equals("char") || name.equals("bool") || name.equals("void")
+            || name.equals("double") || name.equals("handle") || name.equals("funcptr");
+    }
+
     public List<Declaration> completionsAt(ExpanseLanguageService.Position position) {
         int pos = offsetAt(position);
         Map<String, Declaration> result = new LinkedHashMap<>();

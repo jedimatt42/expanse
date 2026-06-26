@@ -368,7 +368,7 @@ The compiler should also be able to run as a Language Server Protocol server for
 
 - [x] Add parser recovery and diagnostic accumulation: `Parser.parseWithRecovery(tokens, errors)` uses panic-mode recovery at both declaration and statement levels; `ExpanseLanguageService.diagnostics()` accumulates lexer, parser (multiple), and semantic analyzer errors into one diagnostic list.
 - [x] Add find-references: `SemanticIndex.referencesTo(name)` returns all indexed references; `textDocument/references` handler resolves cursor position to declaration name, returns locations including the declaration site when `context.includeDeclaration` is true.
-- [ ] Add rename support with scope-aware validation and edits.
+- [x] Add rename support: `SemanticIndex.renameLocations(name)` returns declaration + reference ranges; `SemanticIndex.canRename(position)` returns `RenameInfo` (name + range) for prepareRename; `textDocument/rename` returns `WorkspaceEdit` with `TextEdit` per location; `prepareProvider: true` advertised in capabilities.
 - [ ] Add incremental text sync (`change: 2`) for better performance on large files.
 
 ## Confirmed Decisions

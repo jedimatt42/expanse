@@ -127,6 +127,66 @@ class LspServerTest {
     }
 
     @Test
+    void prepareRenameReturnsRangeAndPlaceholder() throws Exception {
+        String source = "int global_var;\nint main() { global_var = 1; return 0; }\n";
+        String didOpen = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:///test.xfc\",\"languageId\":\"expanse\",\"version\":1,\"text\":\"" + escape(source) + "\"}}}";
+        String prepare = "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/prepareRename\",\"params\":{\"textDocument\":{\"uri\":\"file:///test.xfc\"},\"position\":{\"line\":1,\"character\":13}}}";
+        String input = frame(didOpen) + frame(prepare) + frame("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        new LspServer(
+            new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+            out,
+            new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+            new ExpanseLanguageService()
+        ).run();
+
+        String response = out.toString(StandardCharsets.UTF_8);
+        assertTrue(response.contains("\"id\":6"), response);
+        assertTrue(response.contains("global_var"), "prepareRename should include symbol name: " + response);
+        assertTrue(response.contains("placeholder"), "prepareRename should include placeholder: " + response);
+    }
+
+    @Test
+    void renameReturnsWorkspaceEdit() throws Exception {
+        String source = "int global_var;\nint main() { global_var = 1; return 0; }\n";
+        String didOpen = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:///test.xfc\",\"languageId\":\"expanse\",\"version\":1,\"text\":\"" + escape(source) + "\"}}}";
+        String rename = "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/rename\",\"params\":{\"textDocument\":{\"uri\":\"file:///test.xfc\"},\"position\":{\"line\":1,\"character\":13},\"newName\":\"renamed_var\"}}";
+        String input = frame(didOpen) + frame(rename) + frame("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        new LspServer(
+            new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+            out,
+            new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+            new ExpanseLanguageService()
+        ).run();
+
+        String response = out.toString(StandardCharsets.UTF_8);
+        assertTrue(response.contains("\"id\":7"), response);
+        assertTrue(response.contains("renamed_var"), "rename edit should include new name: " + response);
+        assertTrue(response.contains("changes"), "rename should return WorkspaceEdit with changes: " + response);
+    }
+
+    @Test
+    void initializeReturnsRenameCapability() throws Exception {
+        String input = frame("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}")
+            + frame("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        new LspServer(
+            new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+            out,
+            new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+            new ExpanseLanguageService()
+        ).run();
+
+        String response = out.toString(StandardCharsets.UTF_8);
+        assertTrue(response.contains("\"renameProvider\""), "should advertise renameProvider: " + response);
+        assertTrue(response.contains("\"prepareProvider\":true"), "should advertise prepareProvider: " + response);
+    }
+
+    @Test
     void documentSymbolsReturnsList() throws Exception {
         String source = "int global_var;\nint my_fn() { return 0; }\n";
         String didOpen = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:///test.xfc\",\"languageId\":\"expanse\",\"version\":1,\"text\":\"" + escape(source) + "\"}}}";

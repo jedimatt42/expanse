@@ -279,6 +279,46 @@ class ExpanseLanguageServiceTest {
     }
 
     @Test
+    void prepareRenameReturnsInfoForUserSymbol() {
+        String source =
+            "int global_var;\n" +
+            "int main() {\n" +
+            "    global_var = 1;\n" +
+            "    return global_var;\n" +
+            "}\n";
+
+        languageService.diagnostics("file:///test.xfc", source);
+
+        var info = languageService.prepareRename(source, 2, 4);
+        assertTrue(info.isPresent(), "prepareRename should find global_var");
+        assertEquals("global_var", info.get().name());
+    }
+
+    @Test
+    void prepareRenameReturnsEmptyForBuiltin() {
+        String source = "int main() { return 0; }\n";
+        languageService.diagnostics("file:///test.xfc", source);
+
+        var info = languageService.prepareRename(source, 0, 0);
+        assertTrue(info.isEmpty(), "prepareRename should be empty for 'int' keyword");
+    }
+
+    @Test
+    void renameLocationsReturnsDeclarationAndReferences() {
+        String source =
+            "int global_var;\n" +
+            "int main() {\n" +
+            "    global_var = 1;\n" +
+            "    return global_var;\n" +
+            "}\n";
+
+        languageService.diagnostics("file:///test.xfc", source);
+
+        var locations = languageService.renameLocations(source, 2, 4);
+        assertEquals(3, locations.size(), "should find declaration + 2 references");
+    }
+
+    @Test
     void lexicalAndParseErrorsAccumulated() {
         String source = "int main() { @@@ bad syntax }\n";
         var diagnostics = languageService.diagnostics("file:///bad.xfc", source);

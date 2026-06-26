@@ -201,6 +201,18 @@ public final class ExpanseLanguageService {
         return Optional.ofNullable(semanticIndex);
     }
 
+    public Optional<SemanticIndex.RenameInfo> prepareRename(String text, int line, int character) {
+        if (semanticIndex == null) return Optional.empty();
+        return semanticIndex.canRename(new Position(line, character));
+    }
+
+    public List<Range> renameLocations(String text, int line, int character) {
+        if (semanticIndex == null) return List.of();
+        String word = wordAt(text, line, character);
+        if (word.isEmpty()) return List.of();
+        return semanticIndex.renameLocations(word);
+    }
+
     public List<SemanticIndex.Reference> findReferences(String text, int line, int character) {
         if (semanticIndex == null) return List.of();
         Position pos = new Position(line, character);
