@@ -106,24 +106,44 @@ public final class ExpanseLanguageService {
     public List<Diagnostic> diagnostics(String uri, String text) {
         semanticIndex = null;
         SourceFile sourceFile = new SourceFile(uri, text);
+        List<Token> tokens;
         try {
-            List<Token> tokens = new Lexer().tokenize(sourceFile);
-            TranslationUnit translationUnit = new Parser().parse(tokens);
-            new SemanticAnalyzer().analyze(translationUnit);
-            semanticIndex = SemanticIndex.build(translationUnit, text);
-            return List.of();
+            tokens = new Lexer().tokenize(sourceFile);
         } catch (LexerException exception) {
-            return List.of(toDiagnostic(exception.location(), exception.detail(), text));
-        } catch (ParserException exception) {
-            return List.of(toDiagnostic(exception.location(), exception.detail(), text));
-        } catch (SemanticException exception) {
-            return List.of(toDiagnostic(exception.location(), exception.detail(), text));
-        } catch (CompilerDiagnosticException exception) {
             return List.of(toDiagnostic(exception.location(), exception.detail(), text));
         } catch (RuntimeException exception) {
             String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
             return List.of(new Diagnostic(new Range(new Position(0, 0), new Position(0, 1)), DIAGNOSTIC_ERROR, message, "expanse"));
         }
+
+        List<Diagnostic> diagnostics = new ArrayList<>();
+        TranslationUnit translationUnit;
+        List<ParserException> parseErrors = new ArrayList<>();
+        try {
+            translationUnit = new Parser().parse(tokens);
+        } catch (ParserException exception) {
+            parseErrors.add(exception);
+            translationUnit = new Parser().parseWithRecovery(tokens, parseErrors);
+            for (ParserException pe : parseErrors) {
+                diagnostics.add(toDiagnostic(pe.location(), pe.detail(), text));
+            }
+        }
+
+        if (translationUnit != null && !translationUnit.declarations().isEmpty()) {
+            try {
+                new SemanticAnalyzer().analyze(translationUnit);
+                semanticIndex = SemanticIndex.build(translationUnit, text);
+            } catch (SemanticException exception) {
+                diagnostics.add(toDiagnostic(exception.location(), exception.detail(), text));
+            } catch (CompilerDiagnosticException exception) {
+                diagnostics.add(toDiagnostic(exception.location(), exception.detail(), text));
+            } catch (RuntimeException exception) {
+                String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
+                diagnostics.add(new Diagnostic(new Range(new Position(0, 0), new Position(0, 1)), DIAGNOSTIC_ERROR, message, "expanse"));
+            }
+        }
+
+        return diagnostics;
     }
 
     public List<CompletionItem> completions() {

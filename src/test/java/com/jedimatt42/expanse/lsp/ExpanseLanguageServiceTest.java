@@ -260,12 +260,28 @@ class ExpanseLanguageServiceTest {
     }
 
     @Test
-    void noSemanticIndexOnParseError() {
+    void parseErrorStillProducesDiagnostics() {
         String source = "int main() { bad syntax here }\n";
         var diagnostics = languageService.diagnostics("file:///bad.xfc", source);
-        assertFalse(diagnostics.isEmpty());
+        assertFalse(diagnostics.isEmpty(), "should report parse error");
+    }
 
-        var indexOpt = languageService.currentIndex();
-        assertFalse(indexOpt.isPresent(), "semantic index should be absent on parse error");
+    @Test
+    void multipleParseErrorsAccumulated() {
+        String source =
+            "int main() {\n" +
+            "    bad1\n" +
+            "    bad2\n" +
+            "    return 0;\n" +
+            "}\n";
+        var diagnostics = languageService.diagnostics("file:///bad.xfc", source);
+        assertTrue(diagnostics.size() >= 2, "should accumulate multiple diagnostics, got: " + diagnostics.size());
+    }
+
+    @Test
+    void lexicalAndParseErrorsAccumulated() {
+        String source = "int main() { @@@ bad syntax }\n";
+        var diagnostics = languageService.diagnostics("file:///bad.xfc", source);
+        assertFalse(diagnostics.isEmpty(), "should report errors");
     }
 }

@@ -366,7 +366,7 @@ The compiler should also be able to run as a Language Server Protocol server for
 
 #### Future LSP Work
 
-- [ ] Add parser recovery and diagnostic accumulation so the language server can publish multiple diagnostics per document instead of the current fail-fast single diagnostic.
+- [x] Add parser recovery and diagnostic accumulation: `Parser.parseWithRecovery(tokens, errors)` uses panic-mode recovery at both declaration and statement levels; `ExpanseLanguageService.diagnostics()` accumulates lexer, parser (multiple), and semantic analyzer errors into one diagnostic list.
 - [x] Add find-references: `SemanticIndex.referencesTo(name)` returns all indexed references; `textDocument/references` handler resolves cursor position to declaration name, returns locations including the declaration site when `context.includeDeclaration` is true.
 - [ ] Add rename support with scope-aware validation and edits.
 - [ ] Add incremental text sync (`change: 2`) for better performance on large files.

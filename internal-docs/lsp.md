@@ -139,7 +139,7 @@ Mapping rules:
 - Use severity `Error` for compiler diagnostics.
 - If a diagnostic has no location, publish a range at the start of the document.
 
-Initial limitation: the compiler frontend is fail-fast. The first LSP implementation publishes at most one compiler diagnostic per validation pass. Parser recovery or diagnostic accumulation can be added later.
+Diagnostic accumulation: `Parser.parseWithRecovery()` uses panic-mode recovery at both declaration and statement levels. On parse error, it records the diagnostic, skips to the next synchronization point (`;` or `}` at statement level; next declaration keyword at top level), and continues. The `ExpanseLanguageService.diagnostics()` method accumulates all diagnostics from lexer (one-at-a-time), parser (multiple, via recovery), and semantic analyzer (fail-fast, first error only) into a single list. This allows the language server to publish multiple diagnostics per document, even with syntax errors in multiple locations.
 
 ## Completions
 

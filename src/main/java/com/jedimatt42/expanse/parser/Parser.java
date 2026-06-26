@@ -81,6 +81,110 @@ public final class Parser {
         return new TranslationUnit(List.copyOf(declarations), new SourceMap(sourceLocations));
     }
 
+    public TranslationUnit parseWithRecovery(List<Token> tokens, List<ParserException> errors) {
+        this.tokens = tokens;
+        this.current = 0;
+        this.typedefNames.clear();
+        this.sourceLocations.clear();
+
+        List<ExternalDeclaration> declarations = new ArrayList<>();
+        while (!isAtEnd()) {
+            try {
+                declarations.add(parseExternalDeclarationWithRecovery(errors));
+            } catch (ParserException e) {
+                errors.add(e);
+                skipToNextDeclaration();
+            }
+        }
+        return new TranslationUnit(List.copyOf(declarations), new SourceMap(sourceLocations));
+    }
+
+    private ExternalDeclaration parseExternalDeclarationWithRecovery(List<ParserException> errors) {
+        if (matchKeyword("typedef")) {
+            return parseTypedefDeclaration();
+        }
+        if (isEnumDefinitionStart()) {
+            return parseEnumDefinition();
+        }
+        if (isAggregateDefinitionStart()) {
+            return parseAggregateDefinition();
+        }
+
+        Token start = peek();
+        TypeName type = parseTypeName();
+        int pointerDepth = parsePointerDepth();
+        Token nameToken = expectIdentifier("expected declarator name");
+        String name = nameToken.lexeme();
+
+        if (matchSymbol("(")) {
+            List<Parameter> parameters = parseParameterList();
+            expectSymbol(")", "expected ')' after parameter list");
+            if (matchSymbol("{")) {
+                CompoundStatement body = parseBodyWithRecovery(errors);
+                return at(new FunctionDefinition(type, name, pointerDepth, parameters, body), nameToken);
+            }
+            throw error(peek(), "function declaration without body is not supported");
+        }
+
+        List<InitDeclarator> declarators = new ArrayList<>();
+        declarators.add(parseCompletedInitDeclarator(nameToken, pointerDepth));
+        while (matchSymbol(",")) {
+            declarators.add(parseInitDeclarator());
+        }
+        if (!checkSymbol(";")) {
+            errors.add(error(peek(), "expected ';' after global declaration"));
+            skipToNextStatement();
+        } else {
+            advance();
+        }
+        return at(new GlobalVariableDeclaration(at(new VariableDeclaration(type, List.copyOf(declarators)), start)), start);
+    }
+
+    private CompoundStatement parseBodyWithRecovery(List<ParserException> errors) {
+        Token start = previous();
+        List<Statement> statements = new ArrayList<>();
+        while (!checkSymbol("}") && !isAtEnd()) {
+            try {
+                statements.add(parseStatement());
+            } catch (ParserException e) {
+                errors.add(e);
+                skipToNextStatement();
+            }
+        }
+        if (!checkSymbol("}")) {
+            errors.add(error(peek(), "expected '}' after compound statement"));
+            return at(new CompoundStatement(List.copyOf(statements)), start);
+        }
+        advance();
+        return at(new CompoundStatement(List.copyOf(statements)), start);
+    }
+
+    private void skipToNextDeclaration() {
+        while (!isAtEnd()) {
+            Token t = peek();
+            if (t.type() == TokenType.KEYWORD) {
+                String kw = t.lexeme();
+                if (kw.equals("typedef") || kw.equals("enum") || kw.equals("struct") || kw.equals("union")
+                    || kw.equals("int") || kw.equals("char") || kw.equals("bool") || kw.equals("void")
+                    || kw.equals("double") || kw.equals("handle") || kw.equals("funcptr")
+                    || kw.equals("if") || kw.equals("while") || kw.equals("for") || kw.equals("switch")
+                    || kw.equals("return") || kw.equals("break") || kw.equals("continue")) {
+                    return;
+                }
+            }
+            if (t.type() == TokenType.IDENTIFIER && peek(1).type() == TokenType.IDENTIFIER) {
+                return;
+            }
+            if (t.type() == TokenType.SYMBOL && t.lexeme().equals("}")) {
+                return;
+            }
+            if (t.type() == TokenType.EOF) {
+                return;
+            }
+            advance();
+        }
+    }
+
     private ExternalDeclaration parseExternalDeclaration() {
         if (matchKeyword("typedef")) {
             return parseTypedefDeclaration();
@@ -525,6 +629,36 @@ public final class Parser {
         }
         expectSymbol("}", "expected '}' after compound statement");
         return at(new CompoundStatement(List.copyOf(statements)), start);
+    }
+
+    private void skipToNextStatement() {
+        int depth = 0;
+        while (!isAtEnd()) {
+            Token t = peek();
+            if (t.type() == TokenType.SYMBOL) {
+                if (t.lexeme().equals(";")) {
+                    advance();
+                    return;
+                }
+                if (t.lexeme().equals("}")) {
+                    if (depth == 0) return;
+                    depth--;
+                }
+                if (t.lexeme().equals("{")) {
+                    depth++;
+                }
+            }
+            if (t.type() == TokenType.KEYWORD && depth == 0) {
+                String kw = t.lexeme();
+                if (kw.equals("if") || kw.equals("while") || kw.equals("for") || kw.equals("switch")
+                    || kw.equals("return") || kw.equals("break") || kw.equals("continue")
+                    || kw.equals("case") || kw.equals("default")) {
+                    return;
+                }
+            }
+            if (t.type() == TokenType.EOF) return;
+            advance();
+        }
     }
 
     private Statement parseIfStatement(Token start) {
