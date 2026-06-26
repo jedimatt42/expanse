@@ -98,6 +98,7 @@ public final class LspServer {
             case "textDocument/hover" -> sendResponse(id, hoverResult(params));
             case "textDocument/definition" -> sendResponse(id, definitionResult(params));
             case "textDocument/documentSymbol" -> sendResponse(id, documentSymbolResult(params));
+            case "textDocument/references" -> sendResponse(id, referencesResult(params));
             default -> sendError(id, METHOD_NOT_FOUND, "method not found: " + method);
         }
     }
@@ -134,6 +135,7 @@ public final class LspServer {
         capabilities.addProperty("hoverProvider", true);
         capabilities.addProperty("definitionProvider", true);
         capabilities.addProperty("documentSymbolProvider", true);
+        capabilities.addProperty("referencesProvider", true);
 
         JsonObject serverInfo = new JsonObject();
         serverInfo.addProperty("name", "expanse");
@@ -247,6 +249,95 @@ public final class LspServer {
             symbols.add(sym);
         }
         return symbols;
+    }
+
+    private JsonElement referencesResult(JsonObject params) {
+        JsonObject textDocument = objectMember(params, "textDocument");
+        JsonObject position = objectMember(params, "position");
+        if (textDocument == null || position == null) {
+            return new JsonArray();
+        }
+        String uri = stringMember(textDocument, "uri");
+        Document document = documents.get(uri);
+        if (document == null) {
+            return new JsonArray();
+        }
+        int line = intMember(position, "line", 0);
+        int character = intMember(position, "character", 0);
+
+        boolean includeDeclaration = true;
+        JsonObject context = objectMember(params, "context");
+        if (context != null && context.has("includeDeclaration") && !context.get("includeDeclaration").isJsonNull()) {
+            includeDeclaration = context.get("includeDeclaration").getAsBoolean();
+        }
+
+        List<SemanticIndex.Reference> refs = languageService.findReferences(document.text(), line, character);
+        JsonArray locations = new JsonArray();
+        java.util.Optional<SemanticIndex> index = languageService.currentIndex();
+
+        String word = wordAt(document.text(), line, character);
+        if (includeDeclaration && !word.isEmpty() && index.isPresent()) {
+            java.util.Optional<SemanticIndex.Declaration> decl = index.get().declarationByName(word);
+            if (decl.isEmpty()) {
+                ExpanseLanguageService.Position pos = new ExpanseLanguageService.Position(line, character);
+                decl = index.get().declarationAt(pos);
+            }
+            if (decl.isPresent()) {
+                JsonObject loc = new JsonObject();
+                loc.addProperty("uri", uri);
+                loc.add("range", rangeToJson(decl.get().selectionRange()));
+                locations.add(loc);
+            }
+        }
+
+        for (SemanticIndex.Reference ref : refs) {
+            JsonObject loc = new JsonObject();
+            loc.addProperty("uri", uri);
+            loc.add("range", rangeToJson(ref.range()));
+            locations.add(loc);
+        }
+        return locations;
+    }
+
+    private static String wordAt(String text, int line, int character) {
+        int offset = offsetAt(text, line, character);
+
+        if (offset > 0 && (offset == text.length() || !isIdentifierPart(text.charAt(offset))) && isIdentifierPart(text.charAt(offset - 1))) {
+            offset--;
+        }
+        if (offset >= text.length() || !isIdentifierPart(text.charAt(offset))) {
+            return "";
+        }
+        int start = offset;
+        while (start > 0 && isIdentifierPart(text.charAt(start - 1))) {
+            start--;
+        }
+        int end = offset;
+        while (end < text.length() && isIdentifierPart(text.charAt(end))) {
+            end++;
+        }
+        return text.substring(start, end);
+    }
+
+    private static boolean isIdentifierPart(char c) {
+        return Character.isLetterOrDigit(c) || c == '_';
+    }
+
+    private static int offsetAt(String text, int line, int character) {
+        int l = 0;
+        int c = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (l == line && c == character) {
+                return i;
+            }
+            if (text.charAt(i) == '\n') {
+                l++;
+                c = 0;
+            } else {
+                c++;
+            }
+        }
+        return text.length();
     }
 
     private static int symbolKind(SemanticIndex.DeclarationKind kind) {

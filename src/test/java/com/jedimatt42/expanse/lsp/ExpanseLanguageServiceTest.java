@@ -218,6 +218,48 @@ class ExpanseLanguageServiceTest {
     }
 
     @Test
+    void findReferencesReturnsAllUsages() {
+        String source =
+            "int global_var;\n" +
+            "int main() {\n" +
+            "    global_var = 1;\n" +
+            "    int x = global_var;\n" +
+            "    return global_var;\n" +
+            "}\n";
+
+        languageService.diagnostics("file:///test.xfc", source);
+
+        var refs = languageService.findReferences(source, 2, 4);
+        assertEquals(3, refs.size(), "should find 3 references to global_var: " + refs);
+        assertTrue(refs.stream().allMatch(r -> r.declarationName().equals("global_var")),
+            "all references should be to global_var");
+    }
+
+    @Test
+    void findReferencesForFunctionName() {
+        String source =
+            "int helper(int x) { return x; }\n" +
+            "int main() {\n" +
+            "    return helper(42);\n" +
+            "}\n";
+
+        languageService.diagnostics("file:///test.xfc", source);
+
+        var refs = languageService.findReferences(source, 0, 4);
+        assertFalse(refs.isEmpty(), "should find references to helper");
+        assertTrue(refs.stream().allMatch(r -> r.declarationName().equals("helper")));
+    }
+
+    @Test
+    void findReferencesEmptyOnUnknownSymbol() {
+        String source = "int main() { return 0; }\n";
+        languageService.diagnostics("file:///test.xfc", source);
+
+        var refs = languageService.findReferences(source, 0, 0);
+        assertTrue(refs.isEmpty(), "should be empty for 'int' keyword");
+    }
+
+    @Test
     void noSemanticIndexOnParseError() {
         String source = "int main() { bad syntax here }\n";
         var diagnostics = languageService.diagnostics("file:///bad.xfc", source);

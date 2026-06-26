@@ -181,6 +181,18 @@ public final class ExpanseLanguageService {
         return Optional.ofNullable(semanticIndex);
     }
 
+    public List<SemanticIndex.Reference> findReferences(String text, int line, int character) {
+        if (semanticIndex == null) return List.of();
+        Position pos = new Position(line, character);
+        String word = wordAt(text, line, character);
+        if (word.isEmpty()) return List.of();
+        Optional<SemanticIndex.Declaration> decl = semanticIndex.declarationByName(word);
+        if (decl.isEmpty()) {
+            decl = semanticIndex.declarationAt(pos);
+        }
+        return decl.map(d -> semanticIndex.referencesTo(d.name())).orElse(List.of());
+    }
+
     private static int completionKind(SemanticIndex.DeclarationKind kind) {
         return switch (kind) {
             case FUNCTION -> COMPLETION_FUNCTION;

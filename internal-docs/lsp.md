@@ -87,6 +87,7 @@ Required requests and notifications:
 - `textDocument/completion`
 - `textDocument/hover`
 - `textDocument/definition`
+- `textDocument/references`
 - `textDocument/documentSymbol`
 
 Advertised capabilities:
@@ -104,6 +105,7 @@ Advertised capabilities:
   },
   "hoverProvider": true,
   "definitionProvider": true,
+  "referencesProvider": true,
   "documentSymbolProvider": true
 }
 ```
@@ -183,7 +185,7 @@ Queries supported:
 - `declarationByName(name)` — finds a declaration by name (hover fallback)
 - `completionsAt(position)` — scope-aware completions including visible locals/params
 - `documentSymbols()` — top-level declarations for outline view
-- `referencesTo(name)` — all references to a given declaration (for find-references, when implemented)
+- `referencesTo(name)` — all references to a given declaration (used by find-references)
 
 ## VS Code Client
 

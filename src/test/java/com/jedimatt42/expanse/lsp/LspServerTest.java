@@ -89,6 +89,44 @@ class LspServerTest {
     }
 
     @Test
+    void findReferencesReturnsLocations() throws Exception {
+        String source = "int global_var;\nint main() { global_var = 1; return 0; }\n";
+        String didOpen = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:///test.xfc\",\"languageId\":\"expanse\",\"version\":1,\"text\":\"" + escape(source) + "\"}}}";
+        String refs = "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/references\",\"params\":{\"textDocument\":{\"uri\":\"file:///test.xfc\"},\"position\":{\"line\":1,\"character\":13},\"context\":{\"includeDeclaration\":true}}}";
+        String input = frame(didOpen) + frame(refs) + frame("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        new LspServer(
+            new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+            out,
+            new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+            new ExpanseLanguageService()
+        ).run();
+
+        String response = out.toString(StandardCharsets.UTF_8);
+        assertTrue(response.contains("\"id\":4"), response);
+        assertTrue(response.contains("\"line\":0"), "references should include declaration at line 0: " + response);
+        assertTrue(response.contains("\"line\":1"), "references should include usage at line 1: " + response);
+    }
+
+    @Test
+    void initializeReturnsReferencesCapability() throws Exception {
+        String input = frame("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}")
+            + frame("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+
+        new LspServer(
+            new ByteArrayInputStream(input.getBytes(StandardCharsets.UTF_8)),
+            out,
+            new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8),
+            new ExpanseLanguageService()
+        ).run();
+
+        String response = out.toString(StandardCharsets.UTF_8);
+        assertTrue(response.contains("\"referencesProvider\":true"), response);
+    }
+
+    @Test
     void documentSymbolsReturnsList() throws Exception {
         String source = "int global_var;\nint my_fn() { return 0; }\n";
         String didOpen = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:///test.xfc\",\"languageId\":\"expanse\",\"version\":1,\"text\":\"" + escape(source) + "\"}}}";
