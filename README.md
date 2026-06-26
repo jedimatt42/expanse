@@ -46,10 +46,11 @@ Because `assemble` depends on `nativeCompile`, a full assemble build also requir
 
 | Path | Purpose |
 | --- | --- |
-| `docs/` | Architecture, ABI, grammar, and TMS9900 reference documentation. |
+| `docs/` | Programmer documentation, including setup, language reference, API reference, and editor setup. |
 | `examples/` | Sample `.xfc` source files used for smoke testing and example output generation. |
 | `src/main/java/com/jedimatt42/expanse/cli/` | Command-line entrypoints and argument handling. |
 | `src/main/java/com/jedimatt42/expanse/lexer/` | Source loading, tokenization, and lexer diagnostics. |
+| `src/main/java/com/jedimatt42/expanse/lsp/` | Language Server Protocol support for editor integrations. |
 | `src/main/java/com/jedimatt42/expanse/parser/` | Recursive-descent parsing and parser diagnostics. |
 | `src/main/java/com/jedimatt42/expanse/ast/` | Abstract syntax tree nodes for declarations, statements, and expressions. |
 | `src/main/java/com/jedimatt42/expanse/sema/` | Semantic analysis, type checking, and scope validation. |
@@ -61,7 +62,7 @@ Because `assemble` depends on `nativeCompile`, a full assemble build also requir
 | `src/test/java/com/jedimatt42/expanse/` | Unit and pipeline tests across the compiler stages. |
 | `build.gradle` | Gradle build definition, native-image configuration, and example compile tasks. |
 | `execplan-compiler.md` | Working implementation plan and decision log for the project. |
-| `editors/vscode/` | [VS Code extension](editors/vscode/README.md) for syntax highlighting, snippets, and language configuration. |
+| `editors/vscode/` | [VS Code extension](editors/vscode/README.md) for syntax highlighting, snippets, language configuration, and LSP integration. |
 
 ## Programmer Documentation
 
@@ -84,10 +85,11 @@ installs dependencies automatically (Python 3 and pip are required on the host).
 - [`docs/data-and-memory.md`](docs/data-and-memory.md): Types, arrays, pointers, structs/unions, handles, funcptr, sizeof, casts.
 - [`docs/force-command-api.md`](docs/force-command-api.md): All FC API functions, call conventions, predefined struct types.
 - [`docs/speech-vocabulary.md`](docs/speech-vocabulary.md): Predefined `VOCAB_*` constants for the speech synthesizer.
+- [`docs/vscode.md`](docs/vscode.md): VS Code extension setup and language-server usage.
 
 Internal design documentation is maintained in `internal-docs/`.
 
 ## Related Project Notes
 
 - [`execplan-compiler.md`](execplan-compiler.md): Ongoing design notes, decisions, and change history.
-- [`editors/vscode/README.md`](editors/vscode/README.md): VS Code extension for Expanse language support.
+- [`editors/vscode/README.md`](editors/vscode/README.md): VS Code extension setup, LSP integration, packaging notes, and snippet generation.

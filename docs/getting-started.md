@@ -57,6 +57,14 @@ Force Command will not reset the screen when the program finishes. Pass
 `--not-screen-safe` to write `0x0000` instead, signaling Force Command to
 restore the screen on return.
 
+Use `--lsp` to run the compiler as a Language Server Protocol server for editor integrations:
+
+```sh
+expanse --lsp
+```
+
+Language-server mode communicates over stdio, does not require `--output`, and does not write binaries or dumps.
+
 ## Output Files
 
 By default the compiler writes a single file:
@@ -90,6 +98,7 @@ Force Command prompt.
 
 ```
 expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--not-screen-safe] [--bank <function>:<bankId>]...
+expanse --lsp
 ```
 
 - `--output <file>`: Output file path (required).
@@ -97,3 +106,4 @@ expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--not-screen-s
 - `--dump <dumpfile>`: Write disassembly dump to file.
 - `--not-screen-safe`: Mark the program as not screen-safe (default is screen-safe).
 - `--bank <function>:<bankId>`: Force a function into a specific SAMS bank (repeatable).
+- `--lsp`: Run as a Language Server Protocol server over stdio.

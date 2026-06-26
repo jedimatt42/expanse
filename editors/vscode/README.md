@@ -1,6 +1,6 @@
 # Expanse Language Support for Visual Studio Code
 
-Syntax highlighting, language configuration, and code snippets for the [Expanse for ForceCommand](https://github.com/jedimatt42/expanse) programming language (`.xfc` files).
+Syntax highlighting, language configuration, code snippets, and language-server integration for the [Expanse for ForceCommand](https://github.com/jedimatt42/expanse) programming language (`.xfc` files).
 
 ## Features
 
@@ -49,6 +49,30 @@ All 99 FC API functions from `fc_api_signatures.txt` are included, covering term
 - **Indentation**: Automatic indent after `{`, dedent after `}`
 - **Folding**: Collapse `/* */` block comments and `{ }` blocks
 
+### Language Server
+
+When the extension activates for an `.xfc` file, it starts the Expanse compiler in language-server mode:
+
+```sh
+expanse --lsp
+```
+
+The language server provides:
+
+- compiler diagnostics while editing
+- completions for keywords, builtin types, compiler built-ins, Force Command API functions, and predefined constants
+- hover text for Force Command API and builtin function signatures
+
+Configure the compiler path in VS Code settings if `expanse` is not on your `PATH`:
+
+```json
+{
+  "expanse.server.path": "/path/to/expanse"
+}
+```
+
+Optional protocol tracing is available with `expanse.server.trace`: `off`, `messages`, or `verbose`.
+
 ## Installation
 
 **Option 1 — copy the directory:**
@@ -79,6 +103,17 @@ Run the generation script if the API signatures change:
 ## Requirements
 
 - VS Code 1.75 or later
+- The `expanse` compiler executable available on `PATH`, or configured with `expanse.server.path`
+
+## Development
+
+Install dependencies and compile the extension client:
+
+```sh
+cd editors/vscode
+npm install
+npm run compile
+```
 
 ## License
 

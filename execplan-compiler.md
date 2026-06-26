@@ -306,6 +306,17 @@ Place read-only data (string literals, pattern data, const arrays) in the functi
 - [ ] **Codegen:** For file-scope `const` globals, keep in data section (semantic checking only). For function-local `const` arrays, apply code-page placement using the same mechanism as Phase 14a.
 - [ ] **File-scope const strategy:** For now, `const` at file scope stays in the data section. The benefit is semantic (prevent writes at compile time). A future phase could place file-scope `const` in a dedicated rodata SAMS page or replicate into referencing banks, but cross-bank reference handling (error vs replication) needs design before implementation.
 
+#### Design Summary
+
+| Aspect | Phase 14a | Phase 14b | Phase 14c |
+|--------|-----------|-----------|-----------|
+| Detection | Inference (string literals) | Inference (pattern data) | Explicit `const` keyword |
+| Scope | Function-local only | Function-local only | All scopes |
+| Placement | End of code bank | End of code bank | Function-local: code bank; file-scope: data section |
+| Addressing | `LI Rn, 0xA000+offset` | `LI Rn, 0xA000+offset` | Same |
+| Multi-bank fallback | Data section | Data section | Data section |
+| Needs front-end changes | No | Parser only | Lexer, parser, sema, IR |
+
 ### Phase 15: compact executables
 
 - [ ] when packing executables, they shouldn't need to be all padded to 12k minimum. Consult the implementation in FCMD for the SAMS based loader, and determine how we can adjust the size. Consider changes to the loader if that would help. Some programs may have no data, as they only use constants and stack with no global variables. In those cases, I wouldn't expect to see anything bigger than 8k. And if there is no data section, I would and the code pages are smaller than 8k, I would expect the loader can handle smaller files. 
@@ -324,16 +335,41 @@ Analysis of `build/examples/FAIL.dump` revealed remaining local optimization opp
 
 - [x] **Peephole R6: Stack adjustment folding.** Adjacent `AI R10,-N; AI R10,+M` → single `AI R10,N-M` (or eliminate both when net is zero). Activates the existing `applyStackAdjustFolding()` in `PeepholeOptimizer`, rewritten to scan past removed instructions so it catches pairs created by other optimization passes (copy propagation, dead-MOV elimination, DSE) that remove instructions between two stack adjustments. The safety check ensures no intervening non-removed instruction reads/writes R10 or is a label target. Four new tests: net non-zero fold, net zero elimination, R10-use blocking, and skip-over-removed-instruction folding.
 
-#### Design Summary
+### Phase 17: Language Server And VS Code Integration
 
-| Aspect | Phase 14a | Phase 14b | Phase 14c |
-|--------|-----------|-----------|-----------|
-| Detection | Inference (string literals) | Inference (pattern data) | Explicit `const` keyword |
-| Scope | Function-local only | Function-local only | All scopes |
-| Placement | End of code bank | End of code bank | Function-local: code bank; file-scope: data section |
-| Addressing | `LI Rn, 0xA000+offset` | `LI Rn, 0xA000+offset` | Same |
-| Multi-bank fallback | Data section | Data section | Data section |
-| Needs front-end changes | No | Parser only | Lexer, parser, sema, IR |
+The compiler should also be able to run as a Language Server Protocol server for editor integrations, starting with the existing VS Code extension. See `internal-docs/lsp.md` for implementation design and `docs/vscode.md` for user-facing setup and behavior.
+
+- [x] Add `expanse --lsp` as a CLI mode switch that starts a stdio Language Server Protocol server.
+- [x] In LSP mode, do not require `--output`, do not emit binaries, do not write dumps, and do not print the banner or compile summaries to stdout.
+- [x] Keep stdout reserved for LSP `Content-Length` framed JSON-RPC messages; send logs and unexpected server errors to stderr only.
+- [x] Add a reusable language-service layer that validates in-memory `.xfc` documents without invoking packing or TIFILES output.
+- [x] Reuse the existing lexer, parser, semantic analyzer, API registry, builtin function signatures, and builtin enum constants for editor features.
+- [x] Publish diagnostics for `textDocument/didOpen`, `textDocument/didChange`, `textDocument/didSave`, and clear diagnostics for `textDocument/didClose`.
+- [x] Map `LexerException`, `ParserException`, `SemanticException`, and `CompilerDiagnosticException` to LSP diagnostics using existing `SourceLocation` data.
+- [x] Ship the first diagnostic implementation as fail-fast, reporting the first frontend/backend diagnostic produced by the current compiler pipeline.
+- [x] Add completion support for language keywords, builtin types, compiler built-ins, Force Command API functions, and predefined constants.
+- [x] Add hover support for Force Command API signatures and builtin function signatures.
+- [x] Add protocol support for `initialize`, `initialized`, `shutdown`, `exit`, text synchronization, completion, and hover.
+- [x] Add tests for CLI `--lsp` mode, diagnostic conversion, initialize response, document diagnostics, and completion items.
+- [x] Wire `editors/vscode/` to start the compiler with `--lsp` through `vscode-languageclient` while preserving existing syntax highlighting, snippets, and language configuration.
+- [x] Add VS Code settings for the compiler executable path and optional server trace/log behavior.
+- [x] Document the initial limitations: one diagnostic at a time, no local-symbol go-to-definition yet, and local-variable/type hover deferred until a semantic index exists.
+
+#### LSP Work — Phase 18 (Semantic Index)
+
+- [x] Add a semantic index (`SemanticIndex`) that records declarations (functions, globals, locals, parameters, typedefs, enum constants, aggregates, aggregate members), references (identifier uses resolved to declaration names), and scopes (offset-based with brace-matched extents). Built by walking the analyzed `TranslationUnit` post-analysis without modifying `SemanticAnalyzer` internals.
+- [x] Use the semantic index for local-symbol completion: `ExpanseLanguageService.completions(text, line, character)` merges static completions with scope-aware declarations visible at the cursor position.
+- [x] Add hover for user-defined symbols: the language service checks the semantic index (by name, then by position) after the static hover map, showing fenced type descriptions for user functions, variables, parameters, typedefs, and enum constants.
+- [x] Add go-to-definition: `textDocument/definition` handler resolves the identifier at the cursor position to its declaration via the reference index.
+- [x] Add document symbols: `textDocument/documentSymbol` handler returns functions, globals, aggregates, typedefs, and enum constants from the declaration index.
+- [x] Wire new capabilities (`definitionProvider`, `documentSymbolProvider`) in the LSP initialize response.
+
+#### Future LSP Work
+
+- [ ] Add parser recovery and diagnostic accumulation so the language server can publish multiple diagnostics per document instead of the current fail-fast single diagnostic.
+- [ ] Add find-references using indexed reference ranges.
+- [ ] Add rename support with scope-aware validation and edits.
+- [ ] Add incremental text sync (`change: 2`) for better performance on large files.
 
 ## Confirmed Decisions
 
@@ -377,6 +413,7 @@ Analysis of `build/examples/FAIL.dump` revealed remaining local optimization opp
 - Phase 12 registerized expression/call lowering is implemented for safe scalar call arguments and simple binary operands. Peephole removals now compact instruction streams instead of leaving `JMP $+2` placeholders.
 - Phase 14a is complete. Function-local string literals referenced by a single function are inferred as code-page data and placed in the function's code bank at `0xA000-0xBFFF` instead of the data section at `0xC000+`. Literals shared across functions or referenced by global initializers stay in the data section.
 - Phase 14b is complete. Function-local `pattern` initializers emit their data in the code bank (same mechanism as Phase 14a). Pattern locals are read-only at compile time — writes are rejected. The front-end (parser, sema, IR) already supported pattern initializers in all contexts; only the code generator needed changes. All 261 tests pass.
+- Phase 17 language-server support is implemented. `expanse --lsp` runs a stdio LSP server with document diagnostics, API/builtin completions, and signature hover. The VS Code extension starts the server through `vscode-languageclient` and exposes `expanse.server.path` / `expanse.server.trace` settings.
 
 ## Working Agreement
 
@@ -386,6 +423,13 @@ Analysis of `build/examples/FAIL.dump` revealed remaining local optimization opp
 - Prefer the smallest native backend design that can produce verifiable executable images before expanding language or memory-model scope.
 
 ## Decision Log
+
+### 2026-06-25
+
+- **The compiler will own its language server.** `expanse --lsp` will start a stdio Language Server Protocol server from the same executable as the batch compiler. This keeps VS Code and other editors aligned with the actual compiler frontend and Force Command API metadata.
+- **LSP mode must be protocol-clean.** When running as a language server, stdout is reserved exclusively for LSP JSON-RPC frames. The compiler must skip the banner, compile summaries, binary output, and dump output. Diagnostics and responses are sent through LSP; incidental logs go to stderr.
+- **The first language-server feature set is diagnostics, completions, and hover.** Diagnostics reuse existing source locations from lexer/parser/sema/compiler diagnostic exceptions. Completion and hover initially come from keywords, builtin types, Force Command API metadata, compiler built-ins, and builtin constants. Local-symbol navigation and richer hover require a semantic index and are deferred.
+- **Fail-fast diagnostics are acceptable for the first implementation.** The current frontend throws on the first lexer/parser/sema error. The LSP should publish that single diagnostic first, then improve later through parser recovery or diagnostic accumulation.
 
 ### 2026-06-20
 
@@ -430,6 +474,22 @@ Analysis of `build/examples/FAIL.dump` revealed remaining local optimization opp
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-06-25
+
+  - **Phase 17: executable Language Server Protocol mode implemented.** Added `expanse --lsp`, which starts a stdio LSP server without requiring `--output`, printing the banner, writing binaries, or producing dumps.
+
+    **Changes:** Added `com.jedimatt42.expanse.lsp` with `LanguageServerMain`, `LspServer`, and `ExpanseLanguageService`. The server supports `initialize`, `initialized`, `shutdown`, `exit`, full-document text synchronization, `textDocument/publishDiagnostics`, `textDocument/completion`, and `textDocument/hover`. The language service validates in-memory documents through the existing lexer, parser, and semantic analyzer, maps compiler diagnostics to LSP ranges, and provides completions/hover for keywords, builtin types, compiler built-ins, Force Command API functions, and builtin constants. Added Gson for compact JSON-RPC handling.
+
+    **Tests:** Added LSP language-service tests, protocol initialize/diagnostic tests, and CLI tests proving `--lsp` does not require `--output` or print the banner. Full Gradle test suite passes.
+
+    **Files:** `build.gradle`, `CompilerCli.java`, `src/main/java/com/jedimatt42/expanse/lsp/*`, `src/test/java/com/jedimatt42/expanse/lsp/*`, `CompilerCliTest.java`, docs and plan files.
+
+  - **VS Code extension language-client integration implemented.** Added a TypeScript extension entry point that activates on Expanse documents, starts `expanse --lsp` through `vscode-languageclient`, and restarts the client when `expanse.server.path` or `expanse.server.trace` changes.
+
+    **Changes:** Added `main`, activation events, build scripts, `vscode-languageclient`, TypeScript dev dependencies, contributed settings, `tsconfig.json`, and `src/extension.ts` under `editors/vscode/`. Existing TextMate grammar, snippets, and language configuration remain unchanged.
+
+    **Verification:** `npm install` and `npm run compile` pass in `editors/vscode/`.
 
 ### 2026-06-21
 

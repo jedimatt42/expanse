@@ -9,6 +9,15 @@
     "type": "git",
     "url": "https://github.com/jedimatt42/expanse"
   },
+  "main": "./out/extension.js",
+  "activationEvents": [
+    "onLanguage:expanse"
+  ],
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "vscode:prepublish": "npm run compile"
+  },
   "engines": {
     "vscode": "^1.75.0"
   },
@@ -19,8 +28,13 @@
     "languages": [
       {
         "id": "expanse",
-        "aliases": ["Expanse", "expanse"],
-        "extensions": [".xfc"],
+        "aliases": [
+          "Expanse",
+          "expanse"
+        ],
+        "extensions": [
+          ".xfc"
+        ],
         "configuration": "./language-configuration.json"
       }
     ],
@@ -36,6 +50,34 @@
         "language": "expanse",
         "path": "./snippets/expanse.code-snippets"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Expanse",
+      "properties": {
+        "expanse.server.path": {
+          "type": "string",
+          "default": "expanse",
+          "description": "Path to the Expanse compiler executable used to start the language server."
+        },
+        "expanse.server.trace": {
+          "type": "string",
+          "enum": [
+            "off",
+            "messages",
+            "verbose"
+          ],
+          "default": "off",
+          "description": "Trace communication with the Expanse language server."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^8.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^18.19.0",
+    "@types/vscode": "^1.75.0",
+    "typescript": "^5.4.5"
   }
 }

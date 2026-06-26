@@ -1,0 +1,6 @@
+src/**
+scripts/**
+tsconfig.json
+package-lock.json
+*.vsix
+.gitignore

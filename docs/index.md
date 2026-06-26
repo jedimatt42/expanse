@@ -13,4 +13,5 @@ language-reference
 data-and-memory
 force-command-api
 speech-vocabulary
+vscode
 ```

@@ -5,9 +5,12 @@ import com.jedimatt42.expanse.backend.tms9900.Tms9900ModuleDumper;
 import com.jedimatt42.expanse.diagnostic.CompilerDiagnosticException;
 import com.jedimatt42.expanse.lexer.LexerException;
 import com.jedimatt42.expanse.lexer.SourceFile;
+import com.jedimatt42.expanse.lsp.LanguageServerMain;
 import com.jedimatt42.expanse.parser.ParserException;
 import com.jedimatt42.expanse.sema.SemanticException;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,7 +19,29 @@ import java.util.List;
 import java.util.Map;
 
 public final class CompilerCli {
+    private final InputStream input;
+    private final PrintStream output;
+    private final PrintStream error;
+
+    public CompilerCli() {
+        this(System.in, System.out, System.err);
+    }
+
+    CompilerCli(InputStream input, PrintStream output, PrintStream error) {
+        this.input = input;
+        this.output = output;
+        this.error = error;
+    }
+
     public int run(String[] args) {
+        if (args.length >= 1 && args[0].equals("--lsp")) {
+            if (args.length != 1) {
+                error.println("error: --lsp cannot be combined with compile options");
+                return 1;
+            }
+            return new LanguageServerMain().run(input, output, error);
+        }
+
         if (args.length >= 1 && (args[0].equals("--version") || args[0].equals("-V"))) {
             Version.printVersion();
             return 0;
@@ -48,14 +73,14 @@ public final class CompilerCli {
             if (arg.equals("--output")) {
                 i++;
                 if (i >= args.length) {
-                    System.err.println("error: --output requires a path argument");
+                    error.println("error: --output requires a path argument");
                     return 1;
                 }
                 programPath = Path.of(args[i]);
             } else if (arg.equals("--dump")) {
                 i++;
                 if (i >= args.length) {
-                    System.err.println("error: --dump requires a path argument");
+                    error.println("error: --dump requires a path argument");
                     return 1;
                 }
                 dumpPath = Path.of(args[i]);
@@ -66,19 +91,19 @@ public final class CompilerCli {
             } else if (arg.equals("--bank")) {
                 i++;
                 if (i >= args.length) {
-                    System.err.println("error: --bank requires <function>:<bankId>");
+                    error.println("error: --bank requires <function>:<bankId>");
                     return 1;
                 }
                 if (!addBankForce(forcedBanks, args[i])) return 1;
             } else {
-                System.err.println("error: unexpected argument " + arg);
+                error.println("error: unexpected argument " + arg);
                 printUsage();
                 return 1;
             }
         }
 
         if (programPath == null) {
-            System.err.println("error: --output is required");
+            error.println("error: --output is required");
             printUsage();
             return 1;
         }
@@ -98,32 +123,32 @@ public final class CompilerCli {
             Files.createDirectories(parentOrCurrent(programPath));
             if (rawMode) {
                 Files.write(programPath, artifacts.executableImage().bytes());
-                System.out.println("wrote raw image: " + programPath);
+                output.println("wrote raw image: " + programPath);
             } else {
                 Files.write(programPath, artifacts.tifilesProgram());
-                System.out.println("wrote program: " + programPath);
+                output.println("wrote program: " + programPath);
             }
 
             if (dumpPath != null) {
                 Files.createDirectories(parentOrCurrent(dumpPath));
                 Files.writeString(dumpPath, new Tms9900ModuleDumper().dump(artifacts.nativeModule()));
-                System.out.println("wrote dump: " + dumpPath);
+                output.println("wrote dump: " + dumpPath);
             }
 
-            System.out.println("functions: " + artifacts.nativeModule().functions().size());
-            System.out.println("imports: " + artifacts.nativeModule().imports().size());
+            output.println("functions: " + artifacts.nativeModule().functions().size());
+            output.println("imports: " + artifacts.nativeModule().imports().size());
             if (!forcedBanks.isEmpty()) {
-                System.out.println("banks: " + artifacts.nativeModule().samsPageCount() / 2);
+                output.println("banks: " + artifacts.nativeModule().samsPageCount() / 2);
                 for (var fn : artifacts.nativeModule().functions()) {
-                    System.out.println("  " + fn.name() + " -> bank " + fn.bankId());
+                    output.println("  " + fn.name() + " -> bank " + fn.bankId());
                 }
             }
             return 0;
         } catch (IOException exception) {
-            System.err.println("I/O error: " + exception.getMessage());
+            error.println("I/O error: " + exception.getMessage());
             return 1;
         } catch (RuntimeException exception) {
-            System.err.println("compile error: " + formattedCompileError(exception));
+            error.println("compile error: " + formattedCompileError(exception));
             return 1;
         }
     }
@@ -147,7 +172,7 @@ public final class CompilerCli {
     private boolean addBankForce(Map<String, Integer> forcedBanks, String arg) {
         String[] parts = arg.split(":");
         if (parts.length != 2) {
-            System.err.println("error: --bank requires <function>:<bankId>, got " + arg);
+            error.println("error: --bank requires <function>:<bankId>, got " + arg);
             return false;
         }
         try {
@@ -155,7 +180,7 @@ public final class CompilerCli {
             forcedBanks.put(parts[0], bankId);
             return true;
         } catch (NumberFormatException e) {
-            System.err.println("error: invalid bank ID in " + arg);
+            error.println("error: invalid bank ID in " + arg);
             return false;
         }
     }
@@ -165,15 +190,17 @@ public final class CompilerCli {
         return parent == null ? Path.of(".") : parent;
     }
 
-    private static void printUsage() {
-        System.out.println("Usage:");
-        System.out.println("  expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--not-screen-safe] [--bank <function>:<bankId>]...");
-        System.out.println();
-        System.out.println("Options:");
-        System.out.println("  --output <file>             Output file path (required)");
-        System.out.println("  --raw                       Write raw executable instead of TIFILES PROGRAM");
-        System.out.println("  --dump <dumpfile>           Write disassembly dump to file");
-        System.out.println("  --not-screen-safe           Mark program as not screen-safe (default: screen-safe)");
-        System.out.println("  --bank <function>:<bankId>  Force function into a specific SAMS bank (repeatable)");
+    private void printUsage() {
+        output.println("Usage:");
+        output.println("  expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--not-screen-safe] [--bank <function>:<bankId>]...");
+        output.println("  expanse --lsp");
+        output.println();
+        output.println("Options:");
+        output.println("  --output <file>             Output file path (required for compile mode)");
+        output.println("  --raw                       Write raw executable instead of TIFILES PROGRAM");
+        output.println("  --dump <dumpfile>           Write disassembly dump to file");
+        output.println("  --not-screen-safe           Mark program as not screen-safe (default: screen-safe)");
+        output.println("  --bank <function>:<bankId>  Force function into a specific SAMS bank (repeatable)");
+        output.println("  --lsp                       Run as a Language Server Protocol server over stdio");
     }
 }
