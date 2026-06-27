@@ -16,6 +16,7 @@ void check_int(char* title, int expected, int actual) {
     test_failures = test_failures + 1;
 }
 
+@bank(1)
 void check_true(char* title, int actual) {
     test_count = test_count + 1;
     if (actual) { return; }

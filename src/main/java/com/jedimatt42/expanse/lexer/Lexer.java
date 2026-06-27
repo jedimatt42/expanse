@@ -72,7 +72,7 @@ public final class Lexer {
 
     private static final Set<Character> ONE_CHAR_SYMBOLS = Set.of(
         '(', ')', '{', '}', '[', ']', ',', ';',
-        ':', '=', '+', '-', '*', '/', '%', '!', '&', '|', '^', '<', '>', '.', '~'
+        ':', '=', '+', '-', '*', '/', '%', '!', '&', '|', '^', '<', '>', '.', '~', '@'
     );
 
     public List<Token> tokenize(SourceFile sourceFile) {

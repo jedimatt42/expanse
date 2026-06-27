@@ -119,14 +119,20 @@ public final class Tms9900CodeGenerator {
     private Map<AggregateKey, AggregateTypeIr> aggregateTypes = Map.of();
 
     public Tms9900Module generate(ModuleIr module) {
-        return generate(module, Map.of());
+        Map<String, Integer> forcedBanks = new LinkedHashMap<>();
+        for (FunctionIr fn : module.functions()) {
+            if (fn.bankId() != null) {
+                forcedBanks.put(fn.name(), fn.bankId());
+            }
+        }
+        return generateWithForcedBanks(module, forcedBanks);
     }
 
     private static CompilerDiagnosticException diagnostic(SourceLocation location, String message) {
         return new CompilerDiagnosticException(location, message);
     }
 
-    public Tms9900Module generate(ModuleIr module, Map<String, Integer> forcedBanks) {
+    private Tms9900Module generateWithForcedBanks(ModuleIr module, Map<String, Integer> forcedBanks) {
         aggregateTypes = new LinkedHashMap<>();
         aggregateLayouts.clear();
         aggregateLayoutInProgress.clear();

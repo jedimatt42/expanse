@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class CompilerPipelineTest {
@@ -47,14 +46,13 @@ class CompilerPipelineTest {
     @Test
     void forcedBankAssignmentCreatesCrossBankTrampolineStubs() {
         String source = ""
-            + "void helper(char* args) { term_puts(\"from helper\"); }\n"
+            + "@bank(1) void helper(char* args) { term_puts(\"from helper\"); }\n"
             + "int main(char* args) { term_puts(\"from main\"); helper(\"\"); return 0; }\n";
 
         CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
             "crossbank.xfc",
             source,
-            "CROSSBNK",
-            Map.of("helper", 1)
+            "CROSSBNK"
         );
 
         var module = artifacts.nativeModule();
@@ -100,26 +98,6 @@ class CompilerPipelineTest {
         assertEquals(0x00, bank0[trampDataOffset + 3] & 0xFF, "return bank LSB");
         assertEquals(0xA0, bank0[trampDataOffset + 4] & 0xFF, "func addr MSB");
         assertEquals(0x00, bank0[trampDataOffset + 5] & 0xFF, "func addr LSB");
-    }
-
-    @Test
-    void forcedBankToZeroWithEntryWrapperInZero() {
-        String source = ""
-            + "int main(char* args) { term_puts(\"hi\"); return 0; }\n";
-
-        CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
-            "singlebank.xfc",
-            source,
-            "SINGLE",
-            Map.of("main", 0)
-        );
-
-        var module = artifacts.nativeModule();
-        assertEquals(2, module.samsPageCount(), "1 bank = 2 SAMS pages");
-        assertEquals(1, module.functions().stream()
-            .filter(f -> f.name().equals("main") && f.bankId() == 0)
-            .count(), "main forced to bank 0");
-        // fc_main wrapper no longer exists
     }
 
     @Test
@@ -210,23 +188,6 @@ class CompilerPipelineTest {
         assertTrue(exception.getMessage().contains("resident"), exception.getMessage());
         assertTrue(exception.formattedMessage().contains("mixpages.xfc:4:5"), exception.formattedMessage());
         assertTrue(exception.formattedMessage().contains("int main()"), exception.formattedMessage());
-    }
-
-    @Test
-    void unknownFunctionBankForceThrows() {
-        String source = "int main(char* args) { return 0; }";
-        boolean threw = false;
-        try {
-            new CompilerPipeline().compile(
-                "unknown.xfc",
-                source,
-                "UNKNOWN",
-                Map.of("nonexistent", 1)
-            );
-        } catch (IllegalArgumentException e) {
-            threw = true;
-        }
-        assertTrue(threw, "forcing unknown function should throw");
     }
 
     private static int wordAt(byte[] bytes, int offset) {

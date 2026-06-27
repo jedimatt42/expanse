@@ -121,7 +121,7 @@ public final class Parser {
             expectSymbol(")", "expected ')' after parameter list");
             if (matchSymbol("{")) {
                 CompoundStatement body = parseBodyWithRecovery(errors);
-                return at(new FunctionDefinition(type, name, pointerDepth, parameters, body), nameToken);
+                return at(new FunctionDefinition(type, name, pointerDepth, parameters, null, body), nameToken);
             }
             throw error(peek(), "function declaration without body is not supported");
         }
@@ -198,6 +198,18 @@ public final class Parser {
             return parseAggregateDefinition();
         }
 
+        Integer bankId = null;
+        if (matchSymbol("@")) {
+            Token bankToken = expectIdentifier("expected 'bank' after '@'");
+            if (!bankToken.lexeme().equals("bank")) {
+                throw error(bankToken, "expected 'bank' after '@'");
+            }
+            expectSymbol("(", "expected '(' after bank ID");
+            Token idToken = expect(TokenType.INTEGER, "expected integer bank ID");
+            bankId = Integer.parseInt(idToken.lexeme());
+            expectSymbol(")", "expected ')' after bank ID");
+        }
+
         Token start = peek();
         TypeName type = parseTypeName();
         int pointerDepth = parsePointerDepth();
@@ -210,10 +222,14 @@ public final class Parser {
 
             if (matchSymbol("{")) {
                 CompoundStatement body = parseCompoundStatementAfterOpenBrace();
-                return at(new FunctionDefinition(type, name, pointerDepth, parameters, body), nameToken);
+                return at(new FunctionDefinition(type, name, pointerDepth, parameters, bankId, body), nameToken);
             }
 
             throw error(peek(), "function declaration without body is not supported");
+        }
+
+        if (bankId != null) {
+            throw error(nameToken, "@bank is only valid on function definitions");
         }
 
         List<InitDeclarator> declarators = new ArrayList<>();

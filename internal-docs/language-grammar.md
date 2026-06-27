@@ -184,7 +184,9 @@ init-declarator =
     declarator , [ "=" , initializer ] ;
 
 function-definition =
-    type-specifier , function-declarator , compound-statement ;
+    [ bank-attribute ] , type-specifier , function-declarator , compound-statement ;
+
+bank-attribute = "@" , "bank" , "(" , integer-literal , ")" ;
 ```
 
 ## Declarators

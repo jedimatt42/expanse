@@ -127,6 +127,7 @@ public final class LspServer {
         JsonArray triggers = new JsonArray();
         triggers.add("_");
         triggers.add(".");
+        triggers.add("@");
         JsonObject completionProvider = new JsonObject();
         completionProvider.addProperty("resolveProvider", false);
         completionProvider.add("triggerCharacters", triggers);

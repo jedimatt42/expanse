@@ -14,7 +14,6 @@ import com.jedimatt42.expanse.parser.Parser;
 import com.jedimatt42.expanse.sema.SemanticAnalyzer;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 public final class CompilerPipeline {
     private final Lexer lexer = new Lexer();
@@ -24,14 +23,10 @@ public final class CompilerPipeline {
     private final ExecutablePacker executablePacker = new ExecutablePacker();
 
     public Tms9900Module buildNativeModule(String sourceName, String sourceText) {
-        return buildNativeModule(sourceName, sourceText, Map.of());
+        return buildNativeModule(List.of(new SourceFile(sourceName, sourceText)));
     }
 
-    public Tms9900Module buildNativeModule(String sourceName, String sourceText, Map<String, Integer> forcedBanks) {
-        return buildNativeModule(List.of(new SourceFile(sourceName, sourceText)), forcedBanks);
-    }
-
-    public Tms9900Module buildNativeModule(List<SourceFile> sources, Map<String, Integer> forcedBanks) {
+    public Tms9900Module buildNativeModule(List<SourceFile> sources) {
         List<Token> allTokens = new ArrayList<>();
         for (int i = 0; i < sources.size(); i++) {
             List<Token> fileTokens = lexer.tokenize(sources.get(i));
@@ -47,23 +42,15 @@ public final class CompilerPipeline {
             ir = ConstantFolder.propagateConstants(ir);
             ir = ConstantFolder.fold(ir);
         }
-        return codeGenerator.generate(ir, forcedBanks);
+        return codeGenerator.generate(ir);
     }
 
     public CompilationArtifacts compile(String sourceName, String sourceText, String programFileName) {
-        return compile(sourceName, sourceText, programFileName, Map.of());
+        return compile(List.of(new SourceFile(sourceName, sourceText)), programFileName, false);
     }
 
-    public CompilationArtifacts compile(String sourceName, String sourceText, String programFileName, Map<String, Integer> forcedBanks) {
-        return compile(List.of(new SourceFile(sourceName, sourceText)), programFileName, forcedBanks);
-    }
-
-    public CompilationArtifacts compile(List<SourceFile> sources, String programFileName, Map<String, Integer> forcedBanks) {
-        return compile(sources, programFileName, forcedBanks, false);
-    }
-
-    public CompilationArtifacts compile(List<SourceFile> sources, String programFileName, Map<String, Integer> forcedBanks, boolean notScreenSafe) {
-        Tms9900Module nativeModule = buildNativeModule(sources, forcedBanks);
+    public CompilationArtifacts compile(List<SourceFile> sources, String programFileName, boolean notScreenSafe) {
+        Tms9900Module nativeModule = buildNativeModule(sources);
         ExecutableImage executableImage = executablePacker.pack(nativeModule, notScreenSafe);
         byte[] tifilesProgram = executablePacker.packProgramFile(programFileName, nativeModule, notScreenSafe);
         return new CompilationArtifacts(nativeModule, executableImage, tifilesProgram);

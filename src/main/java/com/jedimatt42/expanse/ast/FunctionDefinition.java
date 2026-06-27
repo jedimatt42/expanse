@@ -7,6 +7,7 @@ public record FunctionDefinition(
     String name,
     int pointerDepth,
     List<Parameter> parameters,
+    Integer bankId,
     CompoundStatement body
 ) implements ExternalDeclaration {
 }

@@ -148,25 +148,6 @@ class CompilerCliTest {
     }
 
     @Test
-    void compileWithBankFlagAcceptsForcedBank() throws IOException {
-        Path source = tempDir.resolve("multi.xfc");
-        Path program = tempDir.resolve("MULTI");
-
-        Files.writeString(source,
-            "int helper() { return 42; }\n" +
-            "int main(char* args) { return helper(); }\n",
-            StandardCharsets.UTF_8);
-
-        int exitCode = new CompilerCli().run(new String[] {
-            source.toString(), "--output", program.toString(),
-            "--bank", "helper:1"
-        });
-
-        assertEquals(0, exitCode);
-        assertTrue(Files.exists(program));
-    }
-
-    @Test
     void helpFlagPrintsUsageAndReturnsZero() {
         int exitCode = new CompilerCli().run(new String[] {"--help"});
         assertEquals(0, exitCode);

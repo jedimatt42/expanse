@@ -14,9 +14,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 public final class CompilerCli {
     private final InputStream input;
@@ -66,7 +64,6 @@ public final class CompilerCli {
         Path dumpPath = null;
         boolean rawMode = false;
         boolean notScreenSafe = false;
-        Map<String, Integer> forcedBanks = new LinkedHashMap<>();
 
         for (int i = 1; i < args.length; i++) {
             String arg = args[i];
@@ -88,13 +85,6 @@ public final class CompilerCli {
                 rawMode = true;
             } else if (arg.equals("--not-screen-safe")) {
                 notScreenSafe = true;
-            } else if (arg.equals("--bank")) {
-                i++;
-                if (i >= args.length) {
-                    error.println("error: --bank requires <function>:<bankId>");
-                    return 1;
-                }
-                if (!addBankForce(forcedBanks, args[i])) return 1;
             } else {
                 error.println("error: unexpected argument " + arg);
                 printUsage();
@@ -116,7 +106,6 @@ public final class CompilerCli {
             CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
                 sources,
                 programPath.getFileName().toString(),
-                forcedBanks,
                 notScreenSafe
             );
 
@@ -137,12 +126,6 @@ public final class CompilerCli {
 
             output.println("functions: " + artifacts.nativeModule().functions().size());
             output.println("imports: " + artifacts.nativeModule().imports().size());
-            if (!forcedBanks.isEmpty()) {
-                output.println("banks: " + artifacts.nativeModule().samsPageCount() / 2);
-                for (var fn : artifacts.nativeModule().functions()) {
-                    output.println("  " + fn.name() + " -> bank " + fn.bankId());
-                }
-            }
             return 0;
         } catch (IOException exception) {
             error.println("I/O error: " + exception.getMessage());
@@ -169,22 +152,6 @@ public final class CompilerCli {
         return exception.getMessage();
     }
 
-    private boolean addBankForce(Map<String, Integer> forcedBanks, String arg) {
-        String[] parts = arg.split(":");
-        if (parts.length != 2) {
-            error.println("error: --bank requires <function>:<bankId>, got " + arg);
-            return false;
-        }
-        try {
-            int bankId = Integer.parseInt(parts[1]);
-            forcedBanks.put(parts[0], bankId);
-            return true;
-        } catch (NumberFormatException e) {
-            error.println("error: invalid bank ID in " + arg);
-            return false;
-        }
-    }
-
     private static Path parentOrCurrent(Path path) {
         Path parent = path.getParent();
         return parent == null ? Path.of(".") : parent;
@@ -192,7 +159,7 @@ public final class CompilerCli {
 
     private void printUsage() {
         output.println("Usage:");
-        output.println("  expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--not-screen-safe] [--bank <function>:<bankId>]...");
+        output.println("  expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--not-screen-safe]");
         output.println("  expanse --lsp");
         output.println();
         output.println("Options:");
@@ -200,7 +167,9 @@ public final class CompilerCli {
         output.println("  --raw                       Write raw executable instead of TIFILES PROGRAM");
         output.println("  --dump <dumpfile>           Write disassembly dump to file");
         output.println("  --not-screen-safe           Mark program as not screen-safe (default: screen-safe)");
-        output.println("  --bank <function>:<bankId>  Force function into a specific SAMS bank (repeatable)");
         output.println("  --lsp                       Run as a Language Server Protocol server over stdio");
+        output.println();
+        output.println("Bank assignment:");
+        output.println("  Use @bank(N) before a function definition to place it in a specific SAMS bank.");
     }
 }

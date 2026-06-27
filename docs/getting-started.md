@@ -40,11 +40,16 @@ Use `--dump` to also write a disassembly dump:
 expanse hello.xfc --output HELLO --dump hello.dump
 ```
 
-Use `--bank` to pin a function to a specific SAMS bank:
+Use `@bank(N)` before a function definition to place it in a specific SAMS bank:
 
-```sh
-expanse game.xfc --output GAME --bank draw_scene:1
+```c
+@bank(1)
+void draw_scene() {
+    // ...
+}
 ```
+
+Functions without an annotation are automatically assigned to banks by the compiler.
 
 Use `--not-screen-safe` to mark the program as not screen-safe:
 
@@ -97,7 +102,7 @@ Force Command prompt.
 ## CLI Reference
 
 ```
-expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--not-screen-safe] [--bank <function>:<bankId>]...
+expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--not-screen-safe]
 expanse --lsp
 ```
 
@@ -105,5 +110,15 @@ expanse --lsp
 - `--raw`: Write raw executable instead of TIFILES PROGRAM.
 - `--dump <dumpfile>`: Write disassembly dump to file.
 - `--not-screen-safe`: Mark the program as not screen-safe (default is screen-safe).
-- `--bank <function>:<bankId>`: Force a function into a specific SAMS bank (repeatable).
 - `--lsp`: Run as a Language Server Protocol server over stdio.
+
+### Bank Assignment
+
+Place a function in a specific SAMS bank by annotating its definition:
+
+```c
+@bank(1)
+void my_function() { ... }
+```
+
+The bank ID must be a non-negative integer literal. Functions without an annotation are automatically packed into banks by the compiler, with `main` always placed in bank 0.

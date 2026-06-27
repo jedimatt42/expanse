@@ -71,6 +71,7 @@ public final class ExpanseLanguageService {
         }
         completionMap.put("true", new CompletionItem("true", COMPLETION_KEYWORD, "bool literal", "true"));
         completionMap.put("false", new CompletionItem("false", COMPLETION_KEYWORD, "bool literal", "false"));
+        completionMap.put("bank", new CompletionItem("bank", COMPLETION_KEYWORD, "@bank(N) — place function in SAMS bank N", "bank"));
 
         for (String type : TYPES) {
             completionMap.put(type, new CompletionItem(type, COMPLETION_TYPE, "type", type));

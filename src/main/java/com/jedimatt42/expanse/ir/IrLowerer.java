@@ -833,6 +833,7 @@ public final class IrLowerer {
             parameters,
             List.copyOf(locals),
             false,
+            definition.bankId(),
             body,
             locationOf(definition)
         );
@@ -845,6 +846,7 @@ public final class IrLowerer {
             lowerParameters(definition.parameters()),
             List.of(),
             false,
+            definition.bankId(),
             null,
             locationOf(definition)
         );
