@@ -622,6 +622,27 @@ class Tms9900CodeGeneratorTest {
     }
 
     @Test
+    void treatsDoubleArithmeticHelpersAsCallsForReturnAddressSave() {
+        Tms9900Module module = generate("double add(double x, double y) { return x + y; }");
+        Tms9900Module.NativeFunction add = function(module, "add");
+
+        assertTrue(add.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("MOV")
+                && i.operands().get(0).equals("R11")
+                && i.operands().get(1).contains("(R10)")
+        ), "callee must save R11 before calling __adddf3");
+        assertContainsSequence(add, List.of(
+            instruction("BL", "@__adddf3"),
+            instruction("AI", "R10", ">0010")
+        ));
+        assertTrue(add.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("MOV")
+                && i.operands().get(0).equals("*R10+")
+                && i.operands().get(1).equals("R11")
+        ), "callee must restore R11 before returning");
+    }
+
+    @Test
     void placesDoubleLiteralsAfterStringLiteralsInData() {
         Tms9900Module module = generate("int main() { term_puts(\"marker\\n\"); return (int)1.5; }");
         byte[] data = module.dataBytes();

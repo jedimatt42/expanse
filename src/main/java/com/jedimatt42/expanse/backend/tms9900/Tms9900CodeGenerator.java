@@ -2147,14 +2147,14 @@ public final class Tms9900CodeGenerator {
             if (expr instanceof CommaIr cm) { for (ExpressionIr e : cm.expressions()) collectAddressTakenInExpr(e); return; }
         }
 
-        private static boolean containsCalls(BlockIr body) {
+        private boolean containsCalls(BlockIr body) {
             for (StatementIr stmt : body.statements()) {
                 if (statementContainsCalls(stmt)) return true;
             }
             return false;
         }
 
-        private static boolean statementContainsCalls(StatementIr stmt) {
+        private boolean statementContainsCalls(StatementIr stmt) {
             if (stmt instanceof BlockIr b) {
                 return containsCalls(b);
             }
@@ -2196,11 +2196,16 @@ public final class Tms9900CodeGenerator {
             return false;
         }
 
-        private static boolean expressionContainsCalls(ExpressionIr expr) {
+        private boolean expressionContainsCalls(ExpressionIr expr) {
             if (expr instanceof CallIr || expr instanceof IndirectCallIr) return true;
             if (expr instanceof UnaryIr u) return expressionContainsCalls(u.operand());
             if (expr instanceof PostfixIr p) return expressionContainsCalls(p.operand());
-            if (expr instanceof BinaryIr b) return expressionContainsCalls(b.left()) || expressionContainsCalls(b.right());
+            if (expr instanceof BinaryIr b) {
+                IrType leftType = valueType(b.left());
+                IrType rightType = valueType(b.right());
+                if (isDouble(leftType) || isDouble(rightType)) return true;
+                return expressionContainsCalls(b.left()) || expressionContainsCalls(b.right());
+            }
             if (expr instanceof AssignmentIr a) return expressionContainsCalls(a.target()) || expressionContainsCalls(a.value());
             if (expr instanceof IndexIr i) return expressionContainsCalls(i.target()) || expressionContainsCalls(i.index());
             if (expr instanceof MemberAccessIr m) return expressionContainsCalls(m.target());
@@ -2209,11 +2214,14 @@ public final class Tms9900CodeGenerator {
                     if (expressionContainsCalls(e)) return true;
                 }
             }
-            if (expr instanceof CastIr c) return expressionContainsCalls(c.expression());
+            if (expr instanceof CastIr c) {
+                if (!isDouble(valueType(c.expression())) && isDouble(c.targetType())) return true;
+                return expressionContainsCalls(c.expression());
+            }
             return false;
         }
 
-        private static boolean initializerContainsCalls(InitializerIr init) {
+        private boolean initializerContainsCalls(InitializerIr init) {
             if (init instanceof ExpressionInitializerIr e) return expressionContainsCalls(e.expression());
             if (init instanceof InitializerListIr list) {
                 for (InitializerIr nested : list.initializers()) {

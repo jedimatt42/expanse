@@ -1,0 +1,159 @@
+int test_failures;
+int test_count;
+double global_value;
+
+char* bool_text(int value) {
+    if (value) { return "true"; }
+    return "false";
+}
+
+void print_summary() {
+    term_puts("\n");
+    term_puts(str_from_uint(test_count));
+    term_puts(" tests, ");
+    term_puts(str_from_uint(test_count - test_failures));
+    term_puts(" passed, ");
+    term_puts(str_from_uint(test_failures));
+    term_puts(" failed\n");
+}
+
+void check_double(char* title, char* expr, double expected, double actual) {
+    test_count = test_count + 1;
+    term_puts("test - ");
+    term_puts(title);
+    term_puts("\n");
+    term_puts(expr);
+    term_puts(" = ");
+    term_puts(str_from_float(actual));
+    term_puts(" : ");
+    if (actual == expected) {
+        term_puts("Passed\n");
+    } else {
+        term_puts("Failed, expected ");
+        term_puts(str_from_float(expected));
+        term_puts("\n");
+        test_failures = test_failures + 1;
+    }
+}
+
+void check_int(char* title, char* expr, int expected, int actual) {
+    test_count = test_count + 1;
+    term_puts("test - ");
+    term_puts(title);
+    term_puts("\n");
+    term_puts(expr);
+    term_puts(" = ");
+    term_puts(str_from_uint(actual));
+    term_puts(" : ");
+    if (actual == expected) {
+        term_puts("Passed\n");
+    } else {
+        term_puts("Failed, expected ");
+        term_puts(str_from_uint(expected));
+        term_puts("\n");
+        test_failures = test_failures + 1;
+    }
+}
+
+void check_bool(char* title, char* expr, int expected, int actual) {
+    test_count = test_count + 1;
+    term_puts("test - ");
+    term_puts(title);
+    term_puts("\n");
+    term_puts(expr);
+    term_puts(" = ");
+    term_puts(bool_text(actual));
+    term_puts(" : ");
+    if (actual == expected) {
+        term_puts("Passed\n");
+    } else {
+        term_puts("Failed, expected ");
+        term_puts(bool_text(expected));
+        term_puts("\n");
+        test_failures = test_failures + 1;
+    }
+}
+
+void check_string(char* title, char* expr, char* expected, char* actual) {
+    test_count = test_count + 1;
+    term_puts("test - ");
+    term_puts(title);
+    term_puts("\n");
+    term_puts(expr);
+    term_puts(" = ");
+    term_puts(actual);
+    term_puts(" : ");
+    if (str_cmp(expected, actual) == 0) {
+        term_puts("Passed\n");
+    } else {
+        term_puts("Failed, expected ");
+        term_puts(expected);
+        term_puts("\n");
+        test_failures = test_failures + 1;
+    }
+}
+
+double add_double(double left, double right) {
+    return left + right;
+}
+
+double scale_double(double value, int factor) {
+    return value * (double)factor;
+}
+
+void test_arithmetic() {
+    check_double("double + double", "0.5 + 6.7", 7.2, 0.5 + 6.7);
+    check_double("double - double", "6.7 - 0.5", 6.2, 6.7 - 0.5);
+    check_double("double * double", "1.25 * 4.0", 5.0, 1.25 * 4.0);
+    check_double("double / double", "10.0 / 4.0", 2.5, 10.0 / 4.0);
+    check_double("unary negative", "-3.75", -3.75, -3.75);
+}
+
+void test_comparisons() {
+    check_bool("double ==", "7.2 == 7.2", 1, 7.2 == 7.2);
+    check_bool("double !=", "7.2 != 6.2", 1, 7.2 != 6.2);
+    check_bool("double <", "0.5 < 6.7", 1, 0.5 < 6.7);
+    check_bool("double <=", "6.7 <= 6.7", 1, 6.7 <= 6.7);
+    check_bool("double >", "6.7 > 0.5", 1, 6.7 > 0.5);
+    check_bool("double >=", "6.7 >= 6.7", 1, 6.7 >= 6.7);
+}
+
+void test_conversions() {
+    check_string("str_from_float", "str_from_float(7.2)", "7.2", str_from_float(7.2));
+    check_string("str_from_float negative", "str_from_float(-3.75)", "-3.75", str_from_float(-3.75));
+    check_int("double to int", "(int)7.9", 7, (int)7.9);
+    check_double("int to double", "(double)7", 7.0, (double)7);
+}
+
+void test_functions_and_storage() {
+    double local_value;
+    double values[3];
+
+    local_value = 1.5;
+    local_value += 2.0;
+    check_double("double local +=", "local 1.5 += 2.0", 3.5, local_value);
+
+    global_value = 8.25;
+    check_double("global double", "global_value", 8.25, global_value);
+
+    values[0] = 0.5;
+    values[1] = 1.5;
+    values[2] = values[0] + values[1];
+    check_double("double array", "values[0] + values[1]", 2.0, values[2]);
+
+    check_double("double function args", "add_double(0.5, 6.7)", 7.2, add_double(0.5, 6.7));
+    check_double("mixed args function", "scale_double(1.25, 4)", 5.0, scale_double(1.25, 4));
+}
+
+int main(char* args) {
+    test_failures = 0;
+    test_count = 0;
+
+    test_arithmetic();
+    test_comparisons();
+    test_conversions();
+    test_functions_and_storage();
+
+    print_summary();
+    return test_failures;
+}
