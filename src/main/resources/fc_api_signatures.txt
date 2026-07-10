@@ -112,6 +112,11 @@
 101 int color_bg(int)
 102 int color_border(int)
 103 void tipi_log(char*)
+104 void snd_start(char*)
+105 void snd_tick()
+106 int snd_playing()
+107 void snd_stop()
+108 void snd_play(char*)
 
 # Test-only entries for compiler backend validation.
 # These are not real FC APIs but are used to test code generation edge cases.
