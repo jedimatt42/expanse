@@ -158,6 +158,16 @@ function name and is always required.
 | `audio_beep` | `void audio_beep()` | Play system beep |
 | `audio_honk` | `void audio_honk()` | Play system honk |
 
+### Soundlist
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `snd_start` | `void snd_start(char* soundlist)` | Start a soundlist from a soundlist data structure |
+| `snd_tick` | `void snd_tick()` | Advance soundlist processing by one tick (call from a timer interrupt handler or main loop) |
+| `snd_playing` | `int snd_playing()` | Return non-zero if a soundlist is currently playing, zero otherwise |
+| `snd_stop` | `void snd_stop()` | Stop the currently playing soundlist |
+| `snd_play` | `void snd_play(char* soundlist)` | Play a soundlist once (blocking, returns after soundlist is complete) |
+
 ### Video / VDP
 
 | Function | Signature | Description |

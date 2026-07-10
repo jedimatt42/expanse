@@ -18,6 +18,20 @@ decimal-literal = digit , { digit } ;
 hex-literal     = "0" , ("x" | "X") , hex-digit , { hex-digit } ;
 ```
 
+### Double Literals
+
+```
+double-literal = digit , { digit } , "." , digit , { digit } ;
+```
+
+A `double` literal is written as an integer part, a decimal point, and a
+fractional part. At least one digit is required on each side of the decimal
+point. Examples: `3.14`, `1.0`, `0.5`, `100.25`.
+
+Double literals are the only way to produce a `double` value at compile time.
+They are encoded as TI radix-100 8-byte values at compile time (see
+[Data and Memory](data-and-memory)).
+
 ### Character Literals
 
 Single-quoted character: `'A'`, `'\n'`, `'\\'`.
