@@ -335,11 +335,13 @@ public final class SemanticAnalyzer {
         functions.put("vdp_set_address_write", new FunctionSymbol("vdp_set_address_write",
             new FunctionType(voidType, List.of(intType)), false));
         functions.put("vdp_set_register", new FunctionSymbol("vdp_set_register",
-            new FunctionType(voidType, List.of(intType, intType)), false));
+            new FunctionType(voidType, List.of(SemanticType.scalar("char"), SemanticType.scalar("char"))), false));
         functions.put("vdp_write_byte", new FunctionSymbol("vdp_write_byte",
-            new FunctionType(voidType, List.of(intType)), false));
+            new FunctionType(voidType, List.of(SemanticType.scalar("char"))), false));
         functions.put("vdp_read_byte", new FunctionSymbol("vdp_read_byte",
-            new FunctionType(intType, List.of()), false));
+            new FunctionType(SemanticType.scalar("char"), List.of()), false));
+        functions.put("vdp_status", new FunctionSymbol("vdp_status",
+            new FunctionType(SemanticType.scalar("char"), List.of()), false));
 
         SemanticType charPtrType = new SemanticType("char", null, 1, List.of(), null);
         functions.put("vdp_write_bytes", new FunctionSymbol("vdp_write_bytes",

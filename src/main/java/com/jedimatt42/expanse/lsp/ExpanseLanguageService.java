@@ -50,9 +50,10 @@ public final class ExpanseLanguageService {
         new BuiltinFunction("cru_read", "int cru_read(int bit, int count)"),
         new BuiltinFunction("vdp_set_address", "void vdp_set_address(int address)"),
         new BuiltinFunction("vdp_set_address_write", "void vdp_set_address_write(int address)"),
-        new BuiltinFunction("vdp_set_register", "void vdp_set_register(int register, int value)"),
-        new BuiltinFunction("vdp_write_byte", "void vdp_write_byte(int value)"),
-        new BuiltinFunction("vdp_read_byte", "int vdp_read_byte()"),
+        new BuiltinFunction("vdp_set_register", "void vdp_set_register(char register, char value)"),
+        new BuiltinFunction("vdp_write_byte", "void vdp_write_byte(char value)"),
+        new BuiltinFunction("vdp_read_byte", "char vdp_read_byte()"),
+        new BuiltinFunction("vdp_status", "char vdp_status()"),
         new BuiltinFunction("vdp_write_bytes", "void vdp_write_bytes(int address, char* source)"),
         new BuiltinFunction("vdp_read_bytes", "void vdp_read_bytes(int address, char* destination)")
     );

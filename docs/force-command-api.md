@@ -28,6 +28,7 @@ function name and is always required.
 | `term_puts` | `void term_puts(char* s)` | Write a null-terminated string |
 | `term_gets` | `void term_gets(char* buf, int maxlen, int echo)` | Read a line from the keyboard |
 | `term_kscan` | `int term_kscan(int mode)` | Keyboard scan, returns key code |
+| `term_set_identify_hook` | `void term_set_identify_hook(funcptr<void(int)> hook)` | Set callback invoked during terminal identification |
 
 ### SAMS Memory
 
@@ -36,6 +37,9 @@ function name and is always required.
 | `sams_map_page` | `void sams_map_page(int page, int slot)` | Map a SAMS page into a 4K slot |
 | `sams_alloc_pages` | `int sams_alloc_pages(int count)` | Allocate contiguous SAMS pages |
 | `sams_free_pages` | `int sams_free_pages(int page)` | Free previously allocated pages |
+| `sams_malloc` | `int sams_malloc(int size, handle* out)` | Allocate SAMS heap memory |
+| `sams_calloc` | `int sams_calloc(int count, int size, handle* out)` | Allocate and zero SAMS heap memory |
+| `sams_free` | `int sams_free(handle* h)` | Free SAMS heap memory |
 
 ### System Information
 
@@ -44,6 +48,16 @@ function name and is always required.
 | `sys_info` | `void sys_info(struct SystemInformation*)` | Get system info |
 | `sys_display_info` | `void sys_display_info(struct DisplayInformation*)` | Get display info |
 | `sys_sams_info` | `void sys_sams_info(struct SamsInformation*)` | Get SAMS info |
+
+### CRU Operations
+
+| Function | Signature | Description |
+|----------|-----------|-------------|
+| `cru_set` | `void cru_set(int cru_bit)` | Set a CRU bit (SBO) |
+| `cru_clear` | `void cru_clear(int cru_bit)` | Clear a CRU bit (SBZ) |
+| `cru_test` | `int cru_test(int cru_bit)` | Test a CRU bit (TB) |
+| `cru_write` | `void cru_write(int cru_base, int value)` | Write multiple CRU bits (LDCR) |
+| `cru_read` | `int cru_read(int cru_base)` | Read multiple CRU bits (STCR) |
 
 ### Variables
 
@@ -172,8 +186,16 @@ function name and is always required.
 
 | Function | Signature | Description |
 |----------|-----------|-------------|
-| `vdp_setchar` | `void vdp_setchar(int, int)` | Set a VDP character |
+| `vdp_setchar` | `void vdp_setchar(int addr, char value)` | Set VDP character at a given address |
 | `vdp_cursor_addr` | `int vdp_cursor_addr()` | Get VDP cursor address |
+| `vdp_set_address` | `void vdp_set_address(int addr)` | Set VDP read/write address |
+| `vdp_set_address_write` | `void vdp_set_address_write(int addr)` | Set VDP write address |
+| `vdp_set_register` | `void vdp_set_register(char reg, char val)` | Set a VDP register |
+| `vdp_write_byte` | `void vdp_write_byte(char val)` | Write a byte to VDP VRAM |
+| `vdp_read_byte` | `char vdp_read_byte()` | Read a byte from VDP VRAM |
+| `vdp_status` | `char vdp_status()` | Read the VDP status register (0x8802) |
+| `vdp_write_bytes` | `void vdp_write_bytes(char* src, int count)` | Write multiple bytes to VDP VRAM |
+| `vdp_read_bytes` | `void vdp_read_bytes(char* dst, int count)` | Read multiple bytes from VDP VRAM |
 
 ### UI
 
@@ -222,15 +244,6 @@ function name and is always required.
 | `list_push` | `void list_push(struct List*, char*, int)` | Push to list |
 | `list_pop` | `void list_pop(struct List*, char*, int)` | Pop from list |
 | `list_get` | `struct ListEntry* list_get(struct List*, int)` | Get list entry |
-
-## Terminal I/O Built-ins (term_set_identify_hook)
-
-```c
-void term_set_identify_hook(funcptr<void(int)> hook);
-```
-
-Sets a callback invoked during terminal identification. The function pointer
-type preserves compatibility with FC's callback mechanism.
 
 ## Predefined Struct Types
 
@@ -426,29 +439,3 @@ struct LpcPlaybackCtx {
 ```
 
 **Size:** 4 bytes
-
-## Built-in Functions
-
-The following functions are built into the compiler (not FC API calls) and are
-always available:
-
-| Function | Signature | Purpose |
-|----------|-----------|---------|
-| `sams_malloc` | `int sams_malloc(int size, handle* out)` | Allocate SAMS heap memory |
-| `sams_calloc` | `int sams_calloc(int count, int size, handle* out)` | Allocate and zero SAMS heap memory |
-| `sams_free` | `int sams_free(handle* h)` | Free SAMS heap memory |
-
-## Inlined Built-ins
-
-Some FC APIs are compiled to inline TMS9900 instructions rather than dispatch
-calls. These include:
-
-- **CRU operations:** `cru_set`, `cru_clear`, `cru_test`,
-  `cru_write`, `cru_read`
-- **VDP operations:** `vdp_set_address`, `vdp_set_address_write`,
-  `vdp_set_register`, `vdp_write_byte`, `vdp_read_byte`,
-  `vdp_write_bytes`, `vdp_read_bytes`
-
-These functions produce no external call and execute in a few cycles. CRU
-operations use the TMS9900's CRU instructions (`SBO`, `SBZ`, `TB`, `LDCR`,
-`STCR`). VDP operations emit direct VDP register and VRAM access instructions.

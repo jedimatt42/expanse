@@ -5319,8 +5319,8 @@ public final class Tms9900CodeGenerator {
         private static boolean isVdpFunction(String name) {
             return name.equals("vdp_set_address") || name.equals("vdp_set_address_write")
                 || name.equals("vdp_set_register") || name.equals("vdp_write_byte")
-                || name.equals("vdp_read_byte") || name.equals("vdp_write_bytes")
-                || name.equals("vdp_read_bytes");
+                || name.equals("vdp_read_byte") || name.equals("vdp_status")
+                || name.equals("vdp_write_bytes") || name.equals("vdp_read_bytes");
         }
 
         private void emitCruCall(CallIr call) {
@@ -5397,6 +5397,10 @@ public final class Tms9900CodeGenerator {
                 case "vdp_read_byte" -> {
                     builder.emit(Asm.clr(Asm.r(REG_RESULT)), "clear R1");
                     builder.emit(Asm.movb(Asm.absAddr(0x8800), Asm.r(REG_RESULT)), "VDPRD read byte");
+                }
+                case "vdp_status" -> {
+                    builder.emit(Asm.clr(Asm.r(REG_RESULT)), "clear R1");
+                    builder.emit(Asm.movb(Asm.absAddr(0x8802), Asm.r(REG_RESULT)), "VDP status register read");
                 }
                 case "vdp_write_bytes" -> {
                     Label loop = builder.label();

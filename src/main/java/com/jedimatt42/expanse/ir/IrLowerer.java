@@ -510,7 +510,7 @@ public final class IrLowerer {
         }
 
         String[] vdpBuiltins = {"vdp_set_address", "vdp_set_address_write", "vdp_write_byte",
-            "vdp_read_byte", "vdp_set_register", "vdp_write_bytes", "vdp_read_bytes"};
+            "vdp_read_byte", "vdp_status", "vdp_set_register", "vdp_write_bytes", "vdp_read_bytes"};
         for (String name : vdpBuiltins) {
             if (loweredFunctions.containsKey(name)) {
                 continue;
@@ -524,15 +524,27 @@ public final class IrLowerer {
 
             List<ModuleIr.ParameterIr> parameters;
             ModuleIr.IrType returnType;
-            if (name.equals("vdp_set_register") || name.equals("vdp_write_bytes") || name.equals("vdp_read_bytes")) {
+            if (name.equals("vdp_write_bytes") || name.equals("vdp_read_bytes")) {
                 parameters = List.of(
                     new ModuleIr.ParameterIr("", intType),
                     new ModuleIr.ParameterIr("", charPtrType)
                 );
                 returnType = voidType;
-            } else if (name.equals("vdp_read_byte")) {
+            } else if (name.equals("vdp_set_register")) {
+                ModuleIr.IrType charType = new ModuleIr.IrType("char", null, 0, List.of(), null);
+                parameters = List.of(
+                    new ModuleIr.ParameterIr("", charType),
+                    new ModuleIr.ParameterIr("", charType)
+                );
+                returnType = voidType;
+            } else if (name.equals("vdp_read_byte") || name.equals("vdp_status")) {
+                ModuleIr.IrType charType = new ModuleIr.IrType("char", null, 0, List.of(), null);
                 parameters = List.of();
-                returnType = intType;
+                returnType = charType;
+            } else if (name.equals("vdp_write_byte")) {
+                ModuleIr.IrType charType = new ModuleIr.IrType("char", null, 0, List.of(), null);
+                parameters = List.of(new ModuleIr.ParameterIr("", charType));
+                returnType = voidType;
             } else {
                 parameters = List.of(new ModuleIr.ParameterIr("", intType));
                 returnType = voidType;
