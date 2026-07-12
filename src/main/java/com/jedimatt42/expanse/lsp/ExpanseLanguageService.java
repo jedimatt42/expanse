@@ -11,6 +11,7 @@ import com.jedimatt42.expanse.lexer.SourceFile;
 import com.jedimatt42.expanse.lexer.Token;
 import com.jedimatt42.expanse.parser.Parser;
 import com.jedimatt42.expanse.parser.ParserException;
+import com.jedimatt42.expanse.sema.BuiltinEnumDefinitions;
 import com.jedimatt42.expanse.sema.KscanConstants;
 import com.jedimatt42.expanse.sema.SemanticAnalyzer;
 import com.jedimatt42.expanse.sema.SemanticException;
@@ -95,6 +96,9 @@ public final class ExpanseLanguageService {
         for (Map.Entry<String, Integer> entry : KscanConstants.getConstants().entrySet()) {
             addConstant(completionMap, hoverMap, entry.getKey(), entry.getValue(), "KSCAN constant");
         }
+        for (Map.Entry<String, Integer> entry : BuiltinEnumDefinitions.getAllConstants().entrySet()) {
+            addConstant(completionMap, hoverMap, entry.getKey(), entry.getValue(), entry.getKey().startsWith("JOY_") ? "joystick value" : "key code");
+        }
         for (Map.Entry<String, Integer> entry : VocabConstants.getConstants().entrySet()) {
             addConstant(completionMap, hoverMap, entry.getKey(), entry.getValue(), "speech vocabulary constant");
         }
@@ -132,6 +136,7 @@ public final class ExpanseLanguageService {
         }
 
         if (translationUnit != null && !translationUnit.declarations().isEmpty()) {
+            translationUnit = BuiltinEnumDefinitions.injectInto(translationUnit);
             try {
                 new SemanticAnalyzer().analyze(translationUnit);
                 semanticIndex = SemanticIndex.build(translationUnit, text);

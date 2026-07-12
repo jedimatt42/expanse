@@ -11,6 +11,7 @@ import com.jedimatt42.expanse.lexer.Token;
 import com.jedimatt42.expanse.pack.ExecutableImage;
 import com.jedimatt42.expanse.pack.ExecutablePacker;
 import com.jedimatt42.expanse.parser.Parser;
+import com.jedimatt42.expanse.sema.BuiltinEnumDefinitions;
 import com.jedimatt42.expanse.sema.SemanticAnalyzer;
 import java.util.ArrayList;
 import java.util.List;
@@ -35,7 +36,7 @@ public final class CompilerPipeline {
             }
             allTokens.addAll(fileTokens);
         }
-        TranslationUnit translationUnit = parser.parse(allTokens);
+        TranslationUnit translationUnit = BuiltinEnumDefinitions.injectInto(parser.parse(allTokens));
         ModuleIr moduleIr = semanticAnalyzer.analyze(translationUnit);
         ModuleIr ir = ConstantFolder.fold(moduleIr);
         for (int i = 0; i < 2; i++) {

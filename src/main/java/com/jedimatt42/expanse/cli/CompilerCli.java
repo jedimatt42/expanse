@@ -14,6 +14,7 @@ import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 
 public final class CompilerCli {
@@ -54,18 +55,13 @@ public final class CompilerCli {
     }
 
     private int compile(String[] args) {
-        if (args.length < 1) {
-            printUsage();
-            return 1;
-        }
-
-        Path sourcePath = Path.of(args[0]);
         Path programPath = null;
         Path dumpPath = null;
         boolean rawMode = false;
         boolean notScreenSafe = false;
+        List<Path> sourcePaths = new ArrayList<>();
 
-        for (int i = 1; i < args.length; i++) {
+        for (int i = 0; i < args.length; i++) {
             String arg = args[i];
             if (arg.equals("--output")) {
                 i++;
@@ -85,11 +81,19 @@ public final class CompilerCli {
                 rawMode = true;
             } else if (arg.equals("--not-screen-safe")) {
                 notScreenSafe = true;
-            } else {
+            } else if (arg.startsWith("--")) {
                 error.println("error: unexpected argument " + arg);
                 printUsage();
                 return 1;
+            } else {
+                sourcePaths.add(Path.of(arg));
             }
+        }
+
+        if (sourcePaths.isEmpty()) {
+            error.println("error: at least one source file is required");
+            printUsage();
+            return 1;
         }
 
         if (programPath == null) {
@@ -101,8 +105,11 @@ public final class CompilerCli {
         Version.printBanner();
 
         try {
-            String sourceText = Files.readString(sourcePath, StandardCharsets.UTF_8);
-            List<SourceFile> sources = List.of(new SourceFile(sourcePath.toString(), sourceText));
+            List<SourceFile> sources = new ArrayList<>();
+            for (Path p : sourcePaths) {
+                String sourceText = Files.readString(p, StandardCharsets.UTF_8);
+                sources.add(new SourceFile(p.toString(), sourceText));
+            }
             CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
                 sources,
                 programPath.getFileName().toString(),
@@ -159,15 +166,17 @@ public final class CompilerCli {
 
     private void printUsage() {
         output.println("Usage:");
-        output.println("  expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--not-screen-safe]");
+        output.println("  expanse [options] <source.xfc>...");
         output.println("  expanse --lsp");
         output.println();
         output.println("Options:");
-        output.println("  --output <file>             Output file path (required for compile mode)");
+        output.println("  --output <file>             Output file path (required)");
         output.println("  --raw                       Write raw executable instead of TIFILES PROGRAM");
         output.println("  --dump <dumpfile>           Write disassembly dump to file");
         output.println("  --not-screen-safe           Mark program as not screen-safe (default: screen-safe)");
         output.println("  --lsp                       Run as a Language Server Protocol server over stdio");
+        output.println("  --version, -V               Print version and exit");
+        output.println("  --help, -h                  Print this help and exit");
         output.println();
         output.println("Bank assignment:");
         output.println("  Use @bank(N) before a function definition to place it in a specific SAMS bank.");

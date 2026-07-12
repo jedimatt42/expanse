@@ -1309,7 +1309,8 @@ public final class IrLowerer {
             || name.equals("cru_write") || name.equals("cru_read")
             || name.equals("vdp_set_address") || name.equals("vdp_set_address_write")
             || name.equals("vdp_set_register") || name.equals("vdp_write_byte")
-            || name.equals("vdp_read_byte") || name.equals("vdp_write_bytes")
+            || name.equals("vdp_read_byte") || name.equals("vdp_status")
+            || name.equals("vdp_write_bytes")
             || name.equals("vdp_read_bytes");
     }
 

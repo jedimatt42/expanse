@@ -445,3 +445,92 @@ struct LpcPlaybackCtx {
 ```
 
 **Size:** 4 bytes
+
+## Predefined Enum Types
+
+The compiler pre-defines the following enum types for use with FC APIs.
+Their constants are available by name in all Expanse programs.
+
+### enum KSCAN_MODE — Keyboard scan modes for `term_kscan()`
+
+| Constant | Value | Description |
+|----------|-------|-------------|
+| `KSCAN_MODE_LAST` | 0 | Last mode scanned |
+| `KSCAN_MODE_LEFT` | 1 | Left side of keyboard and joystick 1 |
+| `KSCAN_MODE_RIGHT` | 2 | Right side of keyboard and joystick 2 |
+| `KSCAN_MODE_994` | 3 | Upper-case only, 99/4 compatible results |
+| `KSCAN_MODE_PASCAL` | 4 | PASCAL mapping, different control keys |
+| `KSCAN_MODE_BASIC` | 5 | Normal 99/4A BASIC mode |
+
+### enum KSCAN_CODE — Joystick direction and key scan codes
+
+Joystick directions returned by `term_kscan()`:
+
+| Constant | Value |
+|----------|-------|
+| `JOY_LEFT` | 0xFC |
+| `JOY_RIGHT` | 0x04 |
+| `JOY_UP` | 0x04 |
+| `JOY_DOWN` | 0xFC |
+
+FCTN-key combinations:
+
+| Constant | Value | Constant | Value | Constant | Value |
+|----------|-------|----------|-------|----------|-------|
+| `KEY_FCTN_A` | 124 | `KEY_FCTN_J` | 192 | `KEY_FCTN_S` | 8 |
+| `KEY_FCTN_B` | 190 | `KEY_FCTN_K` | 193 | `KEY_FCTN_T` | 93 |
+| `KEY_FCTN_C` | 96 | `KEY_FCTN_L` | 194 | `KEY_FCTN_U` | 95 |
+| `KEY_FCTN_D` | 9 | `KEY_FCTN_M` | 195 | `KEY_FCTN_V` | 127 |
+| `KEY_FCTN_E` | 11 | `KEY_FCTN_N` | 196 | `KEY_FCTN_W` | 126 |
+| `KEY_FCTN_F` | 123 | `KEY_FCTN_O` | 39 | `KEY_FCTN_X` | 10 |
+| `KEY_FCTN_G` | 125 | `KEY_FCTN_P` | 34 | `KEY_FCTN_Y` | 198 |
+| `KEY_FCTN_H` | 192 | `KEY_FCTN_Q` | 197 | `KEY_FCTN_Z` | 92 |
+| `KEY_FCTN_I` | 63 | `KEY_FCTN_R` | 91 | | |
+
+CTRL-key combinations:
+
+| Constant | Value | Constant | Value | Constant | Value |
+|----------|-------|----------|-------|----------|-------|
+| `KEY_CTRL_A` | 129 | `KEY_CTRL_J` | 138 | `KEY_CTRL_S` | 147 |
+| `KEY_CTRL_B` | 130 | `KEY_CTRL_K` | 139 | `KEY_CTRL_T` | 148 |
+| `KEY_CTRL_C` | 131 | `KEY_CTRL_L` | 140 | `KEY_CTRL_U` | 149 |
+| `KEY_CTRL_D` | 132 | `KEY_CTRL_M` | 141 | `KEY_CTRL_V` | 150 |
+| `KEY_CTRL_E` | 133 | `KEY_CTRL_N` | 142 | `KEY_CTRL_W` | 151 |
+| `KEY_CTRL_F` | 134 | `KEY_CTRL_O` | 143 | `KEY_CTRL_X` | 152 |
+| `KEY_CTRL_G` | 135 | `KEY_CTRL_P` | 144 | `KEY_CTRL_Y` | 153 |
+| `KEY_CTRL_H` | 136 | `KEY_CTRL_Q` | 145 | `KEY_CTRL_Z` | 154 |
+| `KEY_CTRL_I` | 137 | `KEY_CTRL_R` | 146 | | |
+
+Special keys:
+
+| Constant | Value | Description |
+|----------|-------|-------------|
+| `KEY_LEFT` | 8 | Left arrow |
+| `KEY_RIGHT` | 9 | Right arrow |
+| `KEY_DOWN` | 10 | Down arrow |
+| `KEY_UP` | 11 | Up arrow |
+| `KEY_DELETE` | 3 | Delete |
+| `KEY_INSERT` | 4 | Insert |
+| `KEY_ERASE` | 7 | Erase |
+| `KEY_BEGIN` | 14 | Begin |
+| `KEY_PROCD` | 12 | Proced |
+| `KEY_AID` | 1 | AID |
+| `KEY_REDO` | 6 | Redo |
+| `KEY_BACK` | 15 | Back |
+| `KEY_SPACE` | 0x20 | Space |
+| `KEY_TILDE` | 0x7E | Tilde |
+| `KEY_ENTER` | 13 | Enter |
+| `KEY_QUIT` | 145 | Quit (alias for KEY_CTRL_Q) |
+| `KEY_TAB` | 137 | Tab (alias for KEY_CTRL_I) |
+| `KEY_ESC` | 15 | Escape (alias for KEY_BACK) |
+
+### enum VDP_STATUS — VDP status register bitmasks
+
+Used with `vdp_status()` to interpret the VDP status register value.
+
+| Constant | Value | Description |
+|----------|-------|-------------|
+| `VDP_ST_INT` | 0x80 | Interrupt ready |
+| `VDP_ST_5SP` | 0x40 | 5 sprites-on-a-line |
+| `VDP_ST_COINC` | 0x20 | Sprite coincidence |
+| `VDP_ST_MASK` | 0x1F | Mask for the 5 bits indicating the fifth sprite on a line |
