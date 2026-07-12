@@ -1,3 +1,5 @@
+struct HeapBlock { int a; int b; };
+
 int test_failures;
 int test_count;
 
@@ -38,6 +40,40 @@ void print_summary() {
     term_puts(" failed\n");
 }
 
+void test_heap() {
+    handle<struct HeapBlock> h;
+    handle<struct HeapBlock> h2;
+    int result;
+
+    result = sams_malloc(64, &h);
+    check_int("malloc ok", 0, result);
+
+    h->a = 42;
+    check_int("malloc write a", 42, h->a);
+
+    h->b = 77;
+    check_int("malloc write b", 77, h->b);
+
+    result = sams_free(&h);
+    check_int("free ok", 0, result);
+
+    result = sams_calloc(4, 16, &h2);
+    check_int("calloc ok", 0, result);
+    check_int("calloc zeroed", 0, h2->a);
+
+    h2->a = 99;
+    check_int("calloc write a", 99, h2->a);
+
+    h2->b = 88;
+    check_int("calloc write b", 88, h2->b);
+
+    result = sams_free(&h2);
+    check_int("free calloc ok", 0, result);
+
+    result = sams_free(&h);
+    check_true("free twice fails", result != 0);
+}
+
 int main(char* args) {
     int page;
     int ok;
@@ -63,6 +99,8 @@ int main(char* args) {
         ok = sams_free_pages(4);
         check_int("free 4 pages", base, ok);
     }
+
+    test_heap();
 
     ok = sams_free_pages(9999);
     check_true("free invalid", ok != 0);

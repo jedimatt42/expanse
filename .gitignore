@@ -4,3 +4,4 @@ out/
 .opencode/
 .vscode/
 bin/
+scripts/__pycache__

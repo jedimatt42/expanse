@@ -198,6 +198,81 @@ Built-in heap management:
 | `sams_calloc(int count, int size, handle* out)` | Allocate and zero pages |
 | `sams_free(handle* h)` | Free SAMS heap pages |
 
+## SAMS API Compatibility
+
+The Expanse compiler exposes two families of SAMS memory management APIs:
+
+**Low-level page API (FC API calls):**
+- `sams_alloc_pages(int count)` -- allocate contiguous SAMS pages
+- `sams_free_pages(int count)` -- free pages (decrements global counter)
+- `sams_map_page(int page, int slot)` -- map a page into a 4K slot
+- `sams_read_page(int slot)` -- read the page currently mapped at a slot
+
+**Paged heap API (built-in compiler intrinsics):**
+- `sams_malloc(int size, handle* out)` -- allocate from the paged heap
+- `sams_calloc(int count, int size, handle* out)` -- allocate and zero
+- `sams_free(handle* h)` -- free a heap allocation
+
+### Shared state
+
+Both families operate on the same underlying SAMS hardware and share the
+global page allocation counter `sams_next_page` (in FC's `sams.c`). The heap
+runtime additionally tracks pages in its own `page_table[]` and
+`free_page_pool[]` (in `fc_cc_heap.c`).
+
+A call to `sams_free_pages(n)` unconditionally subtracts `n` from
+`sams_next_page`. If `n` exceeds the number of pages the heap runtime
+believes it has allocated, the counter goes negative. Subsequent
+`sams_malloc` calls will then fail (return error code 2) because
+`sams_alloc_pages(1)` appears to return a negative page number.
+
+### Safe usage
+
+```c
+// Safe: low-level first, then heap, then clean up heap, then low-level
+int extra = sams_alloc_pages(2);
+sams_map_page(extra, 0xE000);
+// ... use extra ...
+
+handle<struct Data> h;
+sams_malloc(sizeof(struct Data), &h);
+h->value = 42;
+sams_free(&h);
+
+sams_free_pages(2);
+```
+
+Do NOT call `sams_free_pages` with a count that exceeds pages you allocated
+while heap handles are active, unless you are certain the heap runtime has
+not allocated any pages.
+
+### Memory map
+
+| Address Range | Size | Content |
+|---------------|------|---------|
+| `0x2000--0x3FFF` | 8K | FC runtime tables, stack -- always resident, do not remap |
+| `0xA000--0xBFFF` | 8K | Banked code -- Expanse banks; remapping unmaps your code |
+| `0xC000--0xCFFF` | 4K | Global data page 0 (primary data window) |
+| `0xD000--0xDFFF` | 4K | Global data page 1 (secondary data window) |
+| `0xE000--0xEFFF` | 4K | Data page 2 / SAMS heap window A (CRU `0x401C`) |
+| `0xF000--0xFFFF` | 4K | Data page 3 / SAMS heap window B (CRU `0x401E`) |
+
+Slots `0xE000` and `0xF000` serve dual roles. They are always-resident data
+pages 2 and 3 when no handle dereferencing is active, but the heap runtime
+may remap them on demand via CRU registers `0x401C` and `0x401E` when
+accessing heap memory through a handle. At most 2 handle arguments per FC
+API call because only two heap windows exist.
+
+If you map your own pages into `0xE000` or `0xF000` (e.g. for temporary
+access to a large data page), save and restore the previous mapping:
+
+```c
+int saved = sams_read_page(0xE000);
+sams_map_page(my_page, 0xE000);
+// ... use data at 0xE000--0xEFFF ...
+sams_map_page(saved, 0xE000);   // restore heap or data page 2
+```
+
 ## Funcptr Type
 
 The `funcptr` type is a 32-bit function pointer `{bank, address}` used for

@@ -20,6 +20,25 @@ Expanse for ForceCommand (`expanse`) — a Java cross-compiler that compiles the
 
 **Native Image required** for `nativeCompile` / `assemble`. Not needed for `test` or `classes`.
 
+## FC API Signature Management
+
+FC API metadata lives in `src/main/resources/fc_api_signatures.txt`. Each entry
+has an ordinal (position in the FC dispatch table), return type, function name,
+and parameter types. When the FC API list changes (new function added in fcmd),
+regenerate this file from the fcmd repo:
+
+```sh
+python3 scripts/generate_fc_api_signatures.py <path-to-fcmd-checkout>
+```
+
+The script reads `fc_api.lst` from the fcmd repo for the correct ordinal order,
+then cross-references the existing signatures file to preserve type signatures.
+Any function missing from the current file is marked `UNSUPPORTED` for manual
+completion. Test-only entries (like `eight_args`) that are not in `fc_api.lst`
+are preserved automatically.
+
+Do NOT edit ordinals by hand — use the script.
+
 ## CLI Usage
 
 ```sh

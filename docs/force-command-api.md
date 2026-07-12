@@ -37,9 +37,15 @@ function name and is always required.
 | `sams_map_page` | `void sams_map_page(int page, int slot)` | Map a SAMS page into a 4K slot |
 | `sams_alloc_pages` | `int sams_alloc_pages(int count)` | Allocate contiguous SAMS pages |
 | `sams_free_pages` | `int sams_free_pages(int page)` | Free previously allocated pages |
-| `sams_malloc` | `int sams_malloc(int size, handle* out)` | Allocate SAMS heap memory |
-| `sams_calloc` | `int sams_calloc(int count, int size, handle* out)` | Allocate and zero SAMS heap memory |
+| `sams_read_page` | `int sams_read_page(int slot)` | Read the SAMS page mapped at a 4K-aligned slot address (returns -1 for invalid slot) |
+| `sams_malloc` | `int sams_malloc(int size, handle* out)` | Allocate from SAMS heap memory |
+| `sams_calloc` | `int sams_calloc(int count, int size, handle* out)` | Allocate and zero from SAMS heap memory |
 | `sams_free` | `int sams_free(handle* h)` | Free SAMS heap memory |
+
+For details on safe SAMS slot usage, mixing low-level page operations with
+the heap runtime, and saving/restoring mappings with `sams_read_page`, see
+[Memory Map and SAMS API Compatibility](data-and-memory.md#sams-api-compatibility)
+in the Data and Memory documentation.
 
 ### System Information
 
