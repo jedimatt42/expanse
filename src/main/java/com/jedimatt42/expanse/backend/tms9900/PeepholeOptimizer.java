@@ -511,14 +511,17 @@ public final class PeepholeOptimizer {
     }
 
     private static boolean writesStatus(DecodedInstruction inst) {
+        // Per the TMS9900 datasheet, CLR, SETO, and SWPB do NOT affect any
+        // status bits. Treating them as status writers would let
+        // applyRedundantZeroCompareElimination drop a CI Rx,0 that is still
+        // needed to set the Equal flag for a following JEQ/JNE.
         return inst.mnemonic().equals("MOV") || inst.mnemonic().equals("MOVB")
             || inst.mnemonic().equals("LI") || inst.mnemonic().equals("AI")
             || inst.mnemonic().equals("ANDI") || inst.mnemonic().equals("ORI")
-            || inst.mnemonic().equals("CLR") || inst.mnemonic().equals("SETO")
             || inst.mnemonic().equals("INC") || inst.mnemonic().equals("DEC")
             || inst.mnemonic().equals("INCT") || inst.mnemonic().equals("DECT")
             || inst.mnemonic().equals("NEG") || inst.mnemonic().equals("INV")
-            || inst.mnemonic().equals("SWPB") || inst.mnemonic().equals("A")
+            || inst.mnemonic().equals("A")
             || inst.mnemonic().equals("S") || inst.mnemonic().equals("AB")
             || inst.mnemonic().equals("SB") || inst.mnemonic().equals("SOC")
             || inst.mnemonic().equals("SOCB") || inst.mnemonic().equals("SZC")
