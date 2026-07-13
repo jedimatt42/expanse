@@ -669,4 +669,147 @@ class PeepholeOptimizerTest {
     }
 
     // ---- helpers ----
+
+    // ── Test: Branch-Over-Jump inversion ──────────────────────────────
+
+    @Test
+    void branchOverJumpInverted() {
+        // JEQ L_exit; JMP L_loop; L_exit: AI R14,1
+        // → JNE L_loop; L_exit: AI R14,1   (JMP removed, JEQ inverted to JNE)
+        List<Integer> words = new ArrayList<>(List.of(
+            0x1300,      // JEQ L_exit (placeholder displacement)
+            0x1000,      // JMP L_loop (placeholder displacement)
+            ai(14, 1),   // L_exit: AI R14,>0001 (opcode)
+            0x0001       // AI immediate
+        ));
+        List<Tms9900CodeGenerator.InstructionSeed> seeds = new ArrayList<>(List.of(
+            seed(0, 1, "JEQ"),
+            seed(1, 1, "JMP"),
+            seed(2, 2, "AI")
+        ));
+        Map<Integer, Integer> labels = new HashMap<>(Map.of(
+            1, 4, // L_exit at byte offset 4 (word 2)
+            2, 0  // L_loop at byte offset 0 (word 0)
+        ));
+        List<Tms9900CodeGenerator.Patch> patches = new ArrayList<>(List.of(
+            new Tms9900CodeGenerator.Patch(Tms9900Assembler.PatchKind.RELATIVE_BYTE, 0, null, 1),
+            new Tms9900CodeGenerator.Patch(Tms9900Assembler.PatchKind.RELATIVE_BYTE, 1, null, 2)
+        ));
+
+        PeepholeOptimizer.optimize(words, seeds, labels, patches);
+
+        // JMP removed; JEQ inverted to JNE (high byte 0x16) retargeted to L_loop
+        assertEquals(3, words.size());
+        assertEquals(0x1600, words.get(0) & 0xFF00, "JEQ should be inverted to JNE");
+        assertEquals(ai(14, 1), words.get(1));
+        assertEquals(2, seeds.size());
+        assertEquals("JNE", seeds.get(0).mnemonic());
+        // Only the JNE patch survives, retargeted to L_loop (labelId 2)
+        assertEquals(1, patches.size());
+        assertEquals(2, patches.get(0).labelId());
+    }
+
+    @Test
+    void branchOverJumpNotInvertedWhenTargetNotAdjacent() {
+        // JEQ L_far; JMP L_loop; AI R13,1; L_far: AI R14,1
+        // L_far is NOT the instruction after JMP, so no inversion.
+        List<Integer> words = new ArrayList<>(List.of(
+            0x1300,      // JEQ L_far
+            0x1000,      // JMP L_loop
+            ai(13, 1),   // intervening AI R13,>0001
+            0x0001,
+            ai(14, 1),   // L_far: AI R14,>0001
+            0x0001
+        ));
+        List<Tms9900CodeGenerator.InstructionSeed> seeds = new ArrayList<>(List.of(
+            seed(0, 1, "JEQ"),
+            seed(1, 1, "JMP"),
+            seed(2, 2, "AI"),
+            seed(4, 2, "AI")
+        ));
+        Map<Integer, Integer> labels = new HashMap<>(Map.of(
+            1, 8, // L_far at byte offset 8 (word 4)
+            2, 0  // L_loop at byte offset 0
+        ));
+        List<Tms9900CodeGenerator.Patch> patches = new ArrayList<>(List.of(
+            new Tms9900CodeGenerator.Patch(Tms9900Assembler.PatchKind.RELATIVE_BYTE, 0, null, 1),
+            new Tms9900CodeGenerator.Patch(Tms9900Assembler.PatchKind.RELATIVE_BYTE, 1, null, 2)
+        ));
+
+        PeepholeOptimizer.optimize(words, seeds, labels, patches);
+
+        // JEQ not inverted (still 0x13 high byte), JMP not removed
+        assertEquals(0x1300, words.get(0) & 0xFF00);
+        assertEquals(6, words.size());
+        assertEquals("JEQ", seeds.get(0).mnemonic());
+    }
+
+    // ── Test: Redundant zero-compare elimination ──────────────────────
+
+    @Test
+    void redundantZeroCompareBeforeBranchEliminated() {
+        // ANDI R1,>0080; CI R1,0; JNE L_done; AI R13,1; L_done: AI R14,1
+        // → ANDI R1,>0080; JNE L_done; AI R13,1; L_done: AI R14,1  (CI removed)
+        List<Integer> words = new ArrayList<>(List.of(
+            andi(1),     // ANDI R1 (opcode)
+            0x0080,      // ANDI immediate
+            ci(1),       // CI R1 (opcode)
+            0x0000,      // CI immediate (0)
+            0x1600,      // JNE L_done (placeholder displacement)
+            ai(13, 1),   // AI R13,>0001 (intervening)
+            0x0001,
+            ai(14, 1),   // L_done: AI R14,>0001
+            0x0001
+        ));
+        List<Tms9900CodeGenerator.InstructionSeed> seeds = new ArrayList<>(List.of(
+            seed(0, 2, "ANDI"),
+            seed(2, 2, "CI"),
+            seed(4, 1, "JNE"),
+            seed(5, 2, "AI"),
+            seed(7, 2, "AI")
+        ));
+        Map<Integer, Integer> labels = new HashMap<>(Map.of(1, 14)); // L_done at word 7 (byte 14)
+        List<Tms9900CodeGenerator.Patch> patches = new ArrayList<>(List.of(
+            new Tms9900CodeGenerator.Patch(Tms9900Assembler.PatchKind.RELATIVE_BYTE, 4, null, 1)
+        ));
+
+        PeepholeOptimizer.optimize(words, seeds, labels, patches);
+
+        // CI removed (2 words); ANDI + JNE + AI + AI remain
+        assertEquals(7, words.size());
+        assertEquals(andi(1), words.get(0));
+        assertEquals(0x0080, words.get(1));
+        assertEquals(0x1600, words.get(2) & 0xFF00);
+        assertEquals(4, seeds.size());
+        assertEquals("ANDI", seeds.get(0).mnemonic());
+        assertEquals("JNE", seeds.get(1).mnemonic());
+    }
+
+    @Test
+    void redundantZeroCompareKeptWhenNoBranchFollows() {
+        // ANDI R1,>0080; CI R1,0; AI R14,1
+        // CI stays: next active instruction is AI (not a conditional branch)
+        List<Integer> words = new ArrayList<>(List.of(
+            andi(1),
+            0x0080,
+            ci(1),
+            0x0000,
+            ai(14, 1),
+            0x0001
+        ));
+        List<Tms9900CodeGenerator.InstructionSeed> seeds = new ArrayList<>(List.of(
+            seed(0, 2, "ANDI"),
+            seed(2, 2, "CI"),
+            seed(4, 2, "AI")
+        ));
+        Map<Integer, Integer> labels = new HashMap<>();
+        List<Tms9900CodeGenerator.Patch> patches = new ArrayList<>();
+
+        PeepholeOptimizer.optimize(words, seeds, labels, patches);
+
+        // CI preserved
+        assertEquals(6, words.size());
+        assertEquals(ci(1), words.get(2));
+        assertEquals(3, seeds.size());
+    }
 }

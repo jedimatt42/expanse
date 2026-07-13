@@ -3048,6 +3048,10 @@ public final class Tms9900CodeGenerator {
         }
 
         private void emitBranchIfZero(ExpressionIr condition, Label falseLabel) {
+            if (condition instanceof UnaryIr u && u.operator().equals("!")) {
+                emitBranchIfNonZero(u.operand(), falseLabel);
+                return;
+            }
             // When the condition is a comparison expression, branch directly on
             // the comparison result instead of materializing a boolean and re-checking.
             if (condition instanceof BinaryIr binary && isComparisonOperator(binary.operator())) {
@@ -3119,6 +3123,64 @@ public final class Tms9900CodeGenerator {
                 }
                 // left >= right is FALSE when left < right = JGT.
                 case ">=" -> builder.emit(Asm.jgt(falseLabel.id()), null);
+            }
+        }
+
+        private void emitBranchIfNonZero(ExpressionIr condition, Label trueLabel) {
+            if (condition instanceof UnaryIr u && u.operator().equals("!")) {
+                emitBranchIfZero(u.operand(), trueLabel);
+                return;
+            }
+            if (condition instanceof BinaryIr binary && isComparisonOperator(binary.operator())) {
+                IrType leftType = valueType(binary.left());
+                IrType rightType = valueType(binary.right());
+                if (!isDouble(leftType) && !isDouble(rightType)) {
+                    ExpressionIr left = binary.left();
+                    if (left instanceof ReferenceIr ref
+                        && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)) {
+                        Integer reg = variableRegisters.get(ref.name());
+                        if (reg != null) {
+                            builder.emit(Asm.mov(Asm.r(reg), Asm.r(REG_WORK)), "left->R2");
+                        } else {
+                            int offset = ref.kind() == ReferenceKind.LOCAL
+                                ? localOffsets.get(ref.name())
+                                : parameterOffsets.get(ref.name());
+                            IrType storageType = ref.kind() == ReferenceKind.PARAMETER
+                                ? parameterStorageType(ref.type()) : ref.type();
+                            loadFromFrameIntoReg(storageType, offset, REG_WORK);
+                        }
+                        emitExpression(binary.right());
+                        builder.emit(Asm.c(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+                    } else {
+                        emitExpression(binary.left());
+                        pushResult();
+                        emitExpression(binary.right());
+                        popInto(REG_WORK);
+                        builder.emit(Asm.c(Asm.r(REG_RESULT), Asm.r(REG_WORK)), null);
+                    }
+                    branchIfTrue(binary.operator(), trueLabel);
+                    return;
+                }
+            }
+            emitExpression(condition);
+            builder.emit(Asm.ci(REG_RESULT, 0), null);
+            builder.emit(Asm.jne(trueLabel.id()), null);
+        }
+
+        private void branchIfTrue(String operator, Label trueLabel) {
+            switch (operator) {
+                case "==" -> builder.emit(Asm.jeq(trueLabel.id()), null);
+                case "!=" -> builder.emit(Asm.jne(trueLabel.id()), null);
+                case "<"  -> builder.emit(Asm.jgt(trueLabel.id()), null);
+                case "<=" -> {
+                    builder.emit(Asm.jgt(trueLabel.id()), null);
+                    builder.emit(Asm.jeq(trueLabel.id()), null);
+                }
+                case ">"  -> builder.emit(Asm.jlt(trueLabel.id()), null);
+                case ">=" -> {
+                    builder.emit(Asm.jlt(trueLabel.id()), null);
+                    builder.emit(Asm.jeq(trueLabel.id()), null);
+                }
             }
         }
 
@@ -3767,6 +3829,42 @@ public final class Tms9900CodeGenerator {
                     return true;
                 }
                 return false;
+            }
+
+            if (op.equals("&") || op.equals("|")) {
+                Integer rightConst = extractIntegerLiteral(binary.right());
+                Integer leftConst = extractIntegerLiteral(binary.left());
+                if (rightConst == null && leftConst == null) {
+                    return false;
+                }
+                if (rightConst != null && leftConst != null) {
+                    return false;
+                }
+                int mask = (rightConst != null ? rightConst : leftConst) & 0xFFFF;
+                if (op.equals("&")) {
+                    if (mask == 0xFFFF) {
+                        emitExpression(rightConst != null ? binary.left() : binary.right());
+                        return true;
+                    }
+                    if (mask == 0x0000) {
+                        builder.emit(Asm.clr(Asm.r(REG_RESULT)), "and zero");
+                        return true;
+                    }
+                    emitExpression(rightConst != null ? binary.left() : binary.right());
+                    builder.emit(Asm.andi(REG_RESULT, mask), "and immediate");
+                } else {
+                    if (mask == 0x0000) {
+                        emitExpression(rightConst != null ? binary.left() : binary.right());
+                        return true;
+                    }
+                    if (mask == 0xFFFF) {
+                        builder.emit(Asm.seto(Asm.r(REG_RESULT)), "or ones");
+                        return true;
+                    }
+                    emitExpression(rightConst != null ? binary.left() : binary.right());
+                    builder.emit(Asm.ori(REG_RESULT, mask), "or immediate");
+                }
+                return true;
             }
 
             return false;
@@ -5395,12 +5493,12 @@ public final class Tms9900CodeGenerator {
                     builder.emit(Asm.movb(Asm.r(REG_RESULT), Asm.absAddr(0x8C00)), "VDPWD write data");
                 }
                 case "vdp_read_byte" -> {
-                    builder.emit(Asm.clr(Asm.r(REG_RESULT)), "clear R1");
                     builder.emit(Asm.movb(Asm.absAddr(0x8800), Asm.r(REG_RESULT)), "VDPRD read byte");
+                    builder.emit(Asm.srl(REG_RESULT, 8), "promote high byte to int");
                 }
                 case "vdp_status" -> {
-                    builder.emit(Asm.clr(Asm.r(REG_RESULT)), "clear R1");
                     builder.emit(Asm.movb(Asm.absAddr(0x8802), Asm.r(REG_RESULT)), "VDP status register read");
+                    builder.emit(Asm.srl(REG_RESULT, 8), "promote high byte to int");
                 }
                 case "vdp_write_bytes" -> {
                     Label loop = builder.label();

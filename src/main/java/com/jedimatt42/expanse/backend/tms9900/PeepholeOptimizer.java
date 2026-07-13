@@ -106,6 +106,7 @@ public final class PeepholeOptimizer {
             for (Block block : blocks) {
                 changed |= optimizeBlock(decoded, block, words);
             }
+            changed |= applyBranchOverJump(decoded, words, instructions, patches);
             changed |= applyCfgDeadStoreElimination(decoded, blocks);
         } while (changed && ++iterations < 10);
 
@@ -290,6 +291,7 @@ public final class PeepholeOptimizer {
         changed |= applyBranchToNext(decoded, block);
         changed |= applyCopyPropagation(decoded, block, words);
         changed |= applyDeadMovElimination(decoded, block);
+        changed |= applyRedundantZeroCompareElimination(decoded, block);
         return changed;
     }
 
@@ -778,6 +780,150 @@ public final class PeepholeOptimizer {
 
     private static int extendSign16(int value) {
         return (short)(value & 0xFFFF);
+    }
+
+    private static final Map<String, String> BRANCH_INVERSIONS = Map.ofEntries(
+        Map.entry("JEQ", "JNE"),
+        Map.entry("JNE", "JEQ"),
+        Map.entry("JGT", "JLT"),
+        Map.entry("JLT", "JGT"),
+        Map.entry("JHE", "JLE"),
+        Map.entry("JLE", "JHE"),
+        Map.entry("JH",  "JL"),
+        Map.entry("JL",  "JH"),
+        Map.entry("JNC", "JOC"),
+        Map.entry("JOC", "JNC"),
+        Map.entry("JNO", "JOP"),
+        Map.entry("JOP", "JNO")
+    );
+
+    private static boolean applyBranchOverJump(
+        List<DecodedInstruction> decoded, List<Integer> words,
+        List<Tms9900CodeGenerator.InstructionSeed> instructions,
+        List<Tms9900CodeGenerator.Patch> patches
+    ) {
+        boolean changed = false;
+        for (int i = 0; i < decoded.size(); i++) {
+            DecodedInstruction jcc = decoded.get(i);
+            if (jcc.removed() || !jcc.isBranch() || jcc.labelRef() == null) continue;
+            if (jcc.mnemonic().equals("JMP")) continue;
+
+            int jccNext = nextActiveIndex(decoded, i);
+            if (jccNext < 0) continue;
+            DecodedInstruction jmp = decoded.get(jccNext);
+            if (!jmp.mnemonic().equals("JMP") || jmp.removed() || jmp.labelRef() == null) continue;
+
+            int jccTargetIdx = findInstructionByLabel(decoded, jcc.labelRef());
+            if (jccTargetIdx < 0) continue;
+            int jmpNext = nextActiveIndex(decoded, jccNext);
+            if (jmpNext < 0 || jmpNext != jccTargetIdx) continue;
+
+            String inverted = BRANCH_INVERSIONS.get(jcc.mnemonic());
+            if (inverted == null) continue;
+            int invertedOpcode = mnemonicHighByte(inverted);
+            if (invertedOpcode < 0) continue;
+
+            int jccWordIdx = jcc.wordIndex();
+            words.set(jccWordIdx, (invertedOpcode << 8) | (words.get(jccWordIdx) & 0xFF));
+
+            retargetPatch(patches, jccWordIdx, jmp.labelRef());
+
+            replaceSeed(instructions, jccWordIdx, inverted);
+
+            decoded.set(i, withBranch(jcc, inverted, jmp.labelRef()));
+            decoded.set(jccNext, markRemoved(jmp));
+            changed = true;
+        }
+        return changed;
+    }
+
+    private static int nextActiveIndex(List<DecodedInstruction> decoded, int from) {
+        for (int j = from + 1; j < decoded.size(); j++) {
+            if (!decoded.get(j).removed()) return j;
+        }
+        return -1;
+    }
+
+    private static int mnemonicHighByte(String mnemonic) {
+        try {
+            Tms9900Assembler.Mnemonic m = Tms9900Assembler.Mnemonic.valueOf(mnemonic);
+            return (m.opcode() >> 8) & 0xFF;
+        } catch (IllegalArgumentException e) {
+            return -1;
+        }
+    }
+
+    private static void retargetPatch(List<Tms9900CodeGenerator.Patch> patches, int wordIndex, int newLabelId) {
+        for (int i = 0; i < patches.size(); i++) {
+            Tms9900CodeGenerator.Patch p = patches.get(i);
+            if (p.wordIndex() == wordIndex && p.kind() == Tms9900Assembler.PatchKind.RELATIVE_BYTE) {
+                patches.set(i, new Tms9900CodeGenerator.Patch(p.kind(), p.wordIndex(), p.symbol(), newLabelId));
+                return;
+            }
+        }
+    }
+
+    private static void replaceSeed(List<Tms9900CodeGenerator.InstructionSeed> instructions, int wordIndex, String newMnemonic) {
+        for (int i = 0; i < instructions.size(); i++) {
+            Tms9900CodeGenerator.InstructionSeed s = instructions.get(i);
+            if (s.offset() / 2 == wordIndex) {
+                instructions.set(i, new Tms9900CodeGenerator.InstructionSeed(
+                    s.offset(), s.wordCount(), newMnemonic, s.operands(), s.comment()));
+                return;
+            }
+        }
+    }
+
+    private static DecodedInstruction withBranch(DecodedInstruction inst, String newMnemonic, Integer newLabelRef) {
+        return new DecodedInstruction(
+            inst.wordIndex(), inst.wordCount(), newMnemonic,
+            inst.srcReg(), inst.dstReg(), inst.immediate(),
+            inst.isRegReg(), inst.isStore(), inst.isLoad(),
+            inst.isBranch(), inst.hasPatch(), inst.labelId(),
+            newLabelRef, false, inst.operands(), inst.comment()
+        );
+    }
+
+    // ── Rule: Redundant zero-compare elimination ──────────────────────
+
+    private static boolean applyRedundantZeroCompareElimination(
+        List<DecodedInstruction> decoded, Block block
+    ) {
+        boolean changed = false;
+        for (int i = block.startIdx(); i < block.endIdx(); i++) {
+            DecodedInstruction ci = decoded.get(i);
+            if (ci.removed()) continue;
+            if (!ci.mnemonic().equals("CI")) continue;
+            if (ci.labelId() >= 0) continue;
+            if (ci.hasPatch()) continue;
+            if (ci.immediate() != 0) continue;
+            int reg = ci.dstReg();
+            if (reg < 0) continue;
+
+            DecodedInstruction prev = null;
+            for (int j = i - 1; j >= block.startIdx(); j--) {
+                if (!decoded.get(j).removed()) {
+                    prev = decoded.get(j);
+                    break;
+                }
+            }
+            if (prev == null) continue;
+            if (!writesStatus(prev)) continue;
+            if (!writeRegisters(prev).contains(reg)) continue;
+
+            DecodedInstruction next = null;
+            for (int j = i + 1; j < block.endIdx(); j++) {
+                if (!decoded.get(j).removed()) {
+                    next = decoded.get(j);
+                    break;
+                }
+            }
+            if (next == null || !next.isBranch() || next.mnemonic().equals("JMP")) continue;
+
+            decoded.set(i, markRemoved(ci));
+            changed = true;
+        }
+        return changed;
     }
 
     private static DecodedInstruction markRemoved(DecodedInstruction inst) {

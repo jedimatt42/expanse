@@ -59,9 +59,9 @@ These rules are the starting point for version 1 generated code.
 
 - `int`, `bool`, and pointer values occupy a full word (16 bits, bits 0-15).
 - `char` values occupy the low byte (bits 0-7) only. Bits 8-15 are zeroed.
-- Because a `char` in a register is already zero-extended to word width, `char`→`int` and `char`→`bool` promotions require no instructions. Comparisons, arithmetic, and function arguments all work directly from the word value.
-- Load from memory: `CLR Rx; MOVB *addr, Rx` — `MOVB` writes the byte into the low byte of `Rx`; the preceding `CLR` zeros the high byte.
-- Store to memory: `MOVB Rx, *addr` — stores the low byte of `Rx`.
+- Because a `char` in a register is already zero-extended to word width, `char`→`int` and `char`→`bool` promotions require no instructions **once the value is in the low byte**. Comparisons, arithmetic, and function arguments all work directly from the word value.
+- Load from memory: `MOVB *addr, Rx; SRL Rx, 8` — `MOVB` writes the source byte into the **high byte** of `Rx` (bits 8-15); the `SRL 8` shifts it into the low byte and zeros the high byte. This is the standard pattern used by `emitLoadFromAddress`, `loadFromFrame`, `loadFromFrameIntoReg`, and global char loads.
+- Store to memory: `SWPB Rx; MOVB Rx, *addr; SWPB Rx` — `MOVB` to memory stores the **high byte** of `Rx`, so `SWPB` is emitted before (to place the low byte into the high byte for storage) and after (to restore `Rx` to its original state).
 - `int`→`char` cast: `SWPB Rx; SRL 8, Rx` — truncates the word to its low byte and places it in the low byte.
 
 ### Stack Frame Layout
@@ -96,6 +96,16 @@ These rules are the starting point for version 1 generated code.
 - 32-bit argument and return rules when wider scalar support is added
 - non-scalar return-value rules
 - any future outgoing-stack-argument convention once calls beyond the current register-only limit are implemented
+
+## Codegen Optimization Notes
+
+These optimizations live in `Tms9900CodeGenerator` and `PeepholeOptimizer` and are general (not specific to any builtin):
+
+- **Constant-operand bitwise lowering** — `a & K` and `a | K` where `K` is an integer literal are lowered to `ANDI`/`ORI` rather than the register-`INV`/`SZC`/`SOC` sequence. The `tryEmitStrengthReducedBinary` pass handles this after `tryEmitByteExtractBinary` (so the `& 0xFF00` → `SWPB`+`ANDI 0xFF` fusion still wins). `^` has no immediate form on the TMS9900 and stays as `XOR`.
+- **`!`-aware branching** — `emitBranchIfZero`/`emitBranchIfNonZero` recognize `UnaryIr !` and branch directly on the negated condition instead of materializing a 0/1 boolean in `R1` and re-testing it. `emitBranchIfNonZero` is the symmetric counterpart to `emitBranchIfZero`; `branchIfTrue` mirrors `invertAndBranch`.
+- **Branch-over-jump peephole** — `Jcc X; JMP Y; X:` is rewritten to `Jcc' Y` (inverted conditional retargeted to the `JMP` target, `JMP` removed), eliminating one instruction and one branch per occurrence. The inversion map is `JEQ↔JNE`, `JLT↔JHE`, `JGT↔JLE`, `JH↔JL`, `JNC↔JOC`, `JNO↔JOP`.
+- **Redundant zero-compare peephole** — `CI Rx, >0000` preceded by a flag-setting op that writes `Rx` and followed by a conditional branch is removed, since `ANDI`/`ORI`/`MOV`/`A`/`S`/`XOR`/`DEC`/etc. already set the "equal" status bit `JEQ`/`JNE` test. Gated on the `CI` not being a label target and the next active instruction being a conditional branch.
+- Because TMS9900 `MOVB` writes the source byte into the **high byte** of a register destination, byte loads into a register are followed by `SRL Rx, 8` and byte stores are wrapped in `SWPB` (see *Scalar Type Representation in Registers* above).
 
 ## Design Rule
 

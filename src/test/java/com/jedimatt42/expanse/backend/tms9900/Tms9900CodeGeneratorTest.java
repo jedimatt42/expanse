@@ -90,7 +90,10 @@ class Tms9900CodeGeneratorTest {
 
         assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("CI") && i.operands().equals(List.of("R1", ">0001"))));
         assertTrue(main.instructions().stream().anyMatch(i -> i.mnemonic().equals("CI") && i.operands().equals(List.of("R1", ">0002"))));
-        assertTrue(main.instructions().stream().filter(i -> i.mnemonic().equals("JEQ")).count() >= 2);
+        assertTrue(main.instructions().stream()
+            .filter(i -> i.mnemonic().equals("JEQ") || i.mnemonic().equals("JNE"))
+            .count() >= 2,
+            "switch should have >= 2 conditional branches (JEQ or JNE after peephole inversion)");
     }
 
     @Test
@@ -278,10 +281,8 @@ class Tms9900CodeGeneratorTest {
 
         assertTrue(f.instructions().stream().anyMatch(i -> i.mnemonic().equals("JGT")),
             "bottom-test loop should branch back with JGT");
-        assertContainsSequence(f, List.of(
-            instruction("CI", "R1", ">0000"),
-            instruction("JLE", "L2")
-        ));
+        assertTrue(f.instructions().stream().anyMatch(i -> i.mnemonic().equals("JLE")),
+            "bottom-test loop should exit with JLE");
     }
 
     @Test
@@ -890,9 +891,60 @@ class Tms9900CodeGeneratorTest {
     void emitsVdpReadData() {
         Tms9900Module module = generate("int main() { int x = vdp_read_byte(); return x; }");
         Tms9900Module.NativeFunction main = function(module, "main");
-        assertTrue(main.instructions().stream().anyMatch(i ->
-            i.mnemonic().equals("MOVB") && i.operands().get(0).equals("@>8800")),
-            "Should emit MOVB @>8800 for VDP data read");
+        assertContainsSequence(main, List.of(
+            instruction("MOVB", "@>8800", "R1"),
+            instruction("SRL", "R1", "8")
+        ));
+    }
+
+    @Test
+    void emitsVdpStatusWithPromotion() {
+        Tms9900Module module = generate("int main() { int x = vdp_status() & 0x80; return x; }");
+        Tms9900Module.NativeFunction main = function(module, "main");
+        assertContainsSequence(main, List.of(
+            instruction("MOVB", "@>8802", "R1"),
+            instruction("SRL", "R1", "8"),
+            instruction("ANDI", "R1", ">0080")
+        ));
+    }
+
+    @Test
+    void bitwiseAndWithConstantEmitsAndi() {
+        Tms9900Module module = generate("int f(int x) { return x & 0x10; }");
+        Tms9900Module.NativeFunction f = function(module, "f");
+        assertTrue(f.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("ANDI") && i.operands().contains(">0010")),
+            "x & 0x10 should emit ANDI R1,>0010");
+        assertFalse(f.instructions().stream().anyMatch(i -> i.mnemonic().equals("INV")),
+            "constant & should not emit INV");
+        assertFalse(f.instructions().stream().anyMatch(i -> i.mnemonic().equals("SZC")),
+            "constant & should not emit SZC");
+    }
+
+    @Test
+    void bitwiseOrWithConstantEmitsOri() {
+        Tms9900Module module = generate("int f(int x) { return 0x40 | x; }");
+        Tms9900Module.NativeFunction f = function(module, "f");
+        assertTrue(f.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("ORI") && i.operands().contains(">0040")),
+            "0x40 | x should emit ORI R1,>0040");
+        assertFalse(f.instructions().stream().anyMatch(i -> i.mnemonic().equals("SOC")),
+            "constant | should not emit SOC");
+    }
+
+    @Test
+    void notInConditionSkipsBooleanMaterialization() {
+        // while (!(x & 1)) { x = x + 2; } — the ! should not materialize a 0/1 bool in R1.
+        // Body uses +2 so the only possible LI R1,>0001 would be the ! materialization.
+        Tms9900Module module = generate("int f(int x) { while (!(x & 1)) { x = x + 2; } return x; }");
+        Tms9900Module.NativeFunction f = function(module, "f");
+        assertTrue(f.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("ANDI") && i.operands().contains(">0001")),
+            "x & 1 should emit ANDI R1,>0001");
+        assertFalse(f.instructions().stream().anyMatch(i ->
+            i.mnemonic().equals("LI") && i.operands().size() >= 2
+            && i.operands().get(0).equals("R1") && i.operands().get(1).equals(">0001")),
+            "! materialization (LI R1,>0001) should not appear");
     }
 
     @Test
