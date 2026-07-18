@@ -1,5 +1,6 @@
 int test_failures;
 int test_count;
+int counter;
 
 void check_int(char* title, int expected, int actual) {
     test_count = test_count + 1;
@@ -38,15 +39,15 @@ void check_int(char* title, int expected, int actual) {
 // @name addressing.  The compiler resolves @test_count at link
 // time to the global's storage address.
 @asm int asm_inc_global() {
-    MOV @test_count, R1
+    MOV @counter, R1
     INC R1
-    MOV R1, @test_count
+    MOV R1, @counter
     B *R11
 }
 
 int main(char* args) {
     test_failures = 0;
-    test_count = 0;
+    counter = 0;
 
     check_int("asm_sum 2 3", 5, asm_sum(2, 3));
     check_int("asm_double 21", 42, asm_double(21));
