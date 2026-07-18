@@ -312,13 +312,13 @@ needs to survive an external call.
 **Tests that must be updated** (their expected instruction sequences shift or
 grow when `calleeSavedUsed` is non-empty):
 
-| Test | File | Lines | Change |
-|------|------|-------|--------|
-| `generatesNativeEntryCallAndLiteralData` | `CodeGeneratorTest.java` | 44–65 | Frame size changes from `>FFFA` when R14/R15 used; new save/restore MOVs in prologue/epilogue. |
-| `preservesReturnRegisterAcrossInternalCalls` | same | 137–156 | Frame sizes for `helper` and `main` change; prologue/epilogue sequences may grow. |
-| `passesEighthExternalArgumentInR8` | same | 166–181 | Unchanged — caller-side R8 save/restore around dispatch is independent. |
-| `mainPrologueSetsUpFrameAndSavesLinkRegister` | `GoldenValidationTest.java` | 99–112 | Instruction-index-based assertions shift when prologue grows. |
-| `mainEpilogueRestoresFrameAndReturns` | same | 115–135 | `size-N` offsets shift when epilogue grows. |
+| Test                                          | File                        | Lines   | Change                                                                                         |
+| --------------------------------------------- | --------------------------- | ------- | ---------------------------------------------------------------------------------------------- |
+| `generatesNativeEntryCallAndLiteralData`      | `CodeGeneratorTest.java`    | 44–65   | Frame size changes from `>FFFA` when R14/R15 used; new save/restore MOVs in prologue/epilogue. |
+| `preservesReturnRegisterAcrossInternalCalls`  | same                        | 137–156 | Frame sizes for `helper` and `main` change; prologue/epilogue sequences may grow.              |
+| `passesEighthExternalArgumentInR8`            | same                        | 166–181 | Unchanged — caller-side R8 save/restore around dispatch is independent.                        |
+| `mainPrologueSetsUpFrameAndSavesLinkRegister` | `GoldenValidationTest.java` | 99–112  | Instruction-index-based assertions shift when prologue grows.                                  |
+| `mainEpilogueRestoresFrameAndReturns`         | same                        | 115–135 | `size-N` offsets shift when epilogue grows.                                                    |
 
 **Tests that should NOT change:**
 
@@ -339,18 +339,18 @@ specific test that covers that function.
 
 ### Recommended Implementation Order
 
-| Step | Description | Tests pass after? |
-|------|-------------|-------------------|
-| A | Fix `emitCruWithR12Setup` to use stack, not R13 | Yes (same output) |
-| B1 | Add `REG_WORK2`/`REG_WORK3` constants | Yes (unused) |
-| B2 | Add `calleeSavedUsed` + `useCalleeSaved()` | Yes (empty set) |
-| B3 | Change `offset = 2 → 2 + savedRegsSize` | Yes (empty set → same size) |
-| B4 | Update `hasFrame()` to include `calleeSavedUsed` | Yes (empty set → same result) |
-| B5 | Add save loop in prologue | Yes (empty loop → no-op) |
-| B6 | Add restore loop in epilogue | Yes (empty loop → no-op) |
-| B7 | Update `docs/tms9900-abi.md` | N/A (docs only) |
-| — | **All tests green** | — |
-| B8 | Wire `useCalleeSaved` at specific emission sites | Update tests per site |
+| Step | Description                                      | Tests pass after?             |
+| ---- | ------------------------------------------------ | ----------------------------- |
+| A    | Fix `emitCruWithR12Setup` to use stack, not R13  | Yes (same output)             |
+| B1   | Add `REG_WORK2`/`REG_WORK3` constants            | Yes (unused)                  |
+| B2   | Add `calleeSavedUsed` + `useCalleeSaved()`       | Yes (empty set)               |
+| B3   | Change `offset = 2 → 2 + savedRegsSize`          | Yes (empty set → same size)   |
+| B4   | Update `hasFrame()` to include `calleeSavedUsed` | Yes (empty set → same result) |
+| B5   | Add save loop in prologue                        | Yes (empty loop → no-op)      |
+| B6   | Add restore loop in epilogue                     | Yes (empty loop → no-op)      |
+| B7   | Update `docs/tms9900-abi.md`                     | N/A (docs only)               |
+| —    | **All tests green**                              | —                             |
+| B8   | Wire `useCalleeSaved` at specific emission sites | Update tests per site         |
 
 The infrastructure steps (B1–B7) are a safe refactoring: zero behavior change
 when committed independently.  Step B8 is where real optimization begins.

@@ -339,9 +339,9 @@ void term_set_identify_hook(
 
 ## Type Definitions Map
 
-| Source File | Record |
-|---|---|
-| `../fcmd/fcsdk/api.h` | Original C definitions |
-| `src/main/resources/fc_api_signatures.txt` | FC API signatures (type metadata) |
-| `src/main/java/com/jedimatt42/expanse/sema/SemanticAnalyzer.java` | `declareFcApiAggregates()` — aggregate definitions |
-| `src/main/java/com/jedimatt42/expanse/ir/IrLowerer.java` | `declareFcApiAggregates()` — IR lowering definitions |
+| Source File                                                       | Record                                               |
+| ----------------------------------------------------------------- | ---------------------------------------------------- |
+| `../fcmd/fcsdk/api.h`                                             | Original C definitions                               |
+| `src/main/resources/fc_api_signatures.txt`                        | FC API signatures (type metadata)                    |
+| `src/main/java/com/jedimatt42/expanse/sema/SemanticAnalyzer.java` | `declareFcApiAggregates()` — aggregate definitions   |
+| `src/main/java/com/jedimatt42/expanse/ir/IrLowerer.java`          | `declareFcApiAggregates()` — IR lowering definitions |

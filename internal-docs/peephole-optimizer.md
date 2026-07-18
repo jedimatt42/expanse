@@ -67,20 +67,20 @@ record DecodedInstruction(
 
 For each `InstructionSeed` (offset, wordCount, mnemonic, operands):
 
-| Mnemonic | Decode |
-|----------|--------|
-| MOV | opcode bits 4-7 = source register, bits 0-3 = dest register |
-| LI | word 0 bits 8-11 = register, word 1 = immediate |
-| AI | word 0 bits 8-11 = register, word 1 = immediate (signed) |
-| C | opcode bits 4-7 = source register, bits 0-3 = dest register |
-| INC/DEC/CLR/NEG/INV | opcode bits 0-3 = register |
-| JEQ/JNE/JLT/JGT/JLE/JHE/JMP | low byte of word 0 = signed displacement; resolve through labels |
-| SLA/SRA/SRL/SRC | word 0 bits 0-3 = register, bits 4-7 = count |
-| ANDI/ORI/CI | word 0 bits 8-11 = register, word 1 = immediate |
-| SBO/SBZ/TB | word 0 bits 0-8 = CRU bit offset |
-| A/S/ANDI/ORI/XOR | opcode bits 4-7 = source, bits 0-3 = dest (source can be register or indexed) |
-| MOVB | same as MOV but byte operation |
-| B | register in bits 0-3, or symbolic (opcode = 0x0460 + 2-word absolute) |
+| Mnemonic                    | Decode                                                                        |
+| --------------------------- | ----------------------------------------------------------------------------- |
+| MOV                         | opcode bits 4-7 = source register, bits 0-3 = dest register                   |
+| LI                          | word 0 bits 8-11 = register, word 1 = immediate                               |
+| AI                          | word 0 bits 8-11 = register, word 1 = immediate (signed)                      |
+| C                           | opcode bits 4-7 = source register, bits 0-3 = dest register                   |
+| INC/DEC/CLR/NEG/INV         | opcode bits 0-3 = register                                                    |
+| JEQ/JNE/JLT/JGT/JLE/JHE/JMP | low byte of word 0 = signed displacement; resolve through labels              |
+| SLA/SRA/SRL/SRC             | word 0 bits 0-3 = register, bits 4-7 = count                                  |
+| ANDI/ORI/CI                 | word 0 bits 8-11 = register, word 1 = immediate                               |
+| SBO/SBZ/TB                  | word 0 bits 0-8 = CRU bit offset                                              |
+| A/S/ANDI/ORI/XOR            | opcode bits 4-7 = source, bits 0-3 = dest (source can be register or indexed) |
+| MOVB                        | same as MOV but byte operation                                                |
+| B                           | register in bits 0-3, or symbolic (opcode = 0x0460 + 2-word absolute)         |
 
 Example decoder for `MOV`:
 ```java
@@ -524,13 +524,13 @@ under MAME emulation.
 
 ### Code size reduction estimates
 
-| Pattern | Instructions saved per occurrence | Occurrences in a typical function |
-|---------|----------------------------------|-----------------------------------|
-| R1 detour via MOV chain collapse | 1 (2 bytes) | 1-3 per binary expression |
-| Dead store from overwritten value | 1 (2 bytes) | 0-2 per binary expression |
-| Stack adjustment folding | 1 (2-4 bytes) | 0-1 per function |
-| Branch-to-next | 1 (2 bytes) | 0-2 per switch/if-else |
-| Jump chain collapsing | 0-1 (0-2 bytes) | Rare |
+| Pattern                           | Instructions saved per occurrence | Occurrences in a typical function |
+| --------------------------------- | --------------------------------- | --------------------------------- |
+| R1 detour via MOV chain collapse  | 1 (2 bytes)                       | 1-3 per binary expression         |
+| Dead store from overwritten value | 1 (2 bytes)                       | 0-2 per binary expression         |
+| Stack adjustment folding          | 1 (2-4 bytes)                     | 0-1 per function                  |
+| Branch-to-next                    | 1 (2 bytes)                       | 0-2 per switch/if-else            |
+| Jump chain collapsing             | 0-1 (0-2 bytes)                   | Rare                              |
 
 Expected total savings: 5-15% additional code size reduction on top of Path A,
 depending on expression density.

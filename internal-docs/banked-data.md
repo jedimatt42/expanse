@@ -127,9 +127,9 @@ Pages 4+ use modulo-4096 offsets because the data window always starts at `0xC00
 
 ### CRU Details
 
-| Register | Address | Purpose |
-|----------|---------|---------|
-| `0x4014` | CRU 0x4014 | 8-bit SAMS page number for the `0xC000-0xCFFF` window |
+| Register | Address    | Purpose                                                      |
+| -------- | ---------- | ------------------------------------------------------------ |
+| `0x4014` | CRU 0x4014 | 8-bit SAMS page number for the `0xC000-0xCFFF` window        |
 | `0x401C` | CRU 0x401C | 8-bit SAMS page number for the `0xE000-0xEFFF` heap window A |
 | `0x401E` | CRU 0x401E | 8-bit SAMS page number for the `0xF000-0xFFFF` heap window B |
 
@@ -153,11 +153,11 @@ Data pages are purely metadata in `Tms9900Module.dataPages`. The `ExecutablePack
 
 ## Register Usage
 
-| Register | Role in Data Paging |
-|----------|---------------------|
-| R1 | Page number temp (prologue save/switch, inline switch) |
-| R9 | Page number temp (epilogue restore — avoids clobbering R1) |
-| R12 | SAMS CRU address (`>4014`) for the `0xC000` window |
+| Register | Role in Data Paging                                        |
+| -------- | ---------------------------------------------------------- |
+| R1       | Page number temp (prologue save/switch, inline switch)     |
+| R9       | Page number temp (epilogue restore — avoids clobbering R1) |
+| R12      | SAMS CRU address (`>4014`) for the `0xC000` window         |
 
 ## Key Constants
 

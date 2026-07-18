@@ -311,23 +311,23 @@ B   *R11
 
 ## Edge Cases
 
-| Case | Behavior |
-|------|----------|
-| Bare `funcptr` | ≡ `funcptr<void(void)>` |
-| Cast expression | `(funcptr<void(int)>)expr` — reinterprets 4 bytes |
-| Null funcptr | `funcptr<void(int)> cb = 0;` — both words zero; calling crashes |
-| `&func` | Produces `{bank, address}` — stored as data constant |
-| Function‑to‑pointer decay | `cb = funcName` — same as `&funcName`, uses data constant |
-| Indirect call | Always through SAMS trampoline at `>2004` (same‑bank opt deferred) |
-| Funcptr as struct member | 4 bytes inline |
-| Funcptr array | `funcptr<void(int)> cbs[10]` — 40 bytes |
-| `sizeof(funcptr<void(int)>)` | 4 |
-| Comparison | `cb1 == cb2` — compares both words |
-| Passing funcptr as arg | Address of `$$fptr_data_<name>` constant (2 bytes, standard push/pop) |
-| Passing funcptr to FC API | Compiler generates callback adapter stub in data section |
-| Return funcptr from function | Stack‑allocated literal, returned as address (like handle) |
-| Funcptr param in callee | Frame stores 16‑bit pointer to funcptr data; param deref uses double indirection |
-| dataTotalSize grows | 4 bytes per referenced funcptr function |
+| Case                         | Behavior                                                                         |
+| ---------------------------- | -------------------------------------------------------------------------------- |
+| Bare `funcptr`               | ≡ `funcptr<void(void)>`                                                          |
+| Cast expression              | `(funcptr<void(int)>)expr` — reinterprets 4 bytes                                |
+| Null funcptr                 | `funcptr<void(int)> cb = 0;` — both words zero; calling crashes                  |
+| `&func`                      | Produces `{bank, address}` — stored as data constant                             |
+| Function‑to‑pointer decay    | `cb = funcName` — same as `&funcName`, uses data constant                        |
+| Indirect call                | Always through SAMS trampoline at `>2004` (same‑bank opt deferred)               |
+| Funcptr as struct member     | 4 bytes inline                                                                   |
+| Funcptr array                | `funcptr<void(int)> cbs[10]` — 40 bytes                                          |
+| `sizeof(funcptr<void(int)>)` | 4                                                                                |
+| Comparison                   | `cb1 == cb2` — compares both words                                               |
+| Passing funcptr as arg       | Address of `$$fptr_data_<name>` constant (2 bytes, standard push/pop)            |
+| Passing funcptr to FC API    | Compiler generates callback adapter stub in data section                         |
+| Return funcptr from function | Stack‑allocated literal, returned as address (like handle)                       |
+| Funcptr param in callee      | Frame stores 16‑bit pointer to funcptr data; param deref uses double indirection |
+| dataTotalSize grows          | 4 bytes per referenced funcptr function                                          |
 
 ---
 
@@ -484,23 +484,23 @@ In `emitCall`, when processing an FC API call argument:
 
 #### Step 5: Tests
 
-| Test | What it covers |
-|------|----------------|
-| `callbackAdapterGenerated` | Adapter stub emitted for function passed to `dsr_catalog` |
-| `fcApiCallSubstitutesAdapter` | `LI R1, $$cb_adapter_*` instead of `$$fptr_data_*` |
-| `adapterSaveRestoreCodeWindow` | Adapter contains MOV/SBO/SBZ save/restore sequence |
-| `dsrCatalogSignatureParsed` | `funcptr<void(struct VolInfo*)>` parsed correctly |
-| `setIdentifyHookSignatureParsed` | `funcptr<void(int)>` parsed correctly |
-| `nonFuncptrArgToCallbackApi` | Error when passing funcptr variable to callback API parameter |
+| Test                             | What it covers                                                |
+| -------------------------------- | ------------------------------------------------------------- |
+| `callbackAdapterGenerated`       | Adapter stub emitted for function passed to `dsr_catalog`     |
+| `fcApiCallSubstitutesAdapter`    | `LI R1, $$cb_adapter_*` instead of `$$fptr_data_*`            |
+| `adapterSaveRestoreCodeWindow`   | Adapter contains MOV/SBO/SBZ save/restore sequence            |
+| `dsrCatalogSignatureParsed`      | `funcptr<void(struct VolInfo*)>` parsed correctly             |
+| `setIdentifyHookSignatureParsed` | `funcptr<void(int)>` parsed correctly                         |
+| `nonFuncptrArgToCallbackApi`     | Error when passing funcptr variable to callback API parameter |
 
 ### Files to Change
 
-| File | Change |
-|------|--------|
-| `Tms9900CodeGenerator.java` | Add adapter detection, code generation, FC API arg substitution |
-| `Tms9900CodeGenerator.java` | Add `ADAPTER_STUB_SIZE` constant, data section reservation |
-| `ApiSymbol.java` | Add `funcptrReturnType`/`funcptrParamTypes` fields (for type matching) |
-| `Tms9900CodeGenerator.java` | `emitCall()`: check for funcptr params, substitute adapter addr |
+| File                        | Change                                                                 |
+| --------------------------- | ---------------------------------------------------------------------- |
+| `Tms9900CodeGenerator.java` | Add adapter detection, code generation, FC API arg substitution        |
+| `Tms9900CodeGenerator.java` | Add `ADAPTER_STUB_SIZE` constant, data section reservation             |
+| `ApiSymbol.java`            | Add `funcptrReturnType`/`funcptrParamTypes` fields (for type matching) |
+| `Tms9900CodeGenerator.java` | `emitCall()`: check for funcptr params, substitute adapter addr        |
 
 ### Constants
 
@@ -516,18 +516,18 @@ private static final int SAMS_TOP_ADDR = 0x4016;   // 0xB000 window
 
 ## Implementation Status
 
-| Step | Status |
-|------|--------|
-| 1. Type system | ✓ Implemented |
-| 2. Lexer + Parser | ✓ Implemented |
-| 3. Semantic analysis | ✓ Implemented |
-| 4. IR | ✓ Implemented |
-| 5. Backend — type support | ✓ Implemented |
-| 6. Backend — indirect calls | ✓ Implemented (always via trampoline) |
+| Step                           | Status                                 |
+| ------------------------------ | -------------------------------------- |
+| 1. Type system                 | ✓ Implemented                          |
+| 2. Lexer + Parser              | ✓ Implemented                          |
+| 3. Semantic analysis           | ✓ Implemented                          |
+| 4. IR                          | ✓ Implemented                          |
+| 5. Backend — type support      | ✓ Implemented                          |
+| 6. Backend — indirect calls    | ✓ Implemented (always via trampoline)  |
 | 7. Backend — callback adapters | ❌ Not yet implemented (see plan above) |
-| 8. API signature parsing | ✓ Implemented |
-| 9. Grammar doc | ✓ Updated |
-| 10. Tests | ✓ 174 tests pass |
+| 8. API signature parsing       | ✓ Implemented                          |
+| 9. Grammar doc                 | ✓ Updated                              |
+| 10. Tests                      | ✓ 174 tests pass                       |
 
 ---
 

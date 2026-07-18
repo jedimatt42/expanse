@@ -63,14 +63,14 @@ true  false  pattern
 
 ### Primitive Types
 
-| Type | Size | Description |
-|------|------|-------------|
-| `int` | 2 bytes | 16-bit signed integer (`-32768` to `32767`) |
-| `char` | 1 byte | 8-bit unsigned character, promoted to `int` in expressions |
-| `bool` | 2 bytes | Boolean, represented as `0` or `1` |
-| `void` | 0 bytes | No value (function return type only) |
-| `double` | 8 bytes | TI radix-100 real number (see [Data and Memory](data-and-memory)) |
-| `handle` | 4 bytes | 32-bit SAMS heap descriptor (see [Data and Memory](data-and-memory)) |
+| Type      | Size    | Description                                                                        |
+| --------- | ------- | ---------------------------------------------------------------------------------- |
+| `int`     | 2 bytes | 16-bit signed integer (`-32768` to `32767`)                                        |
+| `char`    | 1 byte  | 8-bit unsigned character, promoted to `int` in expressions                         |
+| `bool`    | 2 bytes | Boolean, represented as `0` or `1`                                                 |
+| `void`    | 0 bytes | No value (function return type only)                                               |
+| `double`  | 8 bytes | TI radix-100 real number (see [Data and Memory](data-and-memory))                  |
+| `handle`  | 4 bytes | 32-bit SAMS heap descriptor (see [Data and Memory](data-and-memory))               |
 | `funcptr` | 4 bytes | 32-bit function pointer `{bank, address}` (see [Data and Memory](data-and-memory)) |
 
 ### Derived Types
@@ -140,48 +140,48 @@ line).
 
 ### Operator Precedence (highest to lowest)
 
-| Precedence | Operators | Associativity |
-|------------|-----------|---------------|
-| 1 (primary) | `identifier` `literal` `(expr)` | -- |
-| 2 (postfix) | `[]` `()` `.` `->` `++` `--` | left-to-right |
-| 3 (unary) | `++x` `--x` `-x` `!x` `~x` `&x` `*x` `(type)x` `sizeof(type)` | right-to-left |
-| 4 | `*` `/` `%` | left-to-right |
-| 5 | `+` `-` | left-to-right |
-| 6 | `<<` `>>` | left-to-right |
-| 7 | `<` `<=` `>` `>=` | left-to-right |
-| 8 | `==` `!=` | left-to-right |
-| 9 | `&` | left-to-right |
-| 10 | `^` | left-to-right |
-| 11 | `\|` | left-to-right |
-| 12 | `&&` | left-to-right |
-| 13 | `\|\|` | left-to-right |
-| 14 (assignment) | `=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` | right-to-left |
-| 15 (comma) | `,` | left-to-right |
+| Precedence      | Operators                                                     | Associativity |
+| --------------- | ------------------------------------------------------------- | ------------- |
+| 1 (primary)     | `identifier` `literal` `(expr)`                               | --            |
+| 2 (postfix)     | `[]` `()` `.` `->` `++` `--`                                  | left-to-right |
+| 3 (unary)       | `++x` `--x` `-x` `!x` `~x` `&x` `*x` `(type)x` `sizeof(type)` | right-to-left |
+| 4               | `*` `/` `%`                                                   | left-to-right |
+| 5               | `+` `-`                                                       | left-to-right |
+| 6               | `<<` `>>`                                                     | left-to-right |
+| 7               | `<` `<=` `>` `>=`                                             | left-to-right |
+| 8               | `==` `!=`                                                     | left-to-right |
+| 9               | `&`                                                           | left-to-right |
+| 10              | `^`                                                           | left-to-right |
+| 11              | `\|`                                                          | left-to-right |
+| 12              | `&&`                                                          | left-to-right |
+| 13              | `\|\|`                                                        | left-to-right |
+| 14 (assignment) | `=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=`      | right-to-left |
+| 15 (comma)      | `,`                                                           | left-to-right |
 
 ### Unary Operators
 
-| Operator | Meaning |
-|----------|---------|
-| `++x` | Pre-increment (adds 1, *or pointer-sized step for pointers*) |
-| `--x` | Pre-decrement |
-| `x++` | Post-increment |
-| `x--` | Post-decrement |
-| `-x` | Arithmetic negation |
-| `!x` | Logical NOT (`0` → `1`, nonzero → `0`) |
-| `~x` | Bitwise NOT (one's complement) |
-| `&x` | Address-of (requires lvalue) |
-| `*x` | Dereference (pointer required) |
-| `(type)x` | Explicit type cast |
-| `sizeof(type)` | Compile-time type size in bytes |
+| Operator       | Meaning                                                      |
+| -------------- | ------------------------------------------------------------ |
+| `++x`          | Pre-increment (adds 1, *or pointer-sized step for pointers*) |
+| `--x`          | Pre-decrement                                                |
+| `x++`          | Post-increment                                               |
+| `x--`          | Post-decrement                                               |
+| `-x`           | Arithmetic negation                                          |
+| `!x`           | Logical NOT (`0` → `1`, nonzero → `0`)                       |
+| `~x`           | Bitwise NOT (one's complement)                               |
+| `&x`           | Address-of (requires lvalue)                                 |
+| `*x`           | Dereference (pointer required)                               |
+| `(type)x`      | Explicit type cast                                           |
+| `sizeof(type)` | Compile-time type size in bytes                              |
 
 ### Binary Operators
 
-| Category | Operators |
-|----------|-----------|
-| Arithmetic | `+` `-` `*` `/` `%` |
-| Comparison | `==` `!=` `<` `<=` `>` `>=` |
-| Bitwise | `&` `\|` `^` `<<` `>>` |
-| Logical | `&&` `\|\|` |
+| Category   | Operators                                                |
+| ---------- | -------------------------------------------------------- |
+| Arithmetic | `+` `-` `*` `/` `%`                                      |
+| Comparison | `==` `!=` `<` `<=` `>` `>=`                              |
+| Bitwise    | `&` `\|` `^` `<<` `>>`                                   |
+| Logical    | `&&` `\|\|`                                              |
 | Assignment | `=` `+=` `-=` `*=` `/=` `%=` `&=` `\|=` `^=` `<<=` `>>=` |
 
 ### Ternary / Conditional

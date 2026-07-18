@@ -74,8 +74,8 @@ Language-server mode communicates over stdio, does not require `--output`, and d
 
 By default the compiler writes a single file:
 
-| File | Description |
-|------|-------------|
+| File                | Description                                              |
+| ------------------- | -------------------------------------------------------- |
 | `PROGRAM` (TIFILES) | A TIFILES-format file you can transfer to your TI-99/4A. |
 
 Add `--raw` to write a raw executable image instead (no TIFILES header).

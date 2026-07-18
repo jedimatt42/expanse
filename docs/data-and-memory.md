@@ -2,15 +2,15 @@
 
 ## Primitive Type Sizes
 
-| Type | Size | Alignment | Notes |
-|------|------|-----------|-------|
-| `int` | 2 bytes | 2 | 16-bit signed |
-| `char` | 1 byte | 1 | 8-bit unsigned |
-| `bool` | 2 bytes | 2 | `0` or `1` |
-| pointer (`int*`, `char*`, etc.) | 2 bytes | 2 | Native 16-bit CPU address |
-| `double` | 8 bytes | 2 | TI radix-100 real number |
-| `handle` | 4 bytes | 2 | SAMS heap descriptor (2 words) |
-| `funcptr` | 4 bytes | 2 | `{bank, address}` (2 words) |
+| Type                            | Size    | Alignment | Notes                          |
+| ------------------------------- | ------- | --------- | ------------------------------ |
+| `int`                           | 2 bytes | 2         | 16-bit signed                  |
+| `char`                          | 1 byte  | 1         | 8-bit unsigned                 |
+| `bool`                          | 2 bytes | 2         | `0` or `1`                     |
+| pointer (`int*`, `char*`, etc.) | 2 bytes | 2         | Native 16-bit CPU address      |
+| `double`                        | 8 bytes | 2         | TI radix-100 real number       |
+| `handle`                        | 4 bytes | 2         | SAMS heap descriptor (2 words) |
+| `funcptr`                       | 4 bytes | 2         | `{bank, address}` (2 words)    |
 
 ## Arrays
 
@@ -192,11 +192,11 @@ values are dereferenceable and support `->` member access when typed.
 
 Built-in heap management:
 
-| Function | Purpose |
-|----------|---------|
-| `sams_malloc(int size, handle* out)` | Allocate SAMS heap pages |
-| `sams_calloc(int count, int size, handle* out)` | Allocate and zero pages |
-| `sams_free(handle* h)` | Free SAMS heap pages |
+| Function                                        | Purpose                  |
+| ----------------------------------------------- | ------------------------ |
+| `sams_malloc(int size, handle* out)`            | Allocate SAMS heap pages |
+| `sams_calloc(int count, int size, handle* out)` | Allocate and zero pages  |
+| `sams_free(handle* h)`                          | Free SAMS heap pages     |
 
 ## SAMS API Compatibility
 
@@ -248,14 +248,14 @@ not allocated any pages.
 
 ### Memory map
 
-| Address Range | Size | Content |
-|---------------|------|---------|
-| `0x2000--0x3FFF` | 8K | FC runtime tables, stack -- always resident, do not remap |
-| `0xA000--0xBFFF` | 8K | Banked code -- Expanse banks; remapping unmaps your code |
-| `0xC000--0xCFFF` | 4K | Global data page 0 (primary data window) |
-| `0xD000--0xDFFF` | 4K | Global data page 1 (secondary data window) |
-| `0xE000--0xEFFF` | 4K | Data page 2 / SAMS heap window A (CRU `0x401C`) |
-| `0xF000--0xFFFF` | 4K | Data page 3 / SAMS heap window B (CRU `0x401E`) |
+| Address Range    | Size | Content                                                   |
+| ---------------- | ---- | --------------------------------------------------------- |
+| `0x2000--0x3FFF` | 8K   | FC runtime tables, stack -- always resident, do not remap |
+| `0xA000--0xBFFF` | 8K   | Banked code -- Expanse banks; remapping unmaps your code  |
+| `0xC000--0xCFFF` | 4K   | Global data page 0 (primary data window)                  |
+| `0xD000--0xDFFF` | 4K   | Global data page 1 (secondary data window)                |
+| `0xE000--0xEFFF` | 4K   | Data page 2 / SAMS heap window A (CRU `0x401C`)           |
+| `0xF000--0xFFFF` | 4K   | Data page 3 / SAMS heap window B (CRU `0x401E`)           |
 
 Slots `0xE000` and `0xF000` serve dual roles. They are always-resident data
 pages 2 and 3 when no handle dereferencing is active, but the heap runtime
@@ -314,15 +314,15 @@ int y = (int)(char*)0xA000; // pointer to int (no-op, same width)
 
 Supported conversions:
 
-| Conversion | Semantics |
-|------------|-----------|
-| `char` → `int` | Zero-extend (already the case in registers) |
-| `int` → `char` | Truncate to low byte |
-| `int`/`char` → `bool` | `1` if nonzero, `0` if zero |
-| `bool` → `int`/`char` | No-op (already `0` or `1`) |
-| `int` ↔ pointer | No-op (same 16-bit width) |
-| `char` ↔ pointer | Truncate or zero-extend, then treat as address |
-| `double` → `int` | Truncate via `__fixdfsi` helper |
-| `int` → `double` | Promote via `__floatsidf` helper |
+| Conversion            | Semantics                                      |
+| --------------------- | ---------------------------------------------- |
+| `char` → `int`        | Zero-extend (already the case in registers)    |
+| `int` → `char`        | Truncate to low byte                           |
+| `int`/`char` → `bool` | `1` if nonzero, `0` if zero                    |
+| `bool` → `int`/`char` | No-op (already `0` or `1`)                     |
+| `int` ↔ pointer       | No-op (same 16-bit width)                      |
+| `char` ↔ pointer      | Truncate or zero-extend, then treat as address |
+| `double` → `int`      | Truncate via `__fixdfsi` helper                |
+| `int` → `double`      | Promote via `__floatsidf` helper               |
 
 Casts to `void` or array types are errors.

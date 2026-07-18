@@ -71,13 +71,13 @@ Key package boundaries:
 
 ## ABI Quick Reference (v1)
 
-| Register | Role |
-|----------|------|
-| R9 | Frame pointer |
-| R10 | Stack pointer |
-| R1-R7 | Argument registers (internal calls); FC API imports may also use R8 |
-| R1 | 16-bit return value |
-| R11 | Link register (BL calls) |
+| Register | Role                                                                |
+| -------- | ------------------------------------------------------------------- |
+| R9       | Frame pointer                                                       |
+| R10      | Stack pointer                                                       |
+| R1-R7    | Argument registers (internal calls); FC API imports may also use R8 |
+| R1       | 16-bit return value                                                 |
+| R11      | Link register (BL calls)                                            |
 
 - `int` is 16-bit signed. `char` is 8-bit. `bool` is 16-bit (0 or 1).
 - Pointers are native 16-bit CPU addresses.
@@ -102,13 +102,13 @@ Tests are per-package under `src/test/java/com/jedimatt42/expanse/`:
 
 ## Key Docs
 
-| File | Purpose |
-|------|---------|
-| `execplan-compiler.md` | Living plan, decision log, change log — **source of truth for pending work** |
-| `internal-docs/architecture.md` | Pipeline stages, component responsibilities, host/target boundary |
-| `internal-docs/language-grammar.md` | Full EBNF grammar and semantic rules |
-| `internal-docs/tms9900-abi.md` | ABI baseline — **update before changing calling convention** |
-| `internal-docs/tms9900.md` | TMS9900 instruction/encoding reference |
+| File                                | Purpose                                                                      |
+| ----------------------------------- | ---------------------------------------------------------------------------- |
+| `execplan-compiler.md`              | Living plan, decision log, change log — **source of truth for pending work** |
+| `internal-docs/architecture.md`     | Pipeline stages, component responsibilities, host/target boundary            |
+| `internal-docs/language-grammar.md` | Full EBNF grammar and semantic rules                                         |
+| `internal-docs/tms9900-abi.md`      | ABI baseline — **update before changing calling convention**                 |
+| `internal-docs/tms9900.md`          | TMS9900 instruction/encoding reference                                       |
 
 ## Gotchas
 

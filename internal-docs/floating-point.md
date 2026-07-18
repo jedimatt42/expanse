@@ -10,16 +10,16 @@ This document records the current Phase 7 design for the source language `double
 
 A `double` value occupies exactly 8 bytes:
 
-| Byte | Meaning |
-| --- | --- |
-| 0 | Signed radix-100 exponent with bias |
-| 1 | First signed radix-100 mantissa digit |
-| 2 | Second radix-100 mantissa digit |
-| 3 | Third radix-100 mantissa digit |
-| 4 | Fourth radix-100 mantissa digit |
-| 5 | Fifth radix-100 mantissa digit |
-| 6 | Sixth radix-100 mantissa digit |
-| 7 | Seventh radix-100 mantissa digit |
+| Byte | Meaning                               |
+| ---- | ------------------------------------- |
+| 0    | Signed radix-100 exponent with bias   |
+| 1    | First signed radix-100 mantissa digit |
+| 2    | Second radix-100 mantissa digit       |
+| 3    | Third radix-100 mantissa digit        |
+| 4    | Fourth radix-100 mantissa digit       |
+| 5    | Fifth radix-100 mantissa digit        |
+| 6    | Sixth radix-100 mantissa digit        |
+| 7    | Seventh radix-100 mantissa digit      |
 
 Rules:
 
@@ -32,13 +32,13 @@ Rules:
 
 Examples:
 
-| Source literal | Bytes |
-| --- | --- |
-| `0.0` | `00 00 00 00 00 00 00 00` |
-| `1.5` | `40 01 32 00 00 00 00 00` |
-| `2.5` | `40 02 32 00 00 00 00 00` |
-| `10.0` | `40 10 00 00 00 00 00 00` |
-| `30.0` | `40 30 00 00 00 00 00 00` |
+| Source literal | Bytes                     |
+| -------------- | ------------------------- |
+| `0.0`          | `00 00 00 00 00 00 00 00` |
+| `1.5`          | `40 01 32 00 00 00 00 00` |
+| `2.5`          | `40 02 32 00 00 00 00 00` |
+| `10.0`         | `40 10 00 00 00 00 00 00` |
+| `30.0`         | `40 30 00 00 00 00 00 00` |
 
 The byte `0x32` in the examples is decimal `50`, not ASCII `'2'`.
 
@@ -78,12 +78,12 @@ MOV @>0006(R9), R4
 
 The register order is the in-memory word order:
 
-| Register | Bytes |
-| --- | --- |
-| `R1` | bytes 0-1 |
-| `R2` | bytes 2-3 |
-| `R3` | bytes 4-5 |
-| `R4` | bytes 6-7 |
+| Register | Bytes     |
+| -------- | --------- |
+| `R1`     | bytes 0-1 |
+| `R2`     | bytes 2-3 |
+| `R3`     | bytes 4-5 |
+| `R4`     | bytes 6-7 |
 
 ## Registers Used For Double Values
 
@@ -95,16 +95,16 @@ This is an internal compiler convention only. It is not the FCMD helper calling 
 
 Force Command provides GCC-compatible helper stubs at fixed addresses:
 
-| Helper | Address | Operation |
-| --- | --- | --- |
-| `__adddf3` | `0x2010` | double addition |
-| `__subdf3` | `0x2014` | double subtraction |
-| `__muldf3` | `0x2018` | double multiplication |
-| `__divdf3` | `0x201C` | double division |
-| `d_compare` / ordered compare helpers | `0x2020` | ordered comparison |
-| `__eqdf2` | `0x2024` | equality comparison |
-| `__floatsidf` | `0x2028` | `int` to double |
-| `__fixdfsi` | `0x202C` | double to `int` |
+| Helper                                | Address  | Operation             |
+| ------------------------------------- | -------- | --------------------- |
+| `__adddf3`                            | `0x2010` | double addition       |
+| `__subdf3`                            | `0x2014` | double subtraction    |
+| `__muldf3`                            | `0x2018` | double multiplication |
+| `__divdf3`                            | `0x201C` | double division       |
+| `d_compare` / ordered compare helpers | `0x2020` | ordered comparison    |
+| `__eqdf2`                             | `0x2024` | equality comparison   |
+| `__floatsidf`                         | `0x2028` | `int` to double       |
+| `__fixdfsi`                           | `0x202C` | double to `int`       |
 
 These helpers are implemented by FCMD and the TI ROM real-number routines. They expect TI radix-100 real values.
 
@@ -112,12 +112,12 @@ These helpers are implemented by FCMD and the TI ROM real-number routines. They 
 
 The double arithmetic and comparison helpers take pointer arguments, not register-resident double words.
 
-| Helper class | Input registers | Return |
-| --- | --- | --- |
-| binary arithmetic | `R1 = pointer to left double`, `R2 = pointer to right double` | double in `R1-R4` |
-| ordered/equality comparison | `R1 = pointer to left double`, `R2 = pointer to right double` | int in `R1` |
-| `__fixdfsi` | `R1 = pointer to double` | int in `R1` |
-| `__floatsidf` | int in `R1` | double in `R1-R4` |
+| Helper class                | Input registers                                               | Return            |
+| --------------------------- | ------------------------------------------------------------- | ----------------- |
+| binary arithmetic           | `R1 = pointer to left double`, `R2 = pointer to right double` | double in `R1-R4` |
+| ordered/equality comparison | `R1 = pointer to left double`, `R2 = pointer to right double` | int in `R1`       |
+| `__fixdfsi`                 | `R1 = pointer to double`                                      | int in `R1`       |
+| `__floatsidf`               | int in `R1`                                                   | double in `R1-R4` |
 
 This point is important: `__fixdfsi` begins by dereferencing `R1`. Passing the high word of a double in `R1` corrupts execution because the helper treats it as an address.
 
@@ -146,8 +146,8 @@ AI  R10, >0008 ; drop double arg
 
 The pushes are intentionally in reverse register order so the final memory block at `R10` is in normal double order:
 
-| Address | Content |
-| --- | --- |
+| Address  | Content                         |
+| -------- | ------------------------------- |
 | `0(R10)` | `R1` before the call, bytes 0-1 |
 | `2(R10)` | `R2` before the call, bytes 2-3 |
 | `4(R10)` | `R3` before the call, bytes 4-5 |
@@ -172,16 +172,16 @@ The result is returned in `R1-R4`.
 
 The backend lowers operators as follows:
 
-| Source operation | Lowering |
-| --- | --- |
-| `a + b` | `__adddf3` |
-| `a - b` | `__subdf3` |
-| `a * b` | `__muldf3` |
-| `a / b` | `__divdf3` |
-| `a == b`, `a != b` | `__eqdf2` plus boolean normalization |
+| Source operation     | Lowering                               |
+| -------------------- | -------------------------------------- |
+| `a + b`              | `__adddf3`                             |
+| `a - b`              | `__subdf3`                             |
+| `a * b`              | `__muldf3`                             |
+| `a / b`              | `__divdf3`                             |
+| `a == b`, `a != b`   | `__eqdf2` plus boolean normalization   |
 | `<`, `<=`, `>`, `>=` | `d_compare` plus boolean normalization |
-| `(int)d` | `__fixdfsi` |
-| `(double)i` | `__floatsidf` |
+| `(int)d`             | `__fixdfsi`                            |
+| `(double)i`          | `__floatsidf`                          |
 
 Unary negation of a double currently flips the sign byte directly in the register-resident value. This must stay consistent with TI radix-100 sign representation.
 
@@ -203,10 +203,10 @@ Rules:
 
 Example register mapping for `double f(double x, double y)`:
 
-| Slot | Register | Meaning |
-| --- | --- | --- |
-| 0 | `R1` | pointer to `x` |
-| 1 | `R2` | pointer to `y` |
+| Slot | Register | Meaning        |
+| ---- | -------- | -------------- |
+| 0    | `R1`     | pointer to `x` |
+| 1    | `R2`     | pointer to `y` |
 
 The callee copies each pointed-to 8-byte value into its own frame slot during the prologue. Source code can then treat parameters like ordinary local `double` values.
 
@@ -241,12 +241,12 @@ The function prologue saves `R11`, allocates the full frame, stores the caller f
 
 Frame layout:
 
-| Area | Location |
-| --- | --- |
-| saved caller frame pointer | `0(R8)` |
-| parameters | positive offsets from `R8` |
-| locals | after parameters, positive offsets from `R8` |
-| saved page value, if needed | final word of the frame |
+| Area                        | Location                                     |
+| --------------------------- | -------------------------------------------- |
+| saved caller frame pointer  | `0(R8)`                                      |
+| parameters                  | positive offsets from `R8`                   |
+| locals                      | after parameters, positive offsets from `R8` |
+| saved page value, if needed | final word of the frame                      |
 
 Double parameters and locals reserve 8 bytes and are aligned to 2 bytes.
 
