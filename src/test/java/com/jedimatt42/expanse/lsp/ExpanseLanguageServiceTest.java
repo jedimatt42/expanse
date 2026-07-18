@@ -326,4 +326,20 @@ class ExpanseLanguageServiceTest {
         var diagnostics = languageService.diagnostics("file:///bad.xfc", source);
         assertFalse(diagnostics.isEmpty(), "should report errors");
     }
+
+    @Test
+    void asmBodyWithUnknownMnemonicProducesDiagnostic() {
+        String source = "@asm int bad() { FOO R1, R2 B *R11 }\nint main(char* args) { bad(); return 0; }\n";
+        var diagnostics = languageService.diagnostics("file:///bad.xfc", source);
+        assertFalse(diagnostics.isEmpty(), "should report unknown mnemonic");
+        assertTrue(diagnostics.stream().anyMatch(d -> d.message().contains("unknown mnemonic 'FOO'")),
+            "should flag FOO as unknown: " + diagnostics.stream().map(ExpanseLanguageService.Diagnostic::message).toList());
+    }
+
+    @Test
+    void asmBodyWithValidCodeProducesNoDiagnostic() {
+        String source = "@asm int add(int a, int b) { A R2, R1\n B *R11 }\nint main(char* args) { add(1, 2); return 0; }\n";
+        var diagnostics = languageService.diagnostics("file:///good.xfc", source);
+        assertTrue(diagnostics.isEmpty(), "valid @asm should produce no diagnostics: " + diagnostics);
+    }
 }

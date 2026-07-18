@@ -2,7 +2,10 @@ package com.jedimatt42.expanse.lsp;
 
 import com.jedimatt42.expanse.api.ApiRegistry;
 import com.jedimatt42.expanse.api.ApiSymbol;
+import com.jedimatt42.expanse.ast.ExternalDeclaration;
+import com.jedimatt42.expanse.ast.FunctionDefinition;
 import com.jedimatt42.expanse.ast.TranslationUnit;
+import com.jedimatt42.expanse.backend.tms9900.AsmTextParser;
 import com.jedimatt42.expanse.diagnostic.CompilerDiagnosticException;
 import com.jedimatt42.expanse.diagnostic.SourceLocation;
 import com.jedimatt42.expanse.lexer.Lexer;
@@ -148,6 +151,20 @@ public final class ExpanseLanguageService {
             } catch (RuntimeException exception) {
                 String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
                 diagnostics.add(new Diagnostic(new Range(new Position(0, 0), new Position(0, 1)), DIAGNOSTIC_ERROR, message, "expanse"));
+            }
+
+            for (ExternalDeclaration decl : translationUnit.declarations()) {
+                if (decl instanceof FunctionDefinition func && func.asmText() != null) {
+                    try {
+                        SourceLocation loc = translationUnit.sourceMap().location(func);
+                        List<String> paramNames = func.parameters().stream()
+                            .map(p -> p.declarator().name())
+                            .toList();
+                        AsmTextParser.parse(func.asmText(), paramNames, name -> 0, loc);
+                    } catch (CompilerDiagnosticException e) {
+                        diagnostics.add(toDiagnostic(e.location(), e.detail(), text));
+                    }
+                }
             }
         }
 
