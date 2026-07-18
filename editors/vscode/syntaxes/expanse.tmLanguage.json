@@ -4,6 +4,8 @@
   "scopeName": "source.expanse",
   "fileTypes": ["xfc"],
   "patterns": [
+    { "include": "#annotations" },
+    { "include": "#asm-block" },
     { "include": "#comments" },
     { "include": "#strings" },
     { "include": "#characters" },
@@ -57,8 +59,8 @@
     "keywords": {
       "patterns": [
         { "name": "keyword.control.expanse", "match": "\\b(if|else|while|for|return|break|continue|switch|case|default)\\b" },
-        { "name": "storage.type.expanse", "match": "\\b(int|char|bool|void|handle|funcptr)\\b" },
-        { "name": "keyword.other.expanse", "match": "\\b(sizeof|typedef|enum)\\b" },
+        { "name": "storage.type.expanse", "match": "\\b(int|char|bool|void|handle|funcptr|double)\\b" },
+        { "name": "keyword.other.expanse", "match": "\\b(sizeof|typedef|enum|pattern)\\b" },
         { "name": "keyword.other.struct.expanse", "match": "\\b(struct|union)\\b" },
         { "name": "constant.language.expanse", "match": "\\b(true|false)\\b" }
       ]
@@ -73,6 +75,18 @@
     "fc-api": {
       "name": "support.function.expanse",
       "match": "\\bfc_[a-zA-Z_][a-zA-Z0-9_]*\\b"
+    },
+    "annotations": {
+      "patterns": [
+        {
+          "name": "keyword.annotation.bank.expanse",
+          "match": "@bank\\s*\\(\\s*\\d+\\s*\\)"
+        },
+        {
+          "name": "keyword.annotation.asm.expanse",
+          "match": "@asm\\b"
+        }
+      ]
     },
     "operators": {
       "patterns": [
@@ -95,6 +109,69 @@
         { "name": "punctuation.accessor.expanse", "match": "\\." },
         { "name": "punctuation.label.expanse", "match": ":" }
       ]
+    },
+    "asm-block": {
+      "comment": "Scoping for raw TMS9900 assembly bodies inside @asm-annotated functions. The block starts at the @asm annotation and ends at the function's closing brace (the first line whose first non-whitespace character is `}`). Some Expanse constructs inside the function signature (int, char, struct, etc.) are intentionally re-included so the signature still highlights correctly.",
+      "begin": "@asm\\b",
+      "beginCaptures": {
+        "0": { "name": "keyword.annotation.asm.expanse" }
+      },
+      "end": "^\\s*\\}",
+      "endCaptures": {
+        "0": { "name": "punctuation.section.block.end.expanse" }
+      },
+      "patterns": [
+        { "include": "#annotations" },
+        { "include": "#comments" },
+        { "include": "#asm-comment" },
+        { "include": "#strings" },
+        { "include": "#characters" },
+        { "include": "#numbers" },
+        { "include": "#struct-union-reference" },
+        { "include": "#keywords" },
+        { "include": "#fc-api" },
+        { "include": "#asm-mnemonic" },
+        { "include": "#asm-register" },
+        { "include": "#asm-symbol" },
+        { "include": "#asm-label" },
+        { "include": "#operators" },
+        { "include": "#punctuation" }
+      ]
+    },
+    "asm-comment": {
+      "name": "comment.line.semicolon.tms9900",
+      "match": ";.*$"
+    },
+    "asm-mnemonic": {
+      "name": "keyword.mnemonic.tms9900",
+      "match": "\\b(A|AB|S|SB|C|CB|MOV|MOVB|SOC|SOCB|SZC|SZCB|JEQ|JGT|JHE|JH|JL|JLE|JLT|JMP|JNC|JNE|JNO|JOP|JOC|SBO|SBZ|TB|COC|CZC|XOR|LDCR|STCR|SRA|SRL|SLA|SRC|ABS|DEC|DECT|INC|INCT|NEG|B|BL|BLWP|X|SWPB|INV|CLR|SETO|RTWP|CKOF|CKON|IDLE|RSET|LREX|AI|CI|LI|ANDI|ORI|STST|STWP|LIMI|LWPI|DIV|MPY|XOP)\\b"
+    },
+    "asm-register": {
+      "patterns": [
+        {
+          "name": "variable.language.register.autoincrement.tms9900",
+          "match": "\\*R\\d+\\+?"
+        },
+        {
+          "name": "variable.language.register.indirect.tms9900",
+          "match": "\\*R\\d+"
+        },
+        {
+          "name": "variable.language.register.tms9900",
+          "match": "\\bR\\d{1,2}\\b"
+        }
+      ]
+    },
+    "asm-symbol": {
+      "name": "variable.other.symbol.tms9900",
+      "match": "@[A-Za-z_][A-Za-z0-9_]*"
+    },
+    "asm-label": {
+      "match": "^([A-Za-z_][A-Za-z0-9_]*)(:)",
+      "captures": {
+        "1": { "name": "entity.name.tag.label.tms9900" },
+        "2": { "name": "punctuation.label.expanse" }
+      }
     }
   }
 }

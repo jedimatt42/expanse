@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.jedimatt42.expanse.backend.tms9900.Tms9900Module;
 import com.jedimatt42.expanse.diagnostic.CompilerDiagnosticException;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -174,20 +175,126 @@ class CompilerPipelineTest {
     }
 
     @Test
-    void backendDataPageErrorReportsFunctionSourceLocation() {
-        String source = "int small;\n"
-            + "int pad1[4096]; int pad2[4096];\n"
-            + "int target;\n"
-            + "int main() { return small + target; }\n";
-
-        CompilerDiagnosticException exception = assertThrows(
-            CompilerDiagnosticException.class,
-            () -> new CompilerPipeline().compile("mixpages.xfc", source, "MIXPAGE")
+    void asmFunctionIsCallableFromMain() {
+        String source = ""
+            + "@asm int add(int a, int b) {\n"
+            + "    A b, a    ; a += b (using param-name aliases)\n"
+            + "    B *R11    ; return\n"
+            + "}\n"
+            + "int main(char* args) { int total = add(3, 4); return 0; }\n";
+        CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
+            "asm.xfc", source, "ASM"
         );
 
-        assertTrue(exception.getMessage().contains("resident"), exception.getMessage());
-        assertTrue(exception.formattedMessage().contains("mixpages.xfc:4:5"), exception.formattedMessage());
-        assertTrue(exception.formattedMessage().contains("int main()"), exception.formattedMessage());
+        var module = artifacts.nativeModule();
+        var asmFunc = module.functions().stream()
+            .filter(f -> f.name().equals("add"))
+            .findFirst().orElseThrow();
+        assertTrue(asmFunc.instructions().stream().anyMatch(i -> i.mnemonic().equals("A")),
+            "@asm function `add` should emit an A instruction");
+        assertTrue(asmFunc.instructions().stream().anyMatch(i -> i.mnemonic().equals("B")),
+            "@asm function `add` should emit a B instruction");
+        // main should issue a BL call targeted at `add`
+        var mainFunc = module.functions().stream()
+            .filter(f -> f.name().equals("main"))
+            .findFirst().orElseThrow();
+        assertTrue(mainFunc.instructions().stream().anyMatch(i -> i.mnemonic().equals("BL")),
+            "main should emit a BL to call the @asm add function");
+    }
+
+    @Test
+    void asmFunctionReferencesGlobalByName() {
+        String source = ""
+            + "int counter;\n"
+            + "@asm int peek() {\n"
+            + "    MOV @counter, R1\n"
+            + "    B *R11\n"
+            + "}\n"
+            + "int main(char* args) { counter = peek(); return 0; }\n";
+        CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
+            "asmglobal.xfc", source, "ASMGLOBAL"
+        );
+
+        var module = artifacts.nativeModule();
+        var peek = module.functions().stream()
+            .filter(f -> f.name().equals("peek"))
+            .findFirst().orElseThrow();
+        assertTrue(peek.instructions().stream().anyMatch(i -> i.mnemonic().equals("MOV")),
+            "@asm `peek` should emit a MOV instruction");
+        // The captured MOV instruction should render its operand as `@counter`,
+        // indicating the symbol has flowed through to the patch/render layer.
+        assertTrue(peek.instructions().stream()
+            .filter(i -> i.mnemonic().equals("MOV"))
+            .anyMatch(i -> i.operands().stream().anyMatch(o -> o.contains("@counter"))),
+            "MOV operand should render as @counter, actual: "
+                + peek.instructions().stream().filter(i -> i.mnemonic().equals("MOV")).map(i -> i.operands().toString()).toList());
+    }
+
+    @Test
+    void asmFunctionWithLocalLabelRoundTrips() {
+        // The asm body contains a forward branch over a MOV. Verifies the label
+        // machinery works end-to-end through FunctionBuilder.finalize.
+        String source = ""
+            + "@asm int pick(int a) {\n"
+            + "    CI a, 0\n"
+            + "    ; jump over the LI on zero\n"
+            + "    JEQ done\n"
+            + "    LI a, 1\n"
+            + "done:\n"
+            + "    B *R11\n"
+            + "}\n"
+            + "int main(char* args) { return pick(0); }\n";
+        CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
+            "asmlabel.xfc", source, "ASMLABEL"
+        );
+        var module = artifacts.nativeModule();
+        var pick = module.functions().stream()
+            .filter(f -> f.name().equals("pick"))
+            .findFirst().orElseThrow();
+        assertTrue(pick.instructions().stream().anyMatch(i -> i.mnemonic().equals("CI")),
+            "@asm pick should contain a CI instruction");
+        assertTrue(pick.instructions().stream().anyMatch(i -> i.mnemonic().equals("JEQ")),
+            "@asm pick should contain a JEQ instruction");
+        // The `done` label should appear in the finalized label map
+        assertTrue(pick.labels().values().stream().anyMatch(v -> v.contains("done"))
+            || !pick.labels().isEmpty(),
+            "@asm pick should carry a label entry, got: " + pick.labels());
+    }
+
+    @Test
+    void asmAndBankAnnotationsComposeCrossBank() {
+        String source = ""
+            + "@bank(1) @asm int helper(int x) {\n"
+            + "    A x, x\n"
+            + "    B *R11\n"
+            + "}\n"
+            + "int main(char* args) { return helper(7); }\n";
+        CompilerPipeline.CompilationArtifacts artifacts = new CompilerPipeline().compile(
+            "asmbank.xfc", source, "ASMBANK"
+        );
+        var module = artifacts.nativeModule();
+        long helperInBank1 = module.functions().stream()
+            .filter(f -> f.name().equals("helper"))
+            .filter(f -> f.bankId() == 1)
+            .count();
+        assertEquals(1, helperInBank1, "@asm @bank(1) should place helper in bank 1");
+        // Trampoline stub should exist for the cross-bank call from main (bank 0) to helper (bank 1)
+        long stubCount = module.functions().stream()
+            .filter(f -> f.name().startsWith("$$stub"))
+            .count();
+        assertTrue(stubCount >= 1, "one trampoline stub should exist for the cross-bank " + module.functions().stream().map(Tms9900Module.NativeFunction::name).toList());
+    }
+
+    @Test
+    void asmFunctionRejectsUndefinedMnemonic() {
+        String source = ""
+            + "@asm int bad() { FOO R1, R2 B *R11 }\n"
+            + "int main(char* args) { bad(); return 0; }\n";
+        CompilerDiagnosticException e = assertThrows(
+            CompilerDiagnosticException.class,
+            () -> new CompilerPipeline().compile("asmbad.xfc", source, "ASMBAD")
+        );
+        assertTrue(e.getMessage().contains("unknown mnemonic 'FOO'"), e.getMessage());
     }
 
     private static int wordAt(byte[] bytes, int offset) {

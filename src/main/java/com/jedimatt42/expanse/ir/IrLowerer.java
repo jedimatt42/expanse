@@ -136,7 +136,7 @@ public final class IrLowerer {
     private Set<String> collectCalledFunctions(TranslationUnit translationUnit) {
         Set<String> called = new HashSet<>();
         for (ExternalDeclaration declaration : translationUnit.declarations()) {
-            if (declaration instanceof FunctionDefinition functionDefinition) {
+            if (declaration instanceof FunctionDefinition functionDefinition && functionDefinition.body() != null) {
                 collectCalledFunctions(functionDefinition.body(), called);
             }
         }
@@ -834,7 +834,7 @@ public final class IrLowerer {
             scopes.peek().put(parameter.name(), new ReferenceBinding(ModuleIr.ReferenceKind.PARAMETER, parameter.type()));
         }
 
-        ModuleIr.BlockIr body = lowerBlock(definition.body(), false);
+        ModuleIr.BlockIr body = definition.asmText() != null ? null : lowerBlock(definition.body(), false);
 
         popScope();
         currentLocals = new ArrayList<>();
@@ -846,6 +846,7 @@ public final class IrLowerer {
             List.copyOf(locals),
             false,
             definition.bankId(),
+            definition.asmText(),
             body,
             locationOf(definition)
         );
@@ -859,6 +860,7 @@ public final class IrLowerer {
             List.of(),
             false,
             definition.bankId(),
+            definition.asmText(),
             null,
             locationOf(definition)
         );

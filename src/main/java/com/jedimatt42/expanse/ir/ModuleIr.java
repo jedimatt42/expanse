@@ -34,11 +34,12 @@ public record ModuleIr(List<AggregateTypeIr> aggregates, List<FunctionIr> functi
         List<LocalIr> locals,
         boolean external,
         Integer bankId,
+        String asmText,
         BlockIr body,
         SourceLocation location
     ) {
         public FunctionIr(String name, IrType returnType, List<ParameterIr> parameters, List<LocalIr> locals, boolean external, BlockIr body) {
-            this(name, returnType, parameters, locals, external, null, body, null);
+            this(name, returnType, parameters, locals, external, null, null, body, null);
         }
     }
 

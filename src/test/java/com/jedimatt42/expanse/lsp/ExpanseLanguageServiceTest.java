@@ -48,6 +48,7 @@ class ExpanseLanguageServiceTest {
         assertTrue(labels.contains("term_puts"));
         assertTrue(labels.contains("cru_set"));
         assertTrue(labels.contains("bank"));
+        assertTrue(labels.contains("asm"));
     }
 
     @Test

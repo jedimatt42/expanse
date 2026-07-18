@@ -34,6 +34,11 @@
     "body": "fc_sams_free_pages(${1:int});",
     "description": "int fc_sams_free_pages(int)"
   },
+  "fc_sams_read_page": {
+    "prefix": "fc_sams_read_page",
+    "body": "fc_sams_read_page(${1:int});",
+    "description": "int fc_sams_read_page(int)"
+  },
   "fc_sys_info": {
     "prefix": "fc_sys_info",
     "body": "fc_sys_info(${1:struct SystemInformation*});",
@@ -519,9 +524,84 @@
     "body": "fc_tipi_log(${1:char*});",
     "description": "void fc_tipi_log(char*)"
   },
+  "fc_snd_start": {
+    "prefix": "fc_snd_start",
+    "body": "fc_snd_start(${1:char*});",
+    "description": "void fc_snd_start(char*)"
+  },
+  "fc_snd_tick": {
+    "prefix": "fc_snd_tick",
+    "body": "fc_snd_tick();",
+    "description": "void fc_snd_tick()"
+  },
+  "fc_snd_playing": {
+    "prefix": "fc_snd_playing",
+    "body": "fc_snd_playing();",
+    "description": "int fc_snd_playing()"
+  },
+  "fc_snd_stop": {
+    "prefix": "fc_snd_stop",
+    "body": "fc_snd_stop();",
+    "description": "void fc_snd_stop()"
+  },
+  "fc_snd_play": {
+    "prefix": "fc_snd_play",
+    "body": "fc_snd_play(${1:char*});",
+    "description": "void fc_snd_play(char*)"
+  },
   "fc_eight_args": {
     "prefix": "fc_eight_args",
     "body": "fc_eight_args(${1:int}, ${2:int}, ${3:int}, ${4:int}, ${5:int}, ${6:int}, ${7:int}, ${8:int});",
     "description": "int fc_eight_args(int, int, int, int, int, int, int, int)"
+  },
+  "expanse-main": {
+    "prefix": "main",
+    "body": "int main(char* args) {\n\t${1:}\n\treturn 0;\n}",
+    "description": "int main(char* args) entry point"
+  },
+  "expanse-function": {
+    "prefix": "func",
+    "body": "${1:int} ${2:name}(${3:}) {\n\t${4:}\n}",
+    "description": "Function definition template"
+  },
+  "expanse-if": {
+    "prefix": "if",
+    "body": "if (${1:condition}) {\n\t${2:}\n}",
+    "description": "if statement"
+  },
+  "expanse-ifelse": {
+    "prefix": "ifelse",
+    "body": "if (${1:condition}) {\n\t${2:}\n} else {\n\t${3:}\n}",
+    "description": "if/else statement"
+  },
+  "expanse-for": {
+    "prefix": "for",
+    "body": "for (${1:int i = 0}; ${2:i < N}; ${3:i = i + 1}) {\n\t${4:}\n}",
+    "description": "for loop"
+  },
+  "expanse-while": {
+    "prefix": "while",
+    "body": "while (${1:condition}) {\n\t${2:}\n}",
+    "description": "while loop"
+  },
+  "expanse-switch": {
+    "prefix": "switch",
+    "body": "switch (${1:expr}) {\n\tcase ${2:value}:\n\t\t${3:}\n\t\tbreak;\n\tdefault:\n\t\t${4:}\n}",
+    "description": "switch statement"
+  },
+  "expanse-bank-attr": {
+    "prefix": "bank",
+    "body": "@bank(${1:0}) ${2:void name}(${3:}) {\n\t${4:}\n}",
+    "description": "@bank(N) attribute forcing a function into a specific SAMS bank"
+  },
+  "expanse-asm-attr": {
+    "prefix": "asm",
+    "body": "@asm ${1:int name}(${2:int a, int b}) {\n\t${3:A b, a}\n\t${4:B *R11}\n}",
+    "description": "@asm function with raw TMS9900 assembly body.  Parameters arrive in R1..R7; param names alias their incoming register.  No prologue/epilogue is emitted — the body must include B *R11 to return."
+  },
+  "expanse-asm-bank-attr": {
+    "prefix": "asm-bank",
+    "body": "@bank(${1:0}) @asm ${2:int name}(${3:int x}) {\n\t${4:}\t\tB *R11\n}",
+    "description": "Compose @asm and @bank(N) on the same function (either order is valid).  The asm body is emitted verbatim in the forced bank.  Arguments arrive in R1..R7; the compiler emits no prologue or epilogue — emit B *R11 to return."
   }
 }

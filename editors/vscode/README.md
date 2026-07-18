@@ -11,7 +11,7 @@ Full TextMate grammar covering all Expanse v1 constructs:
 | Token | Appearance |
 |---|---|
 | Keywords | `if`, `else`, `while`, `for`, `return`, `break`, `continue`, `switch`, `case`, `default` |
-| Types | `int`, `char`, `bool`, `void`, `handle`, `funcptr` |
+| Types | `int`, `char`, `bool`, `void`, `handle`, `funcptr`, `double` |
 | Struct/union names | Highlighted after `struct` / `union` keyword (`struct DeviceServiceRoutine`) |
 | FC API functions | Category-prefixed calls distinguished with `support.function` scope |
 | Integer literals | Decimal (`123`) and hex (`0xABCD`) |
@@ -19,8 +19,14 @@ Full TextMate grammar covering all Expanse v1 constructs:
 | Character literals | `'...'` with same escape support |
 | Comments | Line (`//`) and block (`/* */`) |
 | Operators | All arithmetic, comparison, logical, assignment, pointer, and member operators |
+| Function annotations | `@bank(N)` and `@asm` highlighted as `keyword.annotation` |
+| TMS9900 mnemonics | `A`, `MOV`, `BL`, `JEQ`, `JMP`, `SBO`, … (uppercase, inside `@asm` bodies) |
+| TMS9900 registers | `R0`..`R15`, `*Rn` (indirect), `*Rn+` (auto-increment) inside `@asm` bodies |
+| `@symbol` references | Resolved at finalize to globals / functions / string literals inside `@asm` bodies |
+| Labels in `@asm` | `name:` definitions at line start |
+| `;` line comments | TMS9900-style comments inside `@asm` bodies |
 
-### Code Snippets (105 total)
+### Code Snippets
 
 **Control flow** — expand on keyword:
 
@@ -32,6 +38,15 @@ Full TextMate grammar covering all Expanse v1 constructs:
 | `ifelse` | `if (...) { ... } else { ... }` |
 | `func` | function definition template |
 | `main` | `int main(char* args) { ... }` |
+| `switch` | `switch (...) { case ...: break; default: ... }` |
+
+**Function annotations** — expand on prefix:
+
+| Prefix | Expansion |
+|---|---|
+| `asm` | `@asm int name(int a, int b) { A b, a ; B *R11 }` |
+| `bank` | `@bank(0) void name() { ... }` |
+| `asm-bank` | `@bank(0) @asm int name(int x) { B *R11 }` |
 
 **FC API functions** — category prefix followed by the API name:
 
@@ -59,8 +74,8 @@ expanse --lsp
 
 The language server provides:
 
-- compiler diagnostics while editing
-- completions for keywords, builtin types, compiler built-ins, Force Command API functions, and predefined constants
+- compiler diagnostics while editing (including signature validation for `@asm`/`@bank`-annotated functions)
+- completions for keywords, builtin types, compiler built-ins, Force Command API functions, and predefined constants — including the `@bank` and `@asm` annotations
 - hover text for Force Command API and builtin function signatures
 
 Configure the compiler path in VS Code settings if `expanse` is not on your `PATH`:

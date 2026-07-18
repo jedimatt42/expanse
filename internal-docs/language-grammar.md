@@ -184,9 +184,27 @@ init-declarator =
     declarator , [ "=" , initializer ] ;
 
 function-definition =
-    [ bank-attribute ] , type-specifier , function-declarator , compound-statement ;
+    { function-attribute } , type-specifier , function-declarator , function-body ;
+
+function-attribute =
+    bank-attribute | asm-attribute ;
 
 bank-attribute = "@" , "bank" , "(" , integer-literal , ")" ;
+
+asm-attribute = "@" , "asm" ;
+
+; When @asm is one of the function-attributes, the function-body
+; is captured verbatim (character-scanned between the matching
+; braces) as raw TMS9900 assembly text rather than parsed as
+; Expanse statements.  The asm text is fed through the backend
+; assembler at codegen time; see internal-docs/tms9900-abi.md
+; for the calling convention and the @asm body contract.
+
+function-body =
+    compound-statement | raw-asm-body ;
+
+raw-asm-body =
+    "{" , raw-asm-text , "}" ;
 ```
 
 ## Declarators

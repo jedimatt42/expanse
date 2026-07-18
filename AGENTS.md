@@ -86,19 +86,19 @@ Key package boundaries:
 
 ## Language Scope
 
-**Included:** `int`/`char`/`bool`/`void`/`double`, pointers, arrays, string literals, `struct`, `union`, `enum`, `typedef`, `funcptr`, `handle`, `if`/`else`/`while`/`for`/`return`/`break`/`continue`/`switch`/`case`/`default`, unary/binary arithmetic, comparisons, function calls (direct and indirect), compound assignments (`+=`, `-=`, etc.), `&&`/`||`, `++`/`--` (pre/post increment and decrement), `sizeof`, casts, FC API imports (auto-generated, no `extern` keyword needed).
+**Included:** `int`/`char`/`bool`/`void`/`double`, pointers, arrays, string literals, `struct`, `union`, `enum`, `typedef`, `funcptr`, `handle`, `if`/`else`/`while`/`for`/`return`/`break`/`continue`/`switch`/`case`/`default`, unary/binary arithmetic, comparisons, function calls (direct and indirect), compound assignments (`+=`, `-=`, etc.), `&&`/`||`, `++`/`--` (pre/post increment and decrement), `sizeof`, casts, FC API imports (auto-generated, no `extern` keyword needed), `@bank(N)` bank-forcing attribute, `@asm` raw-TMS9900-assembly body attribute (composables in either order).
 
 ## Test Structure
 
 Tests are per-package under `src/test/java/com/jedimatt42/expanse/`:
 - `lexer/LexerTest`, `parser/ParserTest`, `sema/SemanticAnalyzerTest` — front-end stages
 - `ir/IrLoweringTest` — AST-to-IR lowering
-- `backend/tms9900/Tms9900CodeGeneratorTest`, `Tms9900AssemblerTest`, `AsmTest` — backend
+- `backend/tms9900/Tms9900CodeGeneratorTest`, `Tms9900AssemblerTest`, `AsmTest`, `AsmTextParserTest` — backend
 - `pack/ExecutablePackerTest` — image packing
 - `cli/CompilerCliTest` — CLI integration
 - `CompilerPipelineTest` — end-to-end pipeline
 
-`examples/hello.xfc` is the primary smoke-test source.
+`examples/hello.xfc` is the primary smoke-test source; `examples/asm.xfc` demonstrates `@asm`.
 
 ## Key Docs
 

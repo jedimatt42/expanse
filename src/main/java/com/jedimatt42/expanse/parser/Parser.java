@@ -110,6 +110,7 @@ public final class Parser {
             return parseAggregateDefinition();
         }
 
+        Annotations annotations = parseAnnotations();
         Token start = peek();
         TypeName type = parseTypeName();
         int pointerDepth = parsePointerDepth();
@@ -120,10 +121,18 @@ public final class Parser {
             List<Parameter> parameters = parseParameterList();
             expectSymbol(")", "expected ')' after parameter list");
             if (matchSymbol("{")) {
+                if (annotations.asm()) {
+                    String asmText = captureAsmBody(previous());
+                    return at(new FunctionDefinition(type, name, pointerDepth, parameters, annotations.bankId(), asmText, null), nameToken);
+                }
                 CompoundStatement body = parseBodyWithRecovery(errors);
-                return at(new FunctionDefinition(type, name, pointerDepth, parameters, null, body), nameToken);
+                return at(new FunctionDefinition(type, name, pointerDepth, parameters, annotations.bankId(), null, body), nameToken);
             }
             throw error(peek(), "function declaration without body is not supported");
+        }
+
+        if (annotations.bankId() != null || annotations.asm()) {
+            throw error(nameToken, "@bank/@asm are only valid on function definitions");
         }
 
         List<InitDeclarator> declarators = new ArrayList<>();
@@ -198,17 +207,7 @@ public final class Parser {
             return parseAggregateDefinition();
         }
 
-        Integer bankId = null;
-        if (matchSymbol("@")) {
-            Token bankToken = expectIdentifier("expected 'bank' after '@'");
-            if (!bankToken.lexeme().equals("bank")) {
-                throw error(bankToken, "expected 'bank' after '@'");
-            }
-            expectSymbol("(", "expected '(' after bank ID");
-            Token idToken = expect(TokenType.INTEGER, "expected integer bank ID");
-            bankId = Integer.parseInt(idToken.lexeme());
-            expectSymbol(")", "expected ')' after bank ID");
-        }
+        Annotations annotations = parseAnnotations();
 
         Token start = peek();
         TypeName type = parseTypeName();
@@ -221,15 +220,19 @@ public final class Parser {
             expectSymbol(")", "expected ')' after parameter list");
 
             if (matchSymbol("{")) {
+                if (annotations.asm()) {
+                    String asmText = captureAsmBody(previous());
+                    return at(new FunctionDefinition(type, name, pointerDepth, parameters, annotations.bankId(), asmText, null), nameToken);
+                }
                 CompoundStatement body = parseCompoundStatementAfterOpenBrace();
-                return at(new FunctionDefinition(type, name, pointerDepth, parameters, bankId, body), nameToken);
+                return at(new FunctionDefinition(type, name, pointerDepth, parameters, annotations.bankId(), null, body), nameToken);
             }
 
             throw error(peek(), "function declaration without body is not supported");
         }
 
-        if (bankId != null) {
-            throw error(nameToken, "@bank is only valid on function definitions");
+        if (annotations.bankId() != null || annotations.asm()) {
+            throw error(nameToken, "@bank/@asm are only valid on function definitions");
         }
 
         List<InitDeclarator> declarators = new ArrayList<>();
@@ -239,6 +242,63 @@ public final class Parser {
         }
         expectSymbol(";", "expected ';' after global declaration");
         return at(new GlobalVariableDeclaration(at(new VariableDeclaration(type, List.copyOf(declarators)), start)), start);
+    }
+
+    private Annotations parseAnnotations() {
+        Integer bankId = null;
+        boolean asm = false;
+        boolean seenBank = false;
+        boolean seenAsm = false;
+        while (matchSymbol("@")) {
+            Token nameToken = expectIdentifier("expected annotation name after '@'");
+            String annotName = nameToken.lexeme();
+            if (annotName.equals("bank")) {
+                if (seenBank) throw error(nameToken, "@bank declared more than once");
+                seenBank = true;
+                expectSymbol("(", "expected '(' after bank ID");
+                Token idToken = expect(TokenType.INTEGER, "expected integer bank ID");
+                bankId = Integer.parseInt(idToken.lexeme());
+                expectSymbol(")", "expected ')' after bank ID");
+            } else if (annotName.equals("asm")) {
+                if (seenAsm) throw error(nameToken, "@asm declared more than once");
+                seenAsm = true;
+                asm = true;
+            } else {
+                throw error(nameToken, "unknown annotation '@" + annotName + "'");
+            }
+        }
+        return new Annotations(bankId, asm);
+    }
+
+    /** Captures raw source text between matching braces after `openBrace` was consumed.
+     *  Mirrors the technique used by {@link #parsePatternInitializer()}: read directly
+     *  from the source content character by character, then fast-forward the token
+     *  cursor past the matching close brace. */
+    private String captureAsmBody(Token openBrace) {
+        String content = openBrace.source().content();
+        int braceDepth = 1;
+        int cursor = openBrace.offset() + 1;
+        while (cursor < content.length() && braceDepth > 0) {
+            char c = content.charAt(cursor);
+            if (c == '{') braceDepth++;
+            else if (c == '}') braceDepth--;
+            cursor++;
+        }
+        if (braceDepth > 0) {
+            throw error(openBrace, "unterminated @asm body");
+        }
+        String body = content.substring(openBrace.offset() + 1, cursor - 1);
+
+        while (!isAtEnd() && !(peek().type() == TokenType.SYMBOL && peek().lexeme().equals("}"))) {
+            advance();
+        }
+        if (!isAtEnd()) {
+            advance();
+        }
+        return body;
+    }
+
+    private record Annotations(Integer bankId, boolean asm) {
     }
 
     private TypedefDeclaration parseTypedefDeclaration() {

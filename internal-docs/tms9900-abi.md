@@ -88,6 +88,19 @@ These rules are the starting point for version 1 generated code.
 - The frame pointer (R9) is callee-saved in GCC convention so no save/restore is needed around FC API dispatch. R0-R8 are caller-saved and may be clobbered — the compiler uses R8 as a scratch register and does not rely on it across the call boundary. R12-R15 need not be preserved: they are callee-saved registers in GCC convention and FCMD's BLWP usage always restores via RTWP.
 - For `handle`-typed arguments, the compiler calls `__deref_handle` (dispatch at `0x2036`) on each handle during the argument push sequence and passes the resident 16-bit data address instead of the handle struct address. A compile-time error is raised if a single FC API call receives more than 2 `handle` arguments, enforced by the 2-slot SAMS heap LRU limit (heap windows at `0xE000` and `0xF000`). Non-handle arguments are passed normally.
 
+### `@asm`-Bodied Functions
+
+A function declared with the `@asm` attribute carries a raw TMS9900 assembly body that the compiler emits verbatim. The compiler performs **no** prologue or epilogue around an `@asm` body: the body is fully self-contained, including its own return sequence (typically `B *R11`). Argument passing and return-value rules are identical to the standard ABI but the body is responsible for preserving any callee-saved registers it uses (R9 frame pointer, R12-R15) if it intends to call back into compiled Expanse code that relies on them. The link register R11 must be saved by the `@asm` body itself if it issues any `BL` call — otherwise the original return address is clobbered and the trailing `B *R11` would jump back into the called function instead of returning to the caller.
+
+- **Arguments**: arrive in `R1..R7` in declaration order (`R8` is reserved for FC API dispatch only). Pointer arguments are native 16-bit addresses; scalar `int`/`char`/`bool` arguments are 16-bit values (byte-typed parameters occupy a full word).
+- **Parameter-name aliases**: a bare identifier matching a declared parameter name resolves to that parameter's incoming argument register (`R(1 + N)` where `N` is the zero-based parameter index). Other bare identifiers are errors.
+- **Return value**: for non-`void` functions the return value lives in `R1` (the standard return register). The caller reads `R1` immediately after the call; the `@asm` body must set `R1` before its return branch.
+- **Symbol references**: `@name` references globals, function entry points, and string-literal symbols. They are resolved at finalize time via the same `symbolAddresses` mechanism as compiled code, so cross-bank `BL @target` calls are automatically rewritten to trampoline stubs when the target lives in a different SAMS bank.
+- **Local control flow**: named labels (`name:`) and branches (`jmp name`, `jeq name`, …) are supported. Label references resolve to relative branches within the function and are automatically expanded to long-form `B @target` sequences by `FunctionBuilder.finalize` when the displacement exceeds ±127 words.
+- **Composability**: `@asm` and `@bank(N)` may be combined on the same function in any order, e.g. `@bank(2) @asm int f(int x) { ... }` or `@asm @bank(2) int f(int x) { ... }`. The bank annotation controls SAMS placement; the asm annotation controls body lowering. They are independent.
+
+An `@asm` function still undergoes semantic signature checking (parameter count and types must be consistent with the function's declared type, callers are type-checked), but the body text is not analyzed by `SemanticAnalyzer` and is not subject to IR-level constant folding/propagation. Asm-body errors surface at codegen time as `CompilerDiagnosticException`s carrying the function's `SourceLocation` and the offending line number.
+
 ## Unresolved ABI Questions
 
 - 32-bit register-resident values should use adjacent registers when this feature is added.

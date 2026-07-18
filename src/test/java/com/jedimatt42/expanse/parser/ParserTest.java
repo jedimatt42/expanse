@@ -2,6 +2,8 @@ package com.jedimatt42.expanse.parser;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -466,6 +468,44 @@ class ParserTest {
         CaseStatement caseStmt = assertInstanceOf(CaseStatement.class, body.statements().get(0));
         IdentifierExpression caseValue = assertInstanceOf(IdentifierExpression.class, caseStmt.value());
         assertEquals("RED", caseValue.name());
+    }
+
+    @Test
+    void parsesAsmAnnotationAndCapturesRawBody() {
+        TranslationUnit unit = parse("@asm int add(int a, int b) { A R2, R1 ; add b into a\n B *R11\n }");
+
+        FunctionDefinition function = assertInstanceOf(FunctionDefinition.class, unit.declarations().get(0));
+        assertEquals("add", function.name());
+        assertEquals(2, function.parameters().size());
+        assertNull(function.body(), "@asm function should not have a structured body");
+        assertNotNull(function.asmText(), "@asm function should carry raw asm text");
+        assertTrue(function.asmText().contains("A R2, R1"), "asm text should include the A instruction");
+        assertTrue(function.asmText().contains("B *R11"), "asm text should include the B return");
+        assertNull(function.bankId(), "no @bank annotation should yield null bankId");
+    }
+
+    @Test
+    void parsesAsmAndBankAnnotationsInEitherOrder() {
+        TranslationUnit asmFirst = parse("@asm @bank(2) void helper() { B *R11 }");
+        TranslationUnit bankFirst = parse("@bank(2) @asm void helper() { B *R11 }");
+
+        for (TranslationUnit unit : new TranslationUnit[]{ asmFirst, bankFirst }) {
+            FunctionDefinition function = assertInstanceOf(FunctionDefinition.class, unit.declarations().get(0));
+            assertEquals("helper", function.name());
+            assertEquals(2, function.bankId(), "@bank(2) should be applied");
+            assertNotNull(function.asmText(), "@asm text should be applied");
+            assertNull(function.body(), "body should be null in favor of asmText");
+        }
+    }
+
+    @Test
+    void rejectsAsmAnnotationOnGlobalVariable() {
+        assertThrows(ParserException.class, () -> parse("@asm int counter;"));
+    }
+
+    @Test
+    void rejectsUnknownAnnotation() {
+        assertThrows(ParserException.class, () -> parse("@bond(1) void f() { }"));
     }
 
     private TranslationUnit parse(String source) {

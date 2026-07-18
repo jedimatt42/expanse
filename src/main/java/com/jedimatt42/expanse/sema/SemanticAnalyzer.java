@@ -739,7 +739,9 @@ public final class SemanticAnalyzer {
             declareLocal(parameter.declarator().name(), parameterType, false);
         }
 
-        analyzeCompoundStatement(definition.body(), false, null);
+        if (definition.asmText() == null) {
+            analyzeCompoundStatement(definition.body(), false, null);
+        }
 
         popScope();
         currentFunction = null;

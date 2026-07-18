@@ -744,6 +744,9 @@ public final class Tms9900CodeGenerator {
         LiteralPool literalPool
     ) {
         Set<Integer> pages = new LinkedHashSet<>();
+        if (function.body() == null) {
+            return pages;
+        }
         DataPageScanVisitor visitor = new DataPageScanVisitor(symbolDataPages, literalPool, pages);
         visitor.scanBlock(function.body());
         return pages;
@@ -1122,9 +1125,46 @@ public final class Tms9900CodeGenerator {
         }
 
         FunctionBuilder builder = new FunctionBuilder(function.name(), function.parameters().size(), function.locals().size(), function.location());
+        if (function.asmText() != null) {
+            emitAsmBody(builder, function);
+            return builder;
+        }
         FunctionEmitter emitter = new FunctionEmitter(function, builder, importsByName, functionsByName, globalsByName, symbolDataPages, pageInfo, adapterAddrs);
         emitter.emitFunction();
         return builder;
+    }
+
+    /** Emits a @asm-annotated function body verbatim. No prologue, no epilogue;
+     *  the body is fully responsible for setting up its frame and returning
+     *  (typically via {@code B *R11}). Parameter names become aliases for the
+     *  incoming argument registers (R1..R7 in declaration order). Symbols
+     *  referenced via {@code @name} resolve to globals / functions / literals
+     *  through the existing FunctionBuilder patch machinery at finalize time. */
+    private void emitAsmBody(FunctionBuilder builder, FunctionIr function) {
+        List<String> paramNames = new ArrayList<>();
+        for (ParameterIr p : function.parameters()) {
+            paramNames.add(p.name());
+        }
+        Map<String, Label> labels = new LinkedHashMap<>();
+        AsmTextParser.LabelAllocator allocator = name -> asmLabel(builder, labels, name).id();
+        List<AsmTextParser.ParsedItem> items = AsmTextParser.parse(function.asmText(), paramNames, allocator, function.location());
+        for (AsmTextParser.ParsedItem item : items) {
+            if (item.definedLabel() != null) {
+                builder.mark(asmLabel(builder, labels, item.definedLabel()));
+            }
+            if (item.statement() != null) {
+                builder.emit(item.statement(), null);
+            }
+        }
+    }
+
+    private static Label asmLabel(FunctionBuilder builder, Map<String, Label> labels, String name) {
+        Label lbl = labels.get(name);
+        if (lbl == null) {
+            lbl = builder.label();
+            labels.put(name, lbl);
+        }
+        return lbl;
     }
 
     private Map<String, int[]> collectFloatLiterals(ModuleIr module) {
