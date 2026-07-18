@@ -475,6 +475,14 @@ The compiler should also be able to run as a Language Server Protocol server for
 
 ## Change Log
 
+### 2026-07-18
+
+  - **CLI: `--quiet` option added.** Suppresses banner, output path messages, and function/import summary for automated builds.
+
+    **Changes:** Added `quiet` boolean in `CompilerCli.compile()`, `--quiet` argument parsing case, conditional guards around `Version.printBanner()`, output-path messages, and summary lines.
+
+    **Files:** `CompilerCli.java`, `AGENTS.md`.
+
 ### 2026-06-25
 
   - **Phase 17: executable Language Server Protocol mode implemented.** Added `expanse --lsp`, which starts a stdio LSP server without requiring `--output`, printing the banner, writing binaries, or producing dumps.

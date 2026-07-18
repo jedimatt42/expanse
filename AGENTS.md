@@ -42,7 +42,7 @@ Do NOT edit ordinals by hand — use the script.
 ## CLI Usage
 
 ```sh
-expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--bank <function>:<bankId>]...
+expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--quiet] [--bank <function>:<bankId>]...
 expanse --version
 expanse --help
 ```

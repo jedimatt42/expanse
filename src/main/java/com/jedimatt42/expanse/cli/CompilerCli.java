@@ -59,6 +59,7 @@ public final class CompilerCli {
         Path dumpPath = null;
         boolean rawMode = false;
         boolean notScreenSafe = false;
+        boolean quiet = false;
         List<Path> sourcePaths = new ArrayList<>();
 
         for (int i = 0; i < args.length; i++) {
@@ -81,6 +82,8 @@ public final class CompilerCli {
                 rawMode = true;
             } else if (arg.equals("--not-screen-safe")) {
                 notScreenSafe = true;
+            } else if (arg.equals("--quiet")) {
+                quiet = true;
             } else if (arg.startsWith("--")) {
                 error.println("error: unexpected argument " + arg);
                 printUsage();
@@ -102,7 +105,9 @@ public final class CompilerCli {
             return 1;
         }
 
-        Version.printBanner();
+        if (!quiet) {
+            Version.printBanner();
+        }
 
         try {
             List<SourceFile> sources = new ArrayList<>();
@@ -119,20 +124,22 @@ public final class CompilerCli {
             Files.createDirectories(parentOrCurrent(programPath));
             if (rawMode) {
                 Files.write(programPath, artifacts.executableImage().bytes());
-                output.println("wrote raw image: " + programPath);
+                if (!quiet) output.println("wrote raw image: " + programPath);
             } else {
                 Files.write(programPath, artifacts.tifilesProgram());
-                output.println("wrote program: " + programPath);
+                if (!quiet) output.println("wrote program: " + programPath);
             }
 
             if (dumpPath != null) {
                 Files.createDirectories(parentOrCurrent(dumpPath));
                 Files.writeString(dumpPath, new Tms9900ModuleDumper().dump(artifacts.nativeModule()));
-                output.println("wrote dump: " + dumpPath);
+                if (!quiet) output.println("wrote dump: " + dumpPath);
             }
 
-            output.println("functions: " + artifacts.nativeModule().functions().size());
-            output.println("imports: " + artifacts.nativeModule().imports().size());
+            if (!quiet) {
+                output.println("functions: " + artifacts.nativeModule().functions().size());
+                output.println("imports: " + artifacts.nativeModule().imports().size());
+            }
             return 0;
         } catch (IOException exception) {
             error.println("I/O error: " + exception.getMessage());
@@ -174,6 +181,7 @@ public final class CompilerCli {
         output.println("  --raw                       Write raw executable instead of TIFILES PROGRAM");
         output.println("  --dump <dumpfile>           Write disassembly dump to file");
         output.println("  --not-screen-safe           Mark program as not screen-safe (default: screen-safe)");
+        output.println("  --quiet                     Suppress banner and summary output for automated builds");
         output.println("  --lsp                       Run as a Language Server Protocol server over stdio");
         output.println("  --version, -V               Print version and exit");
         output.println("  --help, -h                  Print this help and exit");
