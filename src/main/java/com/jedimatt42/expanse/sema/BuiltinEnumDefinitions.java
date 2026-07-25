@@ -104,6 +104,12 @@ public final class BuiltinEnumDefinitions {
             c("VDP_ST_5SP", 0x40),
             c("VDP_ST_COINC", 0x20),
             c("VDP_ST_MASK", 0x1F)
+        )),
+        new EnumDefinition("VDP_SCREENMODE", List.of(
+            c("VDP_SCREENMODE_GRAPHICS", 0),
+            c("VDP_SCREENMODE_TEXT", 1),
+            c("VDP_SCREENMODE_TEXT80", 2),
+            c("VDP_SCREENMODE_TEXT80X30", 3)
         ))
     );
 

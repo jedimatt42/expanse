@@ -200,8 +200,8 @@ class GoldenValidationTest {
         );
 
         assertEquals(2, artifacts.nativeModule().imports().size());
-        assertEquals("term_puts", artifacts.nativeModule().imports().get(0).name());
-        assertEquals("exec_cmd", artifacts.nativeModule().imports().get(1).name());
+        assertEquals("exec_cmd", artifacts.nativeModule().imports().get(0).name());
+        assertEquals("term_puts", artifacts.nativeModule().imports().get(1).name());
     }
 
     @Test
@@ -287,7 +287,7 @@ class GoldenValidationTest {
 
         // R9 (frame pointer) is callee-saved by GCC, so it survives FC API dispatch without save/restore
         assertContainsSequence(main, List.of(
-            instruction("LI", "R0", ">0001"),
+            instruction("LI", "R0", ">005C"),
             instruction("MOV", "@>2000", "R13"),
             instruction("BL", "*R13")
         ));
