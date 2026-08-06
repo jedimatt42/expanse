@@ -1,4 +1,3 @@
 package com.jedimatt42.expanse.ast;
 
-public record BooleanLiteralExpression(boolean value) implements Expression {
-}
+public record BooleanLiteralExpression(boolean value) implements Expression {}

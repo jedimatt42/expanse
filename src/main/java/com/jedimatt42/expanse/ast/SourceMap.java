@@ -5,19 +5,19 @@ import java.util.IdentityHashMap;
 import java.util.Map;
 
 public final class SourceMap {
-    private static final SourceMap EMPTY = new SourceMap(Map.of());
+  private static final SourceMap EMPTY = new SourceMap(Map.of());
 
-    private final IdentityHashMap<Object, SourceLocation> locations;
+  private final IdentityHashMap<Object, SourceLocation> locations;
 
-    public SourceMap(Map<Object, SourceLocation> locations) {
-        this.locations = new IdentityHashMap<>(locations);
-    }
+  public SourceMap(Map<Object, SourceLocation> locations) {
+    this.locations = new IdentityHashMap<>(locations);
+  }
 
-    public static SourceMap empty() {
-        return EMPTY;
-    }
+  public static SourceMap empty() {
+    return EMPTY;
+  }
 
-    public SourceLocation location(Object node) {
-        return locations.get(node);
-    }
+  public SourceLocation location(Object node) {
+    return locations.get(node);
+  }
 }

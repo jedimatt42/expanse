@@ -1,4 +1,3 @@
 package com.jedimatt42.expanse.ast;
 
-public record IdentifierExpression(String name) implements Expression {
-}
+public record IdentifierExpression(String name) implements Expression {}

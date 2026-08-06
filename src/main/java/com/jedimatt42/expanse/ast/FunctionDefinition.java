@@ -9,6 +9,5 @@ public record FunctionDefinition(
     List<Parameter> parameters,
     Integer bankId,
     String asmText,
-    CompoundStatement body
-) implements ExternalDeclaration {
-}
+    CompoundStatement body)
+    implements ExternalDeclaration {}

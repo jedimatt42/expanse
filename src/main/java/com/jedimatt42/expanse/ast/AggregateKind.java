@@ -1,13 +1,13 @@
 package com.jedimatt42.expanse.ast;
 
 public enum AggregateKind {
-    STRUCT,
-    UNION;
+  STRUCT,
+  UNION;
 
-    public String keyword() {
-        return switch (this) {
-            case STRUCT -> "struct";
-            case UNION -> "union";
-        };
-    }
+  public String keyword() {
+    return switch (this) {
+      case STRUCT -> "struct";
+      case UNION -> "union";
+    };
+  }
 }
