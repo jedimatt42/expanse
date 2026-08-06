@@ -24,11 +24,17 @@ function name and is always required.
 
 | Function                 | Signature                                              | Description                                         |
 | ------------------------ | ------------------------------------------------------ | --------------------------------------------------- |
+| `term_cls`               | `void term_cls()`                                      | Clear the terminal screen                           |
+| `term_drop_down`         | `void term_drop_down(int linecount)`                   | Display a drop-down menu with the given line count  |
+| `term_gets`              | `void term_gets(char* buf, int maxlen, int echo)`      | Read a line from the keyboard                       |
+| `term_gotoxy`            | `void term_gotoxy(int x, int y)`                       | Position the cursor at (x, y)                       |
+| `term_kscan`             | `int term_kscan(int mode)`                             | Keyboard scan, returns key code                     |
 | `term_putc`              | `void term_putc(int c)`                                | Write a single character to the terminal            |
 | `term_puts`              | `void term_puts(char* s)`                              | Write a null-terminated string                      |
-| `term_gets`              | `void term_gets(char* buf, int maxlen, int echo)`      | Read a line from the keyboard                       |
-| `term_kscan`             | `int term_kscan(int mode)`                             | Keyboard scan, returns key code                     |
+| `term_set_bg_color`      | `int term_set_bg_color(int color)`                     | Set background color (returns previous color)       |
+| `term_set_border_color`  | `int term_set_border_color(int color)`                 | Set border color (returns previous color)           |
 | `term_set_identify_hook` | `void term_set_identify_hook(funcptr<void(int)> hook)` | Set callback invoked during terminal identification |
+| `term_set_text_color`    | `int term_set_text_color(int color)`                   | Set text color (returns previous color)             |
 
 ### SAMS Memory
 
@@ -202,16 +208,6 @@ in the Data and Memory documentation.
 | `vdp_status`            | `char vdp_status()`                          | Read the VDP status register (0x8802) |
 | `vdp_write_bytes`       | `void vdp_write_bytes(char* src, int count)` | Write multiple bytes to VDP VRAM      |
 | `vdp_read_bytes`        | `void vdp_read_bytes(char* dst, int count)`  | Read multiple bytes from VDP VRAM     |
-
-### UI
-
-| Function       | Signature                  | Description          |
-| -------------- | -------------------------- | -------------------- |
-| `ui_drop_down` | `void ui_drop_down(int)`   | Drop-down menu       |
-| `ui_gotoxy`    | `void ui_gotoxy(int, int)` | Position cursor      |
-| `color_text`   | `int color_text(int)`      | Set text color       |
-| `color_bg`     | `int color_bg(int)`        | Set background color |
-| `color_border` | `int color_border(int)`    | Set border color     |
 
 ### Speech
 
