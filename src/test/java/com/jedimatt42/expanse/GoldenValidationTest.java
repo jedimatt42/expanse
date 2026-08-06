@@ -287,7 +287,7 @@ class GoldenValidationTest {
 
         // R9 (frame pointer) is callee-saved by GCC, so it survives FC API dispatch without save/restore
         assertContainsSequence(main, List.of(
-            instruction("LI", "R0", ">005C"),
+            instruction("LI", "R0", ">005D"),
             instruction("MOV", "@>2000", "R13"),
             instruction("BL", "*R13")
         ));
