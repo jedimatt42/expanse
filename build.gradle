@@ -2,6 +2,7 @@ plugins {
     id 'java'
     id 'application'
     id 'org.graalvm.buildtools.native' version '0.10.6'
+    id 'org.owasp.dependencycheck' version '12.2.2'
 }
 
 group = 'com.jedimatt42'
@@ -74,11 +75,24 @@ tasks.named('assemble') {
 }
 
 dependencies {
-    implementation 'com.google.code.gson:gson:2.11.0'
+    implementation 'com.google.code.gson:gson:2.14.0'
 
     testImplementation platform('org.junit:junit-bom:5.10.2')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+dependencyCheck {
+    failBuildOnCVSS = 7.0f
+    formats = ['HTML', 'JSON']
+    analyzers {
+        assemblyEnabled = false
+    }
+    nvd {
+        apiKey = findProperty('nvd-api-key') ?: ''
+    }
+    analyzers.ossIndex.username = findProperty('oss-token') ?: ''
+    analyzers.ossIndex.password = findProperty('oss-token') ?: ''
 }
 
 def exampleSources = fileTree(dir: 'examples', include: '*.xfc')
