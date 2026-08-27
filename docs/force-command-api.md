@@ -82,12 +82,13 @@ in the Data and Memory documentation.
 | Function   | Signature                 | Description                           |
 | ---------- | ------------------------- | ------------------------------------- |
 | `exec_cmd` | `int exec_cmd(char* cmd)` | Execute a Force Command shell command |
+| `fc_exit`  | `void fc_exit(int status)` | Exit to Force Command                |
 
 ### DSR / File I/O
 
 | Function         | Signature                                                                                                               | Description               |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| `dsr_ea5_load`   | `int dsr_ea5_load(struct DeviceServiceRoutine*, char*)`                                                                 | Load EA5 program from DSR |
+| `dsr_ea5_load`   | `void dsr_ea5_load(struct DeviceServiceRoutine*, char*)`                                                               | Load EA5 program from DSR |
 | `dsr_find`       | `struct DeviceServiceRoutine* dsr_find(char* name, int unit)`                                                           | Find a DSR                |
 | `dsr_open`       | `int dsr_open(struct DeviceServiceRoutine*, struct PAB*, char*, int, int)`                                              | Open a file               |
 | `dsr_close`      | `int dsr_close(struct DeviceServiceRoutine*, struct PAB*)`                                                              | Close a file              |
@@ -120,7 +121,7 @@ in the Data and Memory documentation.
 | `lvl2_rendir`       | `int lvl2_rendir(int, int, char*, char*)`                    | Rename directory        |
 | `lvl2_sector_read`  | `int lvl2_sector_read(int, int, int, char*)`                 | Read raw sector         |
 | `lvl2_sector_write` | `int lvl2_sector_write(int, int, int, char*)`                | Write raw sector        |
-| `lvl2_format`       | `int lvl2_format(int, int, int, int, int, int)`              | Format a device         |
+| `lvl2_format`       | `int lvl2_format(int, int, int, int, int)`                    | Format a device         |
 
 ### Networking
 
@@ -242,6 +243,74 @@ constants to select a mode, and `gfx_get_info` to query the active display.
 
 Graphics functions return `GFX_OK` on success or a `GFX_ERR_*` status code.
 
+### Text User Interface
+
+| Function                  | Signature                                      | Description                    |
+| ------------------------- | ---------------------------------------------- | ------------------------------ |
+| `tui_box`                 | `void tui_box(int, int, int, int)`             | Draw a box                     |
+| `tui_box_title`            | `void tui_box_title(int, int, int, int, char*)`| Draw a titled box              |
+| `tui_button_create`        | `handle tui_button_create(handle, int, int, int, char*)` | Create a button           |
+| `tui_button_set_label`     | `void tui_button_set_label(handle, char*)`     | Set button label               |
+| `tui_checkbox_create`      | `handle tui_checkbox_create(handle, int, int, char*)` | Create a checkbox          |
+| `tui_checkbox_get`         | `int tui_checkbox_get(handle)`                 | Read checkbox state            |
+| `tui_checkbox_set`         | `void tui_checkbox_set(handle, int)`          | Set checkbox state             |
+| `tui_confirm_box`          | `int tui_confirm_box(char*, char*)`            | Show confirmation dialog      |
+| `tui_dispatch_event`       | `int tui_dispatch_event(handle)`              | Dispatch an event             |
+| `tui_done`                 | `void tui_done()`                              | Shut down the TUI             |
+| `tui_fill`                 | `void tui_fill(int, int, int, int, int)`      | Fill a region                 |
+| `tui_get_event`            | `int tui_get_event(handle)`                    | Get the next event            |
+| `tui_get_focus`            | `handle tui_get_focus()`                       | Get focused widget            |
+| `tui_gotoxy`               | `void tui_gotoxy(int, int)`                    | Position the TUI cursor       |
+| `tui_has_color`            | `int tui_has_color()`                          | Check color support           |
+| `tui_hline`                | `void tui_hline(int, int, int)`               | Draw a horizontal line        |
+| `tui_init`                 | `int tui_init(handle, int)`                    | Initialize the TUI            |
+| `tui_input_box`             | `int tui_input_box(char*, char*, char*, int)` | Show an input dialog          |
+| `tui_label_create`          | `handle tui_label_create(handle, int, int, char*)` | Create a label             |
+| `tui_label_set_text`        | `void tui_label_set_text(handle, char*)`      | Set label text                |
+| `tui_list_add`              | `int tui_list_add(handle, char*)`              | Add a list item               |
+| `tui_list_clear`            | `void tui_list_clear(handle)`                  | Clear a list                  |
+| `tui_list_count`            | `int tui_list_count(handle)`                   | Count list items              |
+| `tui_list_create`           | `handle tui_list_create(handle, int, int, int, int)` | Create a list            |
+| `tui_list_get_selected`     | `int tui_list_get_selected(handle)`            | Get selected list item        |
+| `tui_list_insert`           | `int tui_list_insert(handle, int, char*)`      | Insert a list item            |
+| `tui_list_remove`           | `void tui_list_remove(handle, int)`            | Remove a list item            |
+| `tui_list_set_selected`     | `void tui_list_set_selected(handle, int)`     | Select a list item            |
+| `tui_menu_create`           | `handle tui_menu_create(int, int, handle, int)` | Create a menu              |
+| `tui_menu_destroy`          | `void tui_menu_destroy(handle)`                | Destroy a menu                |
+| `tui_menu_get_selected`     | `int tui_menu_get_selected(handle)`           | Get selected menu item        |
+| `tui_message_box`           | `int tui_message_box(char*, char*)`            | Show a message dialog         |
+| `tui_progressbar_create`    | `handle tui_progressbar_create(handle, int, int, int)` | Create a progress bar   |
+| `tui_progressbar_set`       | `void tui_progressbar_set(handle, int)`       | Set progress value            |
+| `tui_putc`                  | `void tui_putc(int)`                           | Write a character             |
+| `tui_puts`                  | `void tui_puts(char*)`                         | Write a string                |
+| `tui_screen_height`         | `int tui_screen_height()`                      | Get screen height             |
+| `tui_screen_width`          | `int tui_screen_width()`                       | Get screen width              |
+| `tui_set_color`             | `void tui_set_color(int, int)`                | Set foreground/background     |
+| `tui_set_focus`             | `void tui_set_focus(handle)`                   | Focus a widget                |
+| `tui_textfield_create`      | `handle tui_textfield_create(handle, int, int, int)` | Create a text field       |
+| `tui_textfield_get`         | `char* tui_textfield_get(handle)`              | Get text field contents       |
+| `tui_textfield_set`         | `void tui_textfield_set(handle, char*)`       | Set text field contents       |
+| `tui_textfield_set_cursor`  | `void tui_textfield_set_cursor(handle, int)`  | Set text cursor position      |
+| `tui_vline`                 | `void tui_vline(int, int, int)`               | Draw a vertical line          |
+| `tui_widget_destroy`        | `void tui_widget_destroy(handle)`             | Destroy a widget              |
+| `tui_widget_disable`        | `void tui_widget_disable(handle)`             | Disable a widget              |
+| `tui_widget_enable`         | `void tui_widget_enable(handle)`              | Enable a widget               |
+| `tui_widget_focus`          | `void tui_widget_focus(handle)`               | Focus a widget                |
+| `tui_widget_hide`           | `void tui_widget_hide(handle)`                | Hide a widget                 |
+| `tui_widget_show`           | `void tui_widget_show(handle)`                | Show a widget                 |
+| `tui_win_close`             | `void tui_win_close(handle)`                  | Close a window                |
+| `tui_win_gotoxy`            | `void tui_win_gotoxy(handle, int, int)`       | Position within a window     |
+| `tui_win_move`              | `void tui_win_move(handle, int, int)`        | Move a window                |
+| `tui_win_open`              | `handle tui_win_open(int, int, int, int)`     | Open a window                |
+| `tui_win_printf`            | `void tui_win_printf(handle, char*)`          | Print formatted text         |
+| `tui_win_putc`              | `void tui_win_putc(handle, int)`              | Write to a window            |
+| `tui_win_puts`              | `void tui_win_puts(handle, char*)`            | Write a string to a window   |
+| `tui_win_resize`            | `void tui_win_resize(handle, int, int)`      | Resize a window              |
+| `tui_win_scroll`            | `void tui_win_scroll(handle, int)`           | Scroll a window              |
+| `tui_win_set_colors`        | `void tui_win_set_colors(handle, int, int)`  | Set window colors            |
+| `tui_win_set_title`         | `void tui_win_set_title(handle, char*)`      | Set window title             |
+| `tui_win_set_border`        | `void tui_win_set_border(handle, int)`       | Set window border flags      |
+
 ### Speech
 
 | Function           | Signature                                      | Description               |
@@ -261,6 +330,7 @@ Graphics functions return `GFX_OK` on success or a `GFX_ERR_*` status code.
 | `mouse_read` | `void mouse_read(struct MouseData*)` | Read mouse state  |
 | `mouse_move` | `void mouse_move(struct MouseData*)` | Move mouse cursor |
 | `mouse_show` | `void mouse_show(struct MouseData*)` | Show mouse cursor |
+| `mouse_set_pointer` | `void mouse_set_pointer(int)`       | Set pointer shape |
 | `mouse_hide` | `void mouse_hide()`                  | Hide mouse cursor |
 
 ### Socket Buffer
