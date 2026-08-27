@@ -53,7 +53,7 @@ class Tms9900CodeGeneratorTest {
     assertContainsSequence(
         main,
         List.of(
-            instruction("LI", "R0", ">005D"),
+            instruction("LI", "R0", ">005C"),
             instruction("MOV", "@>2000", "R13"),
             instruction("BL", "*R13")));
     // frameSize=6, epilogue skips R11 restore area with AI R10, >0004.

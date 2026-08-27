@@ -266,7 +266,7 @@ class GoldenValidationTest {
     assertContainsSequence(
         main,
         List.of(
-            instruction("LI", "R0", ">005D"),
+            instruction("LI", "R0", ">005C"),
             instruction("MOV", "@>2000", "R13"),
             instruction("BL", "*R13")));
   }

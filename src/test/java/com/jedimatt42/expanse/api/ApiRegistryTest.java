@@ -21,7 +21,7 @@ class ApiRegistryTest {
   void findsKnownApiByCanonicalName() {
     ApiSymbol tputs = registry.lookup("term_puts");
     assertEquals("term_puts", tputs.name());
-    assertEquals(93, tputs.ordinal());
+    assertEquals(92, tputs.ordinal());
     assertEquals("void", tputs.returnType());
     assertEquals(List.of("char*"), tputs.parameterTypes());
     assertFalse(tputs.unsupported());

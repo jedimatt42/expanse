@@ -58,7 +58,6 @@ in the Data and Memory documentation.
 | Function           | Signature                                           | Description      |
 | ------------------ | --------------------------------------------------- | ---------------- |
 | `sys_info`         | `void sys_info(struct SystemInformation*)`          | Get system info  |
-| `sys_display_info` | `void sys_display_info(struct DisplayInformation*)` | Get display info |
 | `sys_sams_info`    | `void sys_sams_info(struct SamsInformation*)`       | Get SAMS info    |
 
 ### CRU Operations
@@ -208,6 +207,40 @@ in the Data and Memory documentation.
 | `vdp_status`            | `char vdp_status()`                          | Read the VDP status register (0x8802) |
 | `vdp_write_bytes`       | `void vdp_write_bytes(char* src, int count)` | Write multiple bytes to VDP VRAM      |
 | `vdp_read_bytes`        | `void vdp_read_bytes(char* dst, int count)`  | Read multiple bytes from VDP VRAM     |
+
+### Graphics
+
+`gfx_screen` replaces the legacy `vdp_screenmode` API. Use the `GFX_MODE_*`
+constants to select a mode, and `gfx_get_info` to query the active display.
+
+| Function               | Signature                                                        | Description                    |
+| ---------------------- | ---------------------------------------------------------------- | ------------------------------ |
+| `gfx_screen`           | `int gfx_screen(int mode, int sprite_mode, int flags)`          | Select graphics mode           |
+| `gfx_get_info`         | `int gfx_get_info(struct GfxInformation*)`                      | Query graphics capabilities    |
+| `gfx_color`            | `int gfx_color(int foreground, int background, int border)`     | Set drawing colors             |
+| `gfx_set_page`         | `int gfx_set_page(int display_page, int draw_page)`             | Select display/draw pages      |
+| `gfx_set_cursor`       | `int gfx_set_cursor(int x, int y)`                              | Set graphics cursor            |
+| `gfx_get_cursor`       | `int gfx_get_cursor(int*, int*)`                                | Read graphics cursor           |
+| `gfx_clear`            | `int gfx_clear(int color)`                                      | Clear the active drawing page  |
+| `gfx_pset`             | `int gfx_pset(int x, int y, int color, int op)`                 | Set a pixel or color cell      |
+| `gfx_preset`           | `int gfx_preset(int x, int y, int color, int op)`               | Set a pixel to background      |
+| `gfx_point`            | `int gfx_point(int x, int y, int*)`                             | Read a pixel or color cell     |
+| `gfx_line`             | `int gfx_line(int, int, int, int, int, int, int)`               | Draw a line or rectangle       |
+| `gfx_circle`           | `int gfx_circle(int, int, int, int, int, int, int, int)`        | Draw a circle or arc           |
+| `gfx_paint`             | `int gfx_paint(int, int, int, int, int)`                        | Flood-fill an area             |
+| `gfx_draw`              | `int gfx_draw(char*, int, int)`                                 | Draw vector commands           |
+| `gfx_copy`              | `int gfx_copy(int, int, int, int, int, int, int, int, int)`     | Copy a rectangle between pages |
+| `gfx_pattern_define`    | `int gfx_pattern_define(int, char*, int)`                       | Upload a tile pattern          |
+| `gfx_tile`              | `int gfx_tile(int, int, int, int)`                              | Place a tile                   |
+| `gfx_sprite_pattern`    | `int gfx_sprite_pattern(int, char*, int)`                       | Upload a sprite pattern        |
+| `gfx_sprite`            | `int gfx_sprite(int, int, int, int, int)`                       | Set a sprite                   |
+| `gfx_sprite_loc`        | `int gfx_sprite_loc(int, int, int)`                             | Move a sprite                  |
+| `gfx_sprite_hide`       | `int gfx_sprite_hide(int)`                                      | Hide a sprite                  |
+| `gfx_sprite_enable`     | `int gfx_sprite_enable(int)`                                    | Enable or disable sprites      |
+| `gfx_sprite_status`     | `int gfx_sprite_status(struct GfxSpriteStatus*)`                | Read sprite status             |
+| `gfx_palette_set`       | `int gfx_palette_set(int, int, int, int)`                       | Set a palette entry            |
+
+Graphics functions return `GFX_OK` on success or a `GFX_ERR_*` status code.
 
 ### Speech
 
@@ -442,6 +475,42 @@ struct LpcPlaybackCtx {
 
 **Size:** 4 bytes
 
+### struct GfxInformation
+
+```c
+struct GfxInformation {
+    int isPal;
+    int vdp_type;
+    int mode;
+    int width;
+    int height;
+    int physical_width;
+    int physical_height;
+    int colors;
+    int color_model;
+    int sprite_count;
+    int display_page;
+    int draw_page;
+    int page_count;
+    int capabilities;
+    int image_addr;
+    int pattern_addr;
+    int color_addr;
+    int sprite_addr;
+    int sprite_pattern_addr;
+};
+```
+
+### struct GfxSpriteStatus
+
+```c
+struct GfxSpriteStatus {
+    int collision;
+    int fifth_sprite;
+    int overflow;
+};
+```
+
 ## Predefined Enum Types
 
 The compiler pre-defines the following enum types for use with FC APIs.
@@ -530,3 +599,28 @@ Used with `vdp_status()` to interpret the VDP status register value.
 | `VDP_ST_5SP`   | 0x40  | 5 sprites-on-a-line                                       |
 | `VDP_ST_COINC` | 0x20  | Sprite coincidence                                        |
 | `VDP_ST_MASK`  | 0x1F  | Mask for the 5 bits indicating the fifth sprite on a line |
+
+### Graphics Constants
+
+The graphics API exposes mode, sprite, operation, capability, color-model, and
+status constants as built-ins. The most commonly used values are:
+
+| Constant | Value |
+| -------- | ----- |
+| `GFX_MODE_GRAPHICS1` | 0 |
+| `GFX_MODE_TEXT40` | 1 |
+| `GFX_MODE_GRAPHICS2` / `GFX_MODE_BITMAP` | 2 |
+| `GFX_MODE_MULTICOLOR` | 3 |
+| `GFX_MODE_GRAPHICS3` through `GFX_MODE_F18A_TEXT80X30` | 4 through 13 |
+| `GFX_SCREEN_INTERLACED` | 0x0001 |
+| `GFX_SPRITE_8X8` | 0 |
+| `GFX_SPRITE_8X8_MAG` | 1 |
+| `GFX_SPRITE_16X16` | 2 |
+| `GFX_SPRITE_16X16_MAG` | 3 |
+| `GFX_OK` | 0 |
+| `GFX_ERR_INVALID` through `GFX_ERR_NO_VRAM` | -1 through -6 |
+
+Color constants range from `COLOR_TRANS` (0) through `COLOR_WHITE` (15).
+Additional built-ins include `GFX_CAP_*`, `GFX_COLOR_*`, `GFX_OP_*`,
+`GFX_LINE_*`, `GFX_COLOR_DEFAULT`, the `VDP_*` device identifiers, and the
+TUI, mouse, transport, path, and DSR constants defined by the FC SDK.

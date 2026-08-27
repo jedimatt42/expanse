@@ -17,6 +17,142 @@ public final class BuiltinEnumDefinitions {
   private static final List<EnumDefinition> DEFINITIONS =
       List.of(
           new EnumDefinition(
+              "VDP_TYPE",
+              List.of(
+                  c("VDP_F18A", 0xF18A),
+                  c("VDP_9938", 0x9938),
+                  c("VDP_9958", 0x9958),
+                  c("VDP_9918", 0x9918))),
+          new EnumDefinition(
+              "COLOR",
+              List.of(
+                  c("COLOR_TRANS", 0x00),
+                  c("COLOR_BLACK", 0x01),
+                  c("COLOR_MEDGREEN", 0x02),
+                  c("COLOR_LTGREEN", 0x03),
+                  c("COLOR_DKBLUE", 0x04),
+                  c("COLOR_LTBLUE", 0x05),
+                  c("COLOR_DKRED", 0x06),
+                  c("COLOR_CYAN", 0x07),
+                  c("COLOR_MEDRED", 0x08),
+                  c("COLOR_LTRED", 0x09),
+                  c("COLOR_DKYELLOW", 0x0A),
+                  c("COLOR_LTYELLOW", 0x0B),
+                  c("COLOR_DKGREEN", 0x0C),
+                  c("COLOR_MAGENTA", 0x0D),
+                  c("COLOR_GRAY", 0x0E),
+                  c("COLOR_WHITE", 0x0F))),
+          new EnumDefinition(
+              "GFX_MODE",
+              List.of(
+                  c("GFX_MODE_GRAPHICS1", 0),
+                  c("GFX_MODE_TEXT40", 1),
+                  c("GFX_MODE_GRAPHICS2", 2),
+                  c("GFX_MODE_BITMAP", 2),
+                  c("GFX_MODE_MULTICOLOR", 3),
+                  c("GFX_MODE_GRAPHICS3", 4),
+                  c("GFX_MODE_GRAPHICS4", 5),
+                  c("GFX_MODE_GRAPHICS5", 6),
+                  c("GFX_MODE_GRAPHICS6", 7),
+                  c("GFX_MODE_GRAPHICS7", 8),
+                  c("GFX_MODE_TEXT80", 9),
+                  c("GFX_MODE_YJK_YAE", 10),
+                  c("GFX_MODE_YJK_RGB", 11),
+                  c("GFX_MODE_YJK", 12),
+                  c("GFX_MODE_F18A_TEXT80X30", 13))),
+          new EnumDefinition(
+              "GFX_FLAGS",
+              List.of(
+                  c("GFX_SCREEN_INTERLACED", 0x0001),
+                  c("GFX_SPRITE_8X8", 0),
+                  c("GFX_SPRITE_8X8_MAG", 1),
+                  c("GFX_SPRITE_16X16", 2),
+                  c("GFX_SPRITE_16X16_MAG", 3))),
+          new EnumDefinition(
+              "GFX_RESULT",
+              List.of(
+                  c("GFX_OK", 0),
+                  c("GFX_ERR_INVALID", -1),
+                  c("GFX_ERR_UNSUPPORTED", -2),
+                  c("GFX_ERR_WRONG_MODE", -3),
+                  c("GFX_ERR_RANGE", -4),
+                  c("GFX_ERR_BUSY", -5),
+                  c("GFX_ERR_NO_VRAM", -6))),
+          new EnumDefinition(
+              "GFX_CAPABILITIES",
+              List.of(
+                  c("GFX_CAP_TEXT", 0x0001),
+                  c("GFX_CAP_TILES", 0x0002),
+                  c("GFX_CAP_PIXELS", 0x0004),
+                  c("GFX_CAP_LINES", 0x0008),
+                  c("GFX_CAP_CIRCLES", 0x0010),
+                  c("GFX_CAP_PAINT", 0x0020),
+                  c("GFX_CAP_COPY", 0x0040),
+                  c("GFX_CAP_PAGES", 0x0080),
+                  c("GFX_CAP_PALETTE", 0x0100),
+                  c("GFX_CAP_SPRITES", 0x0200),
+                  c("GFX_CAP_SPRITE_STATUS", 0x0400),
+                  c("GFX_CAP_YJK", 0x0800),
+                  c("GFX_CAP_ATTRIBUTES", 0x1000))),
+          new EnumDefinition(
+              "GFX_COLOR_MODEL",
+              List.of(
+                  c("GFX_COLOR_INDEXED", 0),
+                  c("GFX_COLOR_DIRECT", 1),
+                  c("GFX_COLOR_YJK", 2),
+                  c("GFX_COLOR_ATTRIBUTES", 3))),
+          new EnumDefinition(
+              "GFX_OPERATIONS",
+              List.of(
+                  c("GFX_OP_PSET", 0),
+                  c("GFX_OP_PRESET", 1),
+                  c("GFX_OP_AND", 2),
+                  c("GFX_OP_OR", 3),
+                  c("GFX_OP_XOR", 4),
+                  c("GFX_LINE_NORMAL", 0),
+                  c("GFX_LINE_BOX", 1),
+                  c("GFX_LINE_FILL", 2),
+                  c("GFX_COLOR_DEFAULT", -1))),
+          new EnumDefinition(
+              "DSR_TYPE",
+              List.of(
+                  c("DSR_TYPE_VARIABLE", 0x10),
+                  c("DSR_TYPE_INTERNAL", 0x08),
+                  c("DSR_TYPE_OUTPUT", 0x02),
+                  c("DSR_TYPE_INPUT", 0x04),
+                  c("DSR_TYPE_APPEND", 0x06),
+                  c("DSR_TYPE_RELATIVE", 0x01))),
+          new EnumDefinition(
+              "PATH_OPTIONS",
+              List.of(c("PR_OPTIONAL", 0), c("PR_REQUIRED", 1), c("PR_WILDCARD", 2))),
+          new EnumDefinition(
+              "MOUSE_BUTTON", List.of(c("MB_LEFT", 1), c("MB_RIGHT", 2), c("MB_MID", 4))),
+          new EnumDefinition("TRANSPORT", List.of(c("TCP", 0), c("TLS", 1))),
+          new EnumDefinition(
+              "TUI_WIDGET_TYPE",
+              List.of(
+                  c("TUI_WIDGET_BUTTON", 0),
+                  c("TUI_WIDGET_LABEL", 1),
+                  c("TUI_WIDGET_LIST", 2),
+                  c("TUI_WIDGET_TEXTFIELD", 3),
+                  c("TUI_WIDGET_CHECKBOX", 4),
+                  c("TUI_WIDGET_PROGRESSBAR", 5))),
+          new EnumDefinition(
+              "TUI_EVENT_TYPE",
+              List.of(
+                  c("TUI_EV_NONE", 0),
+                  c("TUI_EV_KEY", 1),
+                  c("TUI_EV_MOUSE_CLICK", 2),
+                  c("TUI_EV_MOUSE_MOVE", 3),
+                  c("TUI_EV_WIDGET_ACTIVATED", 4))),
+          new EnumDefinition(
+              "TUI_BORDER_FLAGS",
+              List.of(
+                  c("TUI_BF_TOP", 0x01),
+                  c("TUI_BF_BOTTOM", 0x02),
+                  c("TUI_BF_SIDES", 0x04),
+                  c("TUI_BF_ALL", 0x07))),
+          new EnumDefinition(
               "KSCAN_MODE",
               List.of(
                   new EnumConstant("KSCAN_MODE_LAST", null),
