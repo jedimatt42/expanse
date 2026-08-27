@@ -243,7 +243,52 @@ constants to select a mode, and `gfx_get_info` to query the active display.
 
 Graphics functions return `GFX_OK` on success or a `GFX_ERR_*` status code.
 
+#### Graphics Parameters and Results
+
+All graphics coordinates are logical coordinates in the active mode. `color`
+arguments use the active mode's color model; `-1` selects the current default
+where supported. `op` is one of `GFX_OP_PSET`, `GFX_OP_PRESET`, `GFX_OP_AND`,
+`GFX_OP_OR`, or `GFX_OP_XOR`.
+
+| Function | Parameters | Return value |
+| -------- | ---------- | ------------ |
+| `gfx_screen` | `mode`: `GFX_MODE_*`; `sprite_mode`: `GFX_SPRITE_*`; `flags`: mode flags | `GFX_OK`, or an unsupported/invalid error |
+| `gfx_get_info` | Pointer to a `GfxInformation` structure to fill | `GFX_OK`, or `GFX_ERR_INVALID` |
+| `gfx_color` | Foreground, background, and border colors | `GFX_OK`, or a color/mode error |
+| `gfx_set_page` | Display page and drawing page numbers | `GFX_OK`, or an unsupported/range error |
+| `gfx_set_cursor` | Logical `x` and `y` coordinates | `GFX_OK`, or `GFX_ERR_RANGE` |
+| `gfx_get_cursor` | Pointers receiving logical `x` and `y` | `GFX_OK`, or `GFX_ERR_INVALID` |
+| `gfx_clear` | Color; `-1` selects the current background | `GFX_OK`, or an invalid color/mode error |
+| `gfx_pset` / `gfx_preset` | `x`, `y`, color, and logical operation | `GFX_OK`, or a range/mode error |
+| `gfx_point` | `x`, `y`, and pointer receiving the color | `GFX_OK`, or an invalid/range/mode error |
+| `gfx_line` | Endpoints, color, line style, and operation | `GFX_OK`, or an invalid/range/mode error |
+| `gfx_circle` | Center, radius, color, start/end angles, aspect, and operation | `GFX_OK`, or an invalid/range/mode error |
+| `gfx_paint` | Start position, fill color, border color, and operation | `GFX_OK`, or an invalid/busy/mode error |
+| `gfx_draw` | Null-terminated vector command string, color, and operation | `GFX_OK`, or `GFX_ERR_INVALID` |
+| `gfx_copy` | Source/destination pages, source rectangle, destination position, and operation | `GFX_OK`, or an unsupported/range/mode error |
+| `gfx_pattern_define` | Pattern number, source data pointer, and byte count | `GFX_OK`, or an invalid/range/mode error |
+| `gfx_tile` | Tile `x,y`, pattern number, and color | `GFX_OK`, or an invalid/range/mode error |
+| `gfx_sprite_pattern` | Pattern number, source data pointer, and byte count | `GFX_OK`, or an invalid/range/mode error |
+| `gfx_sprite` | Sprite number, pattern, color, and `x,y` position | `GFX_OK`, or an invalid/range/mode error |
+| `gfx_sprite_loc` | Sprite number and `x,y` position | `GFX_OK`, or an invalid/range/mode error |
+| `gfx_sprite_hide` | Sprite number | `GFX_OK`, or a range/mode error |
+| `gfx_sprite_enable` | Nonzero to enable, zero to disable sprites | `GFX_OK`, or `GFX_ERR_WRONG_MODE` |
+| `gfx_sprite_status` | Pointer to a `GfxSpriteStatus` structure to fill | `GFX_OK`, or an invalid/mode error |
+| `gfx_palette_set` | Palette index and red, green, blue components | `GFX_OK`, or an unsupported/range error |
+
 ### Text User Interface
+
+TUI parameters are positional as shown in each signature. Coordinates and
+dimensions are screen cells, `handle` identifies a window or widget, and string
+pointers refer to null-terminated strings. Functions returning `void` report
+failure through no return value; functions returning `int` return the documented
+value (such as a count, selection, or state) or a nonzero error status.
+
+Creation functions return a `handle` for the new object. `tui_list_add` and
+`tui_list_insert` return an operation status, while `tui_list_count`, selection
+accessors, checkbox accessors, and screen-size functions return integer values.
+The remaining mutating, drawing, focus, visibility, and window functions return
+`void` as indicated in the table.
 
 | Function                  | Signature                                      | Description                    |
 | ------------------------- | ---------------------------------------------- | ------------------------------ |
