@@ -1,0 +1,143 @@
+# Mouse API (`mouse_`)
+
+Support for the TIPI-attached USB mouse. Position arrives as **relative pixel
+deltas**; Force Command (and your program) maintain the **absolute pointer
+position**, and on F18A hardware in 80x30 mode FC renders the pointer as two
+hardware sprites.
+
+Reading works wherever TIPI is present. Rendering is available **only** on an
+F18A in 80x30 text mode -- elsewhere `mouse_show`/`hide`/`move`/
+`set_pointer` are no-ops while `mouse_read` still delivers data.
+
+## Predefined Constants
+
+Button mask bits (`buttons` field):
+
+| Constant | Value |
+| -------- | ----- |
+| `MB_LEFT` | 0x01 |
+| `MB_RIGHT` | 0x02 |
+| `MB_MID` | 0x04 |
+
+Pointer shapes for `mouse_set_pointer`:
+
+| Name | Value | Shape |
+| ---- | ----- | ----- |
+| (normal) | 0 | arrow (any unrecognized value selects it) |
+| | 2 | scroll down chevron |
+| | 3 | scroll up chevron |
+| | 4 | page down double chevron |
+| | 5 | page up double chevron |
+| | 6 | arrow + hourglass (busy) |
+
+## The Structure (pre-defined)
+
+```c
+struct MouseData {
+  char mx;        // signed X movement delta in pixels since the last read
+  char my;        // signed Y movement delta (positive = down)
+  char buttons;   // MB_* bitmask of currently held buttons
+  int  pointerx;  // absolute X maintained by FC/user (sprite space)
+  int  pointery;  // absolute Y
+};
+```
+
+`mx`/`my`/`buttons` come from the wire; `pointerx`/`pointery` are pure
+bookkeeping -- `mouse_read` leaves them alone, `mouse_move` updates them.
+
+## Function Reference
+
+### `mouse_hide`
+
+```c
+void mouse_hide()
+```
+
+Removes the pointer sprites from the display. No-op on non-F18A/80x30
+configurations. **Parameters / returns:** none.
+
+---
+
+### `mouse_move`
+
+```c
+void mouse_move(struct MouseData* md)
+```
+
+Polls the hardware and repositions the rendered pointer.
+
+**Parameters:** `md` a `MouseData` record (used for output; its fields are
+updated).
+
+**Returns:** nothing.
+
+**Details:** performs a `mouse_read`, accumulates `mx`/`my` into
+`pointerx`/`pointery`, clamps to X 8..247 and Y 0..238, and writes the new
+position to both cursor sprites.
+
+Usage pattern (once per frame):
+
+```c
+mouse_move(&md);
+// md.pointerx / md.pointery now hold the absolute position; map to cells:
+int col = (md.pointerx - 8) / 8;
+int row = md.pointery / 8;
+```
+
+---
+
+### `mouse_read`
+
+```c
+void mouse_read(struct MouseData* md)
+```
+
+Fetches one mouse report from the TIPI mouse service (message `0x20`;
+response is exactly 3 bytes).
+
+**Parameters:** `md` destination record. **Only `mx`, `my`, `buttons` are
+written.** Do nothing (struct untouched) when TIPI is unavailable.
+
+**Returns:** nothing.
+
+**Details:** deltas accumulate between reads -- poll at least once per frame
+or fast motion is lost. `buttons` is the instantaneous held mask.
+
+---
+
+### `mouse_set_pointer`
+
+```c
+void mouse_set_pointer(int shape)
+```
+
+Selects the cursor art (see the shape table). Uploads the 16x16 black/white
+pattern pair to the sprite pattern table (shared region at VRAM `>300`+).
+
+**Parameters:** `shape` -- 0 normal, 2/3 scroll chevrons, 4/5 page chevrons,
+6 busy; unknown values fall back to the arrow.
+
+**Returns:** nothing; no-op for rendering outside F18A 80x30. Call before or
+after `mouse_show`; the change takes effect on the next frame.
+
+---
+
+### `mouse_show`
+
+```c
+void mouse_show(struct MouseData* md)
+```
+
+Enables pointer rendering: loads the normal arrow art, positions the two
+cursor sprites (black outline + white fill) at the center of the screen
+(128, 96), and switches the F18A sprite extension on.
+
+**Parameters:** `md` the record whose `pointerx`/`pointery` should be used as
+the starting position (they are overwritten with the centered values).
+
+**Returns:** nothing.
+
+## See Also
+
+- [TIPI API](tipi.md) -- the transport.
+- [Graphics API](gfx.md) -- sprites 0 and 1 are consumed by the pointer.

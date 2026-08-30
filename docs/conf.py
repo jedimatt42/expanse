@@ -2,6 +2,7 @@ project = 'Expanse for ForceCommand'
 version = '0.1.0'
 release = '0.1.0-SNAPSHOT'
 extensions = ['myst_parser']
+myst_heading_anchors = 4
 source_suffix = {
     '.md': 'markdown',
 }

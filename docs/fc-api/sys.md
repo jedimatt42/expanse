@@ -1,0 +1,81 @@
+# System Information API (`sys_`)
+
+Read-only snapshots of the runtime environment Force Command is providing to
+your program: the device list, current working path, VDP staging address, and
+SAMS capacity.
+
+## Function Reference
+
+### `sys_info`
+
+```c
+void sys_info(struct SystemInformation* info)
+```
+
+Fills the caller's structure with core system state.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `info` | `struct SystemInformation*` | Destination record (pre-defined type). |
+
+**Returns:** nothing.
+
+```c
+struct SystemInformation {
+  struct DeviceServiceRoutine* dsrList;     // head of FC's DSR list
+  struct DeviceServiceRoutine* currentDsr;  // the shell's current device
+  char* currentPath;                        // the shell's current path, e.g. "DSK1."
+  int  vdp_io_buf;                          // VDP address of FC's filesystem staging buffer
+};
+```
+
+**Field details:**
+
+- `dsrList` -- an array of `struct DeviceServiceRoutine` records (FC builds up
+  to 20 entries) terminated by an entry whose `name[0] == 0`. Walk it to
+  enumerate devices; see [DSR API](dsr.md) for the record layout. The list
+  lives in FC memory that stays mapped while your program runs.
+- `currentDsr` / `currentPath` -- reflect the shell state at program launch
+  (`cd`/`GOTO` effects included). `currentPath` is a NUL-terminated string that
+  already ends with the device dot (e.g. `"TIPI.FILES."`).
+- `vdp_io_buf` -- the VDP address FC's file I/O uses for staging (default
+  `>2400`, capacity `>1100` bytes). Programs that draw over VDP must keep
+  clear of it during file operations.
+
+---
+
+### `sys_sams_info`
+
+```c
+void sys_sams_info(struct SamsInformation* info)
+```
+
+Reports the state of FC's SAMS page allocator.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `info` | `struct SamsInformation*` | Destination (pre-defined type). |
+
+**Returns:** nothing.
+
+```c
+struct SamsInformation {
+  int next_page;    // next unallocated physical page (bump pointer)
+  int total_pages;  // pages detected in the expansion (0 = no SAMS)
+};
+```
+
+**Details:** pages 0 and 1 are reserved (FC's `>2000`/`>3000` tables), and FC
+has already carved out its own banks and this process's code/data pages below
+`next_page`. Free capacity for your program is therefore
+`total_pages - next_page` pages; check before `sams_alloc_pages` (which never
+fails on its own). See [SAMS API](sams.md).
+
+## See Also
+
+- [SAMS Memory API](sams.md) -- allocation and mapping.
+- [DSR API](dsr.md) -- device records and file I/O.

@@ -1,0 +1,821 @@
+# Graphics API (`gfx_`)
+
+The Graphics API is Force Command's unified display and drawing interface. It
+replaces the legacy `vdp_screenmode` path: `gfx_screen` selects a display mode,
+`gfx_get_info` reports the active mode's geometry and capabilities, and the
+drawing calls (pixels, lines, circles, tiles, sprites, palettes) operate on the
+active mode through a consistent logical coordinate system and status-code
+convention.
+
+All `gfx_` functions return `GFX_OK` (0) on success or a negative `GFX_ERR_*`
+status code (documented per function). Calls are dispatched into FC's banked
+graphics code; every VDP transaction runs with interrupts masked.
+
+## Predefined Constants
+
+The compiler pre-defines these constants (they need no declaration).
+
+### Screen modes — `gfx_screen` `mode` argument
+
+| Constant | Value | Notes |
+| -------- | ----- | ----- |
+| `GFX_MODE_GRAPHICS1` | 0 | 32x24 tiles, 16 colors (4 per 8x1 cell group), sprites. All VDPs. |
+| `GFX_MODE_TEXT40` | 1 | 40x24 text, global 2-color pair. All VDPs. |
+| `GFX_MODE_GRAPHICS2` / `GFX_MODE_BITMAP` | 2 | 256x192 named-bitmap pixels, 16 colors, sprites. All VDPs. |
+| `GFX_MODE_MULTICOLOR` | 3 | 64x48 color cells (2x2 px each). All VDPs. |
+| `GFX_MODE_GRAPHICS3` | 4 | 256x192 named bitmap, no sprites. 9938/9958 (also works as plain bitmap). |
+| `GFX_MODE_GRAPHICS4` | 5 | 256x212 pixels, 16 colors, **2 VRAM pages**. 9938/9958. |
+| `GFX_MODE_GRAPHICS5` | 6 | 512x212 pixels, 4 colors, **2 pages**. 9938/9958. |
+| `GFX_MODE_GRAPHICS6` | 7 | 512x212 pixels, 16 colors, copy support, no sprites. 9938/9958. |
+| `GFX_MODE_GRAPHICS7` | 8 | 256x212 pixels, 256 colors (direct), no sprites. 9938/9958. |
+| `GFX_MODE_TEXT80` | 9 | 80x26 text (80x24 on classic 9902 keyboards). 9938/9958/F18A. |
+| `GFX_MODE_YJK_YAE` | 10 | 256x212 YJK color (9958). |
+| `GFX_MODE_YJK_RGB` | 11 | 256x212 YJK color (9958). |
+| `GFX_MODE_YJK` | 12 | 256x212 YJK color (9958). |
+| `GFX_MODE_F18A_TEXT80X30` | 13 | 80x30 text with per-cell attributes and sprites. **F18A only.** |
+
+### Sprite mode — `gfx_screen` `sprite_mode` argument
+
+| Constant | Value |
+| -------- | ----- |
+| `GFX_SPRITE_8X8` | 0 |
+| `GFX_SPRITE_8X8_MAG` | 1 (8x8, magnified to 16x16) |
+| `GFX_SPRITE_16X16` | 2 |
+| `GFX_SPRITE_16X16_MAG` | 3 |
+
+### Flags — `gfx_screen` `flags` argument
+
+| Constant | Value | Notes |
+| -------- | ----- | ----- |
+| `GFX_SCREEN_INTERLACED` | 0x0001 | Reserved. Currently accepted only on Yamaha bitmap modes and then rejected with `GFX_ERR_UNSUPPORTED`; use 0. |
+
+### Status codes (return values)
+
+| Constant | Value | Meaning |
+| -------- | ----- | ------- |
+| `GFX_OK` | 0 | Success. |
+| `GFX_ERR_INVALID` | -1 | Bad argument (null pointer, unparsable data, unknown enum value). |
+| `GFX_ERR_UNSUPPORTED` | -2 | Operation not supported by hardware/mode (e.g. palette on TMS9918, arcs, page flip mismatch). |
+| `GFX_ERR_WRONG_MODE` | -3 | Active mode lacks the capability the call requires. |
+| `GFX_ERR_RANGE` | -4 | Coordinate, color, index, or size out of bounds. |
+| `GFX_ERR_BUSY` | -5 | Temporary resource exhausted (flood-fill stack overflow). |
+| `GFX_ERR_NO_VRAM` | -6 | Reserved; not currently returned. |
+
+### Color model (`GfxInformation.color_model`)
+
+| Constant | Value | Encoding of `color` arguments |
+| -------- | ----- | ----------------------------- |
+| `GFX_COLOR_INDEXED` | 0 | TI palette index 0..15 (or 0..3 in GRAPHICS5). |
+| `GFX_COLOR_DIRECT` | 1 | Raw 8-bit value (GRAPHICS7). |
+| `GFX_COLOR_YJK` | 2 | 12-bit packed RGB via `GFX_RGB(r,g,b)`; each component 0..15. |
+| `GFX_COLOR_ATTRIBUTES` | 3 | Per-cell attribute byte (F18A TEXT80X30). |
+
+### Drawing operations (`op` arguments)
+
+| Constant | Value | Effect on destination pixel |
+| -------- | ----- | --------------------------- |
+| `GFX_OP_PSET` | 0 | Replace with the new color. |
+| `GFX_OP_PRESET` | 1 | Same as PSET at the pixel layer; conventionally "erase" because `gfx_preset` defaults the color to the background. |
+| `GFX_OP_AND` | 2 | Bitwise AND with existing color value. |
+| `GFX_OP_OR` | 3 | Bitwise OR with existing color value. |
+| `GFX_OP_XOR` | 4 | Bitwise XOR with existing color value. |
+
+AND/OR/XOR are not supported in YJK modes (`GFX_ERR_UNSUPPORTED`).
+
+### Line styles (`gfx_line` `style` argument)
+
+| Constant | Value | Meaning |
+| -------- | ----- | ------- |
+| `GFX_LINE_NORMAL` | 0x00 | Bresenham line only. |
+| `GFX_LINE_BOX` | 0x01 | Draw the rectangle border defined by the two corners. |
+| `GFX_LINE_FILL` | 0x02 | Fill the rectangle defined by the two corners. Combine with BOX for a filled, bordered rectangle. |
+
+### Capabilities bitmask (`GfxInformation.capabilities`)
+
+| Constant | Value | Meaning |
+| -------- | ----- | ------- |
+| `GFX_CAP_TEXT` | 0x0001 | Text grid coordinates. |
+| `GFX_CAP_TILES` | 0x0002 | `gfx_pattern_define` / `gfx_tile`. |
+| `GFX_CAP_PIXELS` | 0x0004 | `gfx_pset` / `gfx_preset` / `gfx_point`. |
+| `GFX_CAP_LINES` | 0x0008 | `gfx_line`. |
+| `GFX_CAP_CIRCLES` | 0x0010 | `gfx_circle`. |
+| `GFX_CAP_PAINT` | 0x0020 | `gfx_paint`. |
+| `GFX_CAP_COPY` | 0x0040 | `gfx_copy`. |
+| `GFX_CAP_PAGES` | 0x0080 | Paged VRAM (`gfx_set_page`). |
+| `GFX_CAP_PALETTE` | 0x0100 | Palette programming (set whenever an F18A is detected). |
+| `GFX_CAP_SPRITES` | 0x0200 | Hardware sprites. |
+| `GFX_CAP_SPRITE_STATUS` | 0x0400 | Collision/overflow reporting. |
+| `GFX_CAP_YJK` | 0x0800 | YJK color space. |
+| `GFX_CAP_ATTRIBUTES` | 0x1000 | Per-cell color attributes. |
+
+### Colors and helpers
+
+TI palette indices used by all indexed modes and by `term_*`/`vdp_*` colors:
+
+| Constant | Value | Color | | Constant | Value | Color |
+| -------- | ----- | ----- | - | -------- | ----- | ----- |
+| `COLOR_TRANS` | 0x00 | Transparent | | `COLOR_MEDRED` | 0x08 | Medium red |
+| `COLOR_BLACK` | 0x01 | Black | | `COLOR_LTRED` | 0x09 | Light red |
+| `COLOR_MEDGREEN` | 0x02 | Medium green | | `COLOR_DKYELLOW` | 0x0A | Dark yellow |
+| `COLOR_LTGREEN` | 0x03 | Light green | | `COLOR_LTYELLOW` | 0x0B | Light yellow |
+| `COLOR_DKBLUE` | 0x04 | Dark blue | | `COLOR_DKGREEN` | 0x0C | Dark green |
+| `COLOR_LTBLUE` | 0x05 | Light blue | | `COLOR_MAGENTA` | 0x0D | Magenta |
+| `COLOR_DKRED` | 0x06 | Dark red | | `COLOR_GRAY` | 0x0E | Gray (medium) |
+| `COLOR_CYAN` | 0x07 | Cyan | | `COLOR_WHITE` | 0x0F | White |
+
+`GFX_COLOR_DEFAULT` is -1: "use the current default color" where accepted.
+
+The `GFX_RGB(r, g, b)` packing (each component 0..15) produces the 12-bit
+values used in YJK/direct color contexts:
+
+```
+value = ((r & 0x0F) << 8) | ((g & 0x0F) << 4) | (b & 0x0F)
+```
+
+Expanse has no function-like macros, so pack colors manually:
+`int c = ((r & 0x0F) << 8) | ((g & 0x0F) << 4) | (b & 0x0F);`
+
+### VDP device identifiers (`GfxInformation.vdp_type`)
+
+| Constant | Value |
+| -------- | ----- |
+| `VDP_F18A` | 0xF18A |
+| `VDP_9938` | 0x9938 |
+| `VDP_9958` | 0x9958 |
+| `VDP_9918` | 0x9918 |
+
+## The Graphics Structures
+
+`struct GfxInformation` and `struct GfxSpriteStatus` are **not** pre-declared by
+the compiler. Declare them in your program (the layout below is ABI-fixed, 19
+ints = 38 bytes) to read the results:
+
+```c
+struct GfxInformation {
+  int isPal;               // 1 = PAL (50Hz) console
+  int vdp_type;            // VDP_F18A | VDP_9938 | VDP_9958 | VDP_9918
+  int mode;                // active GFX_MODE_*
+  int width;               // logical drawing width  (0..width-1 valid x)
+  int height;              // logical drawing height  (0..height-1 valid y)
+  int physical_width;      // real display resolution, pixels
+  int physical_height;
+  int colors;              // count of legal color indices (0 in YJK modes)
+  int color_model;         // GFX_COLOR_*
+  int sprite_count;        // 32 when sprites are available, else 0
+  int display_page;        // page currently shown
+  int draw_page;           // page drawing targets
+  int page_count;          // 1, or 2 in GRAPHICS4/5
+  int capabilities;        // GFX_CAP_* bitmask
+  int image_addr;          // VDP address of the name/image table
+  int pattern_addr;        // VDP pattern table
+  int color_addr;          // VDP color/attribute table
+  int sprite_addr;         // VDP sprite attribute table
+  int sprite_pattern_addr; // VDP sprite pattern generator table
+};
+
+struct GfxSpriteStatus {
+  int collision;     // 1 = any sprite coincidence was latched
+  int fifth_sprite;  // index of the 5th sprite on a line (0x1F = none)
+  int overflow;      // 1 = more than 32 sprites / sprite limit condition
+};
+```
+
+The table address fields change whenever `gfx_screen` or `gfx_set_page` runs --
+always read them from `gfx_get_info` rather than hard-coding.
+
+## Function Reference
+
+### `gfx_circle`
+
+```c
+int gfx_circle(int cx, int cy, int radius, int color, int start_angle, int end_angle, int aspect, int op)
+```
+
+Draws a circle (or ellipse) outline centered at (`cx`, `cy`).
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `cx`, `cy` | `int` | Center in logical coordinates. |
+| `radius` | `int` | Horizontal radius in pixels; must be >= 0. |
+| `color` | `int` | Outline color; `GFX_COLOR_DEFAULT` (-1) selects the current foreground. |
+| `start_angle`, `end_angle` | `int` | Degrees. **Only a full circle is implemented**: pass 0 and 360; any other values return `GFX_ERR_UNSUPPORTED`. |
+| `aspect` | `int` | Vertical scale percentage: vertical radius = `radius * aspect / 100`. 100 = true circle. Must be > 0. |
+| `op` | `int` | `GFX_OP_*` applied per pixel. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_WRONG_MODE` (no `GFX_CAP_CIRCLES`),
+`GFX_ERR_INVALID` (negative radius, `aspect <= 0`, angle values outside
+0..360), `GFX_ERR_UNSUPPORTED` (partial arc), or `GFX_ERR_RANGE` (circle would
+extend outside the page, or color invalid).
+
+**Details:** midpoint circle algorithm with 8-way symmetry; every point is
+plotted through the pixel layer, so `op` applies per pixel and the graphics
+cursor ends at the last point drawn. The whole circle must fit inside the
+drawing area -- there is no clipping.
+
+---
+
+### `gfx_clear`
+
+```c
+int gfx_clear(int color)
+```
+
+Clears the active drawing page.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `color` | `int` | Fill color; `GFX_COLOR_DEFAULT` (-1) uses the current background. Validated against the active color model. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_INVALID` (null-ish state), `GFX_ERR_RANGE`
+(invalid color), `GFX_ERR_WRONG_MODE`, or `GFX_ERR_UNSUPPORTED` (YJK modes do
+not support clear).
+
+**Details:**
+
+- Text modes: behaves like `term_cls`.
+- GRAPHICS1: resets name table, color table, and hides sprites.
+- Bitmap modes (GRAPHICS2/3): clears patterns, names, and color table; hides
+  sprites if a sprite table is configured.
+- MULTICOLOR: refills the shared pattern with the background nibble.
+- GRAPHICS4..7: fills the active page's image with the packed representation of
+  `color` (nibble-duplicated for 4bpp modes, doubled-bit for 2bpp GRAPHICS5,
+  full byte for GRAPHICS7).
+- **Sets the current background color to `color` as a side effect.**
+
+---
+
+### `gfx_color`
+
+```c
+int gfx_color(int foreground, int background, int border)
+```
+
+Sets the drawing colors used as defaults by the other graphics calls.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `foreground` | `int` | New foreground; `GFX_COLOR_DEFAULT` (-1) keeps the current value. Range checked against the mode's color model (YJK: 0..0x0FFF). |
+| `background` | `int` | New background; -1 keeps the current value. |
+| `border` | `int` | New border color; must be 0..15 (**-1 not accepted here**). |
+
+**Returns:** `GFX_OK` or `GFX_ERR_RANGE` (out-of-range color).
+
+**Details:** side effects depend on mode -- text modes also update the terminal
+colors (`term_set_text_color`/`term_set_bg_color`); GRAPHICS1/TEXT40/GRAPHICS2/
+MULTICOLOR push `(fg << 4) | bg` to VDP register 7, where the high nibble
+doubles as the border on classic hardware; GRAPHICS3..7 write only the border
+into register 7. YJK modes keep fg/bg as drawing defaults only -- the border
+setting is ignored there.
+
+---
+
+### `gfx_copy`
+
+```c
+int gfx_copy(int source_page, int destination_page, int x1, int y1, int x2, int y2, int destination_x, int destination_y, int op)
+```
+
+Copies a rectangle of pixels, within or between VRAM pages.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `source_page`, `destination_page` | `int` | Page numbers (must be `< page_count`; 0 for non-paged modes). |
+| `x1`, `y1`, `x2`, `y2` | `int` | Source rectangle in logical coordinates, **inclusive**, `x2 >= x1`, `y2 >= y1`, fully inside the page. |
+| `destination_x`, `destination_y` | `int` | Top-left destination; the whole target rectangle must fit inside the page. |
+| `op` | `int` | `GFX_OP_*` applied per destination pixel. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_UNSUPPORTED` (mode lacks `GFX_CAP_COPY` --
+available in GRAPHICS4..7 and YJK), `GFX_ERR_RANGE` (page or rectangle out of
+bounds).
+
+**Details:** per-pixel software copy (the VDP command engine is not used). Row
+and column iteration order automatically reverses when the destination
+overlaps later source positions, so self-copy (scrolling a region) is safe.
+
+---
+
+### `gfx_draw`
+
+```c
+int gfx_draw(char* commands, int color, int op)
+```
+
+Executes a vector drawing command string from the current graphics cursor.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `commands` | `char*` | Null-terminated command string (grammar below). |
+| `color` | `int` | Pen color; -1 selects the foreground. |
+| `op` | `int` | `GFX_OP_*` applied to every plotted pixel. |
+
+**Returns:** `GFX_OK`; otherwise the first error encountered
+(`GFX_ERR_INVALID` for unparsable numbers or unknown letters,
+`GFX_ERR_RANGE` when a move exits the page).
+
+**Command grammar** (case-insensitive; spaces, tabs, and commas ignored):
+
+| Command | Effect |
+| ------- | ------ |
+| `M x y` | Move the graphics cursor to absolute logical position (`x`,`y`). |
+| `U d` / `D d` / `L d` / `R d` | Draw up / down / left / right by `d` pixels (default 1). |
+| `E d` / `F d` / `G d` / `H d` | Draw diagonals: E = up-right, F = down-right, G = down-left, H = up-left, at slope ±1. |
+| `B` prefix | Any movement letter may be preceded by `B` to move the cursor **without** drawing (`BU 5`, `BR10`, ...). |
+
+Signed distances are accepted (`L-5` moves right by 5 -- sign flips the axis).
+Each drawing movement is rendered with `gfx_line(..., GFX_LINE_NORMAL, op)`,
+so the pixel capabilities of the active mode apply. Example:
+`"R40 D20 L40 U20"` strokes a rectangle.
+
+---
+
+### `gfx_get_cursor`
+
+```c
+int gfx_get_cursor(int* x, int* y)
+```
+
+Reads the current graphics cursor (the `gfx_draw` pen position).
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `x`, `y` | `int*` | Out pointers receiving the logical cursor position. **Both must be non-NULL**; if either is NULL the call returns `GFX_ERR_INVALID`. |
+
+**Returns:** `GFX_OK` or `GFX_ERR_INVALID`.
+
+**Details:** the graphics cursor is independent of the text cursor;
+`gfx_pset`, `gfx_preset`, and other plotting calls move it to their last
+plotted position, and `gfx_screen`/mode changes reset it to (0,0).
+
+---
+
+### `gfx_get_info`
+
+```c
+int gfx_get_info(struct GfxInformation* info)
+```
+
+Fills the caller's structure with the current display state.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `info` | `struct GfxInformation*` | Destination record (see the layout above). |
+
+**Returns:** `GFX_OK` or `GFX_ERR_INVALID` (null pointer).
+
+**Details:** valid immediately after boot -- before any `gfx_screen` call FC
+synthesizes a record for the active text mode. Field semantics are documented
+with the struct above; `colors` is 0 in YJK modes (the legal color space there
+is the full 12-bit RGB range).
+
+---
+
+### `gfx_line`
+
+```c
+int gfx_line(int x1, int y1, int x2, int y2, int color, int style, int op)
+```
+
+Draws a line, rectangle outline, or filled rectangle.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `x1`, `y1`, `x2`, `y2` | `int` | Endpoints (or opposite corners for BOX/FILL styles) in logical coordinates. |
+| `color` | `int` | Draw color; -1 selects the foreground. |
+| `style` | `int` | `GFX_LINE_NORMAL`, `GFX_LINE_BOX`, `GFX_LINE_FILL`, or `GFX_LINE_BOX \| GFX_LINE_FILL`. Any other bits -> `GFX_ERR_INVALID`. |
+| `op` | `int` | `GFX_OP_*` applied per pixel. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_WRONG_MODE` (no `GFX_CAP_LINES`),
+`GFX_ERR_INVALID` (bad style bits), `GFX_ERR_RANGE` (endpoint or color out of
+bounds -- no clipping).
+
+**Details:** NORMAL is a Bresenham line; FILL fills the inclusive rectangle
+(corners are normalized); BOX draws the four edges; the per-pixel plotter is
+the public `gfx_pset`, so the graphics cursor ends wherever the last pixel was
+written and a mid-draw error (e.g. an op producing an invalid color) aborts
+with a partially drawn figure.
+
+---
+
+### `gfx_paint`
+
+```c
+int gfx_paint(int x, int y, int color, int border_color, int op)
+```
+
+Flood-fills the contiguous region of the color at (`x`,`y`).
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `x`, `y` | `int` | Seed position, logical coordinates. |
+| `color` | `int` | Fill color; -1 selects the foreground. |
+| `border_color` | `int` | Color that stops the fill; **-1 also selects the foreground** (a known quirk -- pass the border color explicitly). |
+| `op` | `int` | `GFX_OP_*` applied per pixel. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_WRONG_MODE` (no `GFX_CAP_PAINT`),
+`GFX_ERR_RANGE` (out-of-bounds seed or bad color), `GFX_ERR_BUSY` when the
+256-entry scan stack overflows on a very large open region.
+
+**Details:** 4-connected software flood fill. If the target area's current
+color already equals the fill or border color, returns `GFX_OK` and paints
+nothing.
+
+---
+
+### `gfx_palette_set`
+
+```c
+int gfx_palette_set(int index, int red, int green, int blue)
+```
+
+Programs one entry of the VDP palette. **F18A only.**
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `index` | `int` | Palette entry 0..63 (F18A banked palettes; 0..15 address the classic set). |
+| `red`, `green`, `blue` | `int` | Intensity components, each 0..15. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_RANGE` (index or component out of bounds),
+`GFX_ERR_UNSUPPORTED` (no F18A present).
+
+**Details:** FC maintains a 4-bank x 16-entry CPU-side shadow palette
+initialized to the TI defaults; this call updates the shadow and rewrites the
+whole 32-byte bank to the F18A (reg 47 select). On TMS9918/9938/9958 hardware
+the palette is fixed and every call fails.
+
+---
+
+### `gfx_point`
+
+```c
+int gfx_point(int x, int y, int* color)
+```
+
+Reads the logical color of one pixel (or color cell).
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `x`, `y` | `int` | Logical coordinates. |
+| `color` | `int*` | Out pointer receiving the color. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_INVALID` (null out pointer),
+`GFX_ERR_WRONG_MODE` (mode lacks `GFX_CAP_PIXELS`), `GFX_ERR_RANGE` (out of
+bounds).
+
+**Details:** the value is decoded to the mode's color model: palette index in
+indexed modes (in GRAPHICS2/3 the color-table nibble for the pixel's 8-pixel
+group), 0..255 raw byte in GRAPHICS7, and a `GFX_RGB`-packed 12-bit value in
+YJK modes (decoded from the shared 4-pixel chroma group, so it reflects
+neighbor-induced color bleed).
+
+---
+
+### `gfx_preset`
+
+```c
+int gfx_preset(int x, int y, int color, int op)
+```
+
+Plots a pixel, conventionally to "erase" it.
+
+**Parameters:** identical to [`gfx_pset`](#gfx_pset).
+
+**Difference:** `color == -1` defaults to the **background** color (instead of
+the foreground). Everything else -- coordinate checks, `op` behavior, cursor
+side effect -- is identical to `gfx_pset`. In named-bitmap modes an explicit
+color equal to the current background is what actually clears the pixel bit,
+so `gfx_preset(x, y, GFX_COLOR_DEFAULT, GFX_OP_PSET)` is the idiomatic erase.
+
+---
+
+### `gfx_pset`
+
+```c
+int gfx_pset(int x, int y, int color, int op)
+```
+
+Plots one pixel (or color cell).
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `x`, `y` | `int` | Logical coordinates, `0 .. width-1` / `0 .. height-1` from `gfx_get_info`. |
+| `color` | `int` | Color in the active model; -1 selects the current foreground. |
+| `op` | `int` | `GFX_OP_*` combining new color with existing pixel color. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_RANGE` (bad coordinate, color, or a result of
+the op that the mode cannot represent), `GFX_ERR_WRONG_MODE` (no
+`GFX_CAP_PIXELS`), `GFX_ERR_INVALID` (unknown op), `GFX_ERR_UNSUPPORTED`
+(AND/OR/XOR in YJK).
+
+**Details:** on success the graphics cursor moves to (`x`,`y`). In GRAPHICS2/3,
+setting a pixel stores the color into the **upper nibble** of that 8-pixel
+group's color byte -- all set pixels in the group share it (classic bitmap
+constraint). MULTICOLOR addresses 2x2-pixel cells. Writes always go to the
+visible page.
+
+---
+
+### `gfx_screen`
+
+```c
+int gfx_screen(int mode, int sprite_mode, int flags)
+```
+
+Selects a display mode, reprogramming the VDP and relocating FC's internal VDP
+buffers.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `mode` | `int` | A `GFX_MODE_*` constant. |
+| `sprite_mode` | `int` | One of `GFX_SPRITE_*` (0..3) -- required even in modes without sprites. |
+| `flags` | `int` | `GFX_SCREEN_*` bits or 0. Any non-zero flag currently fails with `GFX_ERR_UNSUPPORTED` (interlaced is not implemented). |
+
+**Returns:** `GFX_OK`, `GFX_ERR_INVALID` (bad `sprite_mode`), or
+`GFX_ERR_UNSUPPORTED` (mode not available on the detected VDP;
+`GFX_MODE_F18A_TEXT80X30` without 16x16 sprites; any flags set).
+
+**Details:**
+
+- Runs with interrupts masked; clears the screen, resets the graphics cursor to
+  (0,0), and updates what `gfx_get_info` reports.
+- On an F18A, non-TEXT80X30 modes run the chip in 9938-compatibility mode;
+  `GFX_CAP_PALETTE` is advertised in every mode when an F18A is present.
+- Mode/VDP support matrix: see the mode table above.
+- Switching modes changes all VDP table addresses and the location of the
+  file-system VDP staging buffers -- re-query `gfx_get_info` and avoid caching
+  raw VDP addresses across a mode switch.
+
+---
+
+### `gfx_set_cursor`
+
+```c
+int gfx_set_cursor(int x, int y)
+```
+
+Sets the graphics cursor (the `gfx_draw` pen position).
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `x`, `y` | `int` | Logical coordinates. |
+
+**Returns:** `GFX_OK` or `GFX_ERR_RANGE` (outside the active page).
+
+---
+
+### `gfx_set_page`
+
+```c
+int gfx_set_page(int display_page, int draw_page)
+```
+
+Selects which VRAM page is displayed and which is drawn to.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `display_page`, `draw_page` | `int` | Page numbers, `0 .. page_count-1`. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_UNSUPPORTED` (mode is not paged, or the two
+arguments differ), `GFX_ERR_RANGE` (page number out of range).
+
+**Details:** only GRAPHICS4 and GRAPHICS5 have two pages, and the current
+implementation requires `display_page == draw_page` -- there is no
+draw-offscreen/flip capability yet. Changing pages changes
+`GfxInformation.image_addr`; all drawing (and `gfx_copy` base addressing)
+follows the new draw page.
+
+---
+
+### `gfx_sprite`
+
+```c
+int gfx_sprite(int number, int pattern, int color, int x, int y)
+```
+
+Positions and displays one hardware sprite.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `number` | `int` | Sprite index 0..31. |
+| `pattern` | `int` | Sprite pattern index: 0..255 in 8x8 modes, 0..63 in 16x16 modes. |
+| `color` | `int` | Sprite color 0..15 (`COLOR_*`; 0 = transparent). |
+| `x`, `y` | `int` | **Raw VDP sprite coordinates**, each 0..255 -- not the logical drawing space. X=0 is the left edge; Y is offset by the classic 32-row encoding where 255 is the first visible row and 208 hides the sprite. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_WRONG_MODE` (no `GFX_CAP_SPRITES`),
+`GFX_ERR_RANGE` (any parameter out of range).
+
+**Details:** writes the 4-byte attribute tuple `[Y, X, PATTERN, COLOR]` into
+the sprite attribute table. Magnification and 8x8-vs-16x16 come from the
+`sprite_mode` passed to `gfx_screen`, not this call.
+
+---
+
+### `gfx_sprite_enable`
+
+```c
+int gfx_sprite_enable(int enabled)
+```
+
+Globally enables or disables sprites.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `enabled` | `int` | Non-zero enables, zero disables. |
+
+**Returns:** `GFX_OK` or `GFX_ERR_WRONG_MODE` (no `GFX_CAP_SPRITES`).
+
+**Details:** on disable all 32 sprites are hidden. In classic TMS modes the
+flag is tracked but the hardware keeps sprites alive whenever enabled; the
+effective global switch is the F18A extended sprite register write used in
+TEXT80X30 mode.
+
+---
+
+### `gfx_sprite_hide`
+
+```c
+int gfx_sprite_hide(int number)
+```
+
+Hides one sprite.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `number` | `int` | Sprite index 0..31. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_WRONG_MODE`, or `GFX_ERR_RANGE`.
+
+**Details:** writes Y = 208 into the attribute entry -- the classic TI hide
+technique, which on 9918-class hardware also ends display of higher-numbered
+sprites for the current frame. Pattern and color are untouched.
+
+---
+
+### `gfx_sprite_loc`
+
+```c
+int gfx_sprite_loc(int number, int x, int y)
+```
+
+Moves an already-visible sprite.
+
+**Parameters / returns:** as [`gfx_sprite`](#gfx_sprite), but pattern and color
+are left as-is. `x`, `y` are again raw VDP sprite coordinates 0..255.
+
+---
+
+### `gfx_sprite_pattern`
+
+```c
+int gfx_sprite_pattern(int pattern, char* data, int bytes)
+```
+
+Uploads one sprite's pattern bitmap.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `pattern` | `int` | Pattern index: 0..255 (8x8 modes) or 0..63 (16x16 modes). |
+| `data` | `char*` | CPU pointer to the pattern bytes. |
+| `bytes` | `int` | Must be **exactly 8** for 8x8/magnified 8x8, **exactly 32** for 16x16/magnified 16x16, matching the active `gfx_screen` sprite mode. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_WRONG_MODE` (no `GFX_CAP_SPRITES`),
+`GFX_ERR_INVALID` (null data or size mismatch), `GFX_ERR_RANGE` (pattern index).
+
+**Details:** copies to `sprite_pattern_addr + pattern * bytes` in VRAM. Sprite
+pattern space is shared with the character patterns in classic modes
+(GRAPHICS1/2/MULTICOLOR), so character glyphs at the same indexes will be
+overwritten -- keep fonts and sprite art disjoint.
+
+---
+
+### `gfx_sprite_status`
+
+```c
+int gfx_sprite_status(struct GfxSpriteStatus* status)
+```
+
+Reads the hardware sprite status flags.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `status` | `struct GfxSpriteStatus*` | Out record: `collision`, `fifth_sprite`, `overflow`. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_INVALID` (null), `GFX_ERR_WRONG_MODE` (no
+`GFX_CAP_SPRITE_STATUS`).
+
+**Details:** selects VDP status register 0 and reads it, so this **clears the
+VDP interrupt latch** as a side effect and consumes the latched flags -- poll it
+once per frame. `fifth_sprite` is the sprite index (0x1F when none).
+
+---
+
+### `gfx_tile`
+
+```c
+int gfx_tile(int x, int y, int pattern, int color)
+```
+
+Places a character/tile cell.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `x`, `y` | `int` | Tile coordinates (GRAPHICS1: 0..31 / 0..23; TEXT80X30: 0..79 / 0..29). |
+| `pattern` | `int` | Pattern index 0..255. |
+| `color` | `int` | Color for the cell (see mode notes). |
+
+**Returns:** `GFX_OK`, `GFX_ERR_WRONG_MODE` (mode is not GRAPHICS1 or
+F18A_TEXT80X30, or lacks `GFX_CAP_TILES`), `GFX_ERR_RANGE`.
+
+**Details:**
+
+- GRAPHICS1: writes the name byte and sets the color byte of the containing
+  8-pattern group to `(color << 4) | background` -- all set pixels of the
+  group share this color (classic G1 constraint).
+- F18A_TEXT80X30: writes a per-cell attribute byte at
+  `color_addr + y * 80 + x`; pass a full attribute value (`(fg << 4) | bg`)
+  in the 0..15-checked range for meaningful results.
+
+---
+
+### `gfx_pattern_define`
+
+```c
+int gfx_pattern_define(int pattern, char* data, int bytes)
+```
+
+Uploads an 8-byte character pattern (tile bitmap).
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `pattern` | `int` | Pattern index 0..255. |
+| `data` | `char*` | CPU pointer to the 8 pattern rows (1 byte per row, bit 7 = leftmost pixel). |
+| `bytes` | `int` | Must be **exactly 8**. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_WRONG_MODE` (no `GFX_CAP_TILES`),
+`GFX_ERR_INVALID` (null data or `bytes != 8`), `GFX_ERR_RANGE`.
+
+**Details:** writes to `pattern_addr + pattern * 8`. Available in GRAPHICS1 and
+F18A_TEXT80X30, where the pattern table is the character ROM mirror -- in
+TEXT80X30 the font occupies it by default, so defining patterns replaces
+glyphs.
+
+## Gotchas
+
+- Named-bitmap color sharing (GRAPHICS2/3): setting two pixels of the same
+  8-pixel group to different colors makes them both the last color written.
+- YJK writing re-encodes a 4-pixel group, altering the low bits of neighboring
+  pixels' luma -- expect color bleed when plotting single YJK pixels.
+- `gfx_circle` arcs and `gfx_screen` interlace are declared in the API surface
+  but currently return `GFX_ERR_UNSUPPORTED`.
+- Sprite coordinates bypass the logical coordinate space: in 212-line modes you
+  typically want `y = 255 - (212 - row)`-style conversions or restrict to the
+  visible window; experiment per hardware.
+
+## See Also
+
+- [Terminal API](terminal.md) for text output in text modes.
+- [Video / VDP API](vdp.md) for register-level access outside the abstraction.
+- [Mouse API](mouse.md) -- the F18A mouse pointer uses sprites 0 and 1.
