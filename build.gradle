@@ -23,6 +23,10 @@ application {
     mainClass = 'com.jedimatt42.expanse.Main'
 }
 
+tasks.named('distZip') { enabled = false }
+tasks.named('distTar') { enabled = false }
+tasks.named('installDist') { enabled = false }
+
 graalvmNative {
     binaries {
         main {
@@ -182,7 +186,7 @@ tasks.register('installDocsRequirements', Exec) {
 }
 
 // Generate HTML docs via Sphinx
-tasks.register('renderDocsHtml', Exec) {
+tasks.register('renderDocs', Exec) {
     group = 'documentation'
     description = 'Converts docs/*.md to a Sphinx HTML site.'
     dependsOn tasks.named('installDocsRequirements')
@@ -196,25 +200,6 @@ tasks.register('renderDocsHtml', Exec) {
     }
 }
 
-// Generate PDF docs via Sphinx LaTeX builder
-tasks.register('renderDocsPdf', Exec) {
-    group = 'documentation'
-    description = 'Converts docs/*.md to a single PDF via Sphinx LaTeX.'
-    dependsOn tasks.named('installDocsRequirements')
-    inputs.dir(docsDir)
-    outputs.file(layout.buildDirectory.file('docs/latex/expanse-for-forcecommand.pdf'))
-
-    def sphinxBuild = new File(docsVenv, 'bin/sphinx-build')
-    def docsBuildDir = layout.buildDirectory.dir('docs').get().asFile
-    commandLine(sphinxBuild.path, '-M', 'latexpdf', docsDir.path, docsBuildDir.path)
-    doFirst {
-        new File(docsBuildDir, 'latex').mkdirs()
-    }
-}
-
-// Build all doc formats
-tasks.register('renderDocsAll') {
-    group = 'documentation'
-    description = 'Builds all documentation formats (HTML + PDF).'
-    dependsOn tasks.named('renderDocsHtml'), tasks.named('renderDocsPdf')
+tasks.named('build') {
+    dependsOn tasks.named('renderDocs')
 }
