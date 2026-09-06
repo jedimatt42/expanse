@@ -146,9 +146,10 @@ Expanse has no function-like macros, so pack colors manually:
 
 ## The Graphics Structures
 
-`struct GfxInformation` and `struct GfxSpriteStatus` are **not** pre-declared by
-the compiler. Declare them in your program (the layout below is ABI-fixed, 19
-ints = 38 bytes) to read the results:
+`struct GfxInformation` and `struct GfxSpriteStatus` are pre-declared by the
+compiler with the ABI-fixed layout below (`GfxInformation` is 19 ints = 38
+bytes), so you can declare local/global instances and read the results without
+defining them yourself:
 
 ```c
 struct GfxInformation {

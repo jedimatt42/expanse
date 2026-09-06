@@ -186,8 +186,4 @@ declared and used directly, with no definition needed in your source:
 | `struct SocketBuffer` | the `sockbuf_` family | [Socket Buffer](fc-api/sockbuf.md) |
 | `struct List`, `struct ListEntry` | the `list_` family | [List](fc-api/list.md) |
 | `struct DisplayInformation` | (legacy display query) | -- |
-
-`struct GfxInformation` and `struct GfxSpriteStatus` are **not**
-pre-declared -- declare them locally (layouts given in the
-[Graphics API](fc-api/gfx.md#the-graphics-structures)) to consume
-`gfx_get_info`/`gfx_sprite_status` results.
+| `struct GfxInformation`, `struct GfxSpriteStatus` | `gfx_get_info`/`gfx_sprite_status` | [Graphics](fc-api/gfx.md#the-graphics-structures) |

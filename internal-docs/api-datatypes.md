@@ -310,6 +310,58 @@ represented; access it via pointer arithmetic on the `ListEntry` address.
 
 ---
 
+## 15. `struct GfxInformation`
+
+Current display state returned by `gfx_get_info()`.
+
+```c
+struct GfxInformation {
+    int isPal;               // 1 = PAL (50Hz) console
+    int vdp_type;            // VDP_F18A | VDP_9938 | VDP_9958 | VDP_9918
+    int mode;                // active GFX_MODE_*
+    int width;               // logical drawing width (0..width-1 valid x)
+    int height;              // logical drawing height (0..height-1 valid y)
+    int physical_width;      // real display resolution, pixels
+    int physical_height;     // real display resolution, pixels
+    int colors;              // count of legal color indices (0 in YJK modes)
+    int color_model;         // GFX_COLOR_*
+    int sprite_count;        // 32 when sprites are available, else 0
+    int display_page;        // page currently shown
+    int draw_page;           // page drawing targets
+    int page_count;          // 1, or 2 in GRAPHICS4/5
+    int capabilities;        // GFX_CAP_* bitmask
+    int image_addr;          // VDP address of the name/image table
+    int pattern_addr;        // VDP pattern table
+    int color_addr;          // VDP color/attribute table
+    int sprite_addr;         // VDP sprite attribute table
+    int sprite_pattern_addr; // VDP sprite pattern generator table
+};
+```
+
+**Size:** 38 bytes (19 ints), **Alignment:** 2
+
+**Used by:** `gfx_get_info`
+
+---
+
+## 16. `struct GfxSpriteStatus`
+
+Hardware sprite status flags returned by `gfx_sprite_status()`.
+
+```c
+struct GfxSpriteStatus {
+    int collision;     // 1 = any sprite coincidence was latched
+    int fifth_sprite;  // index of the 5th sprite on a line (0x1F = none)
+    int overflow;      // 1 = more than 32 sprites / sprite limit condition
+};
+```
+
+**Size:** 6 bytes, **Alignment:** 2
+
+**Used by:** `gfx_sprite_status`
+
+---
+
 ## Callback Function Signatures
 
 Two API functions accept callback parameters with funcptr types. The compiler

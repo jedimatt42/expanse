@@ -37,6 +37,15 @@ Any function missing from the current file is marked `UNSUPPORTED` for manual
 completion. Test-only entries (like `eight_args`) that are not in `fc_api.lst`
 are preserved automatically.
 
+Expanse must also include definitions of any struct types and constants that
+appear as parameters to Force Command API functions, so the compiler knows the
+layout of those argument types and the values of those constants. When a new
+struct-taking API is added, add the corresponding struct definition to the
+Expanse side; likewise define any new constants used as parameters.
+
+The API documentation under `docs/fc-api/` must be kept up to date alongside
+any change to `fc_api_signatures.txt` or the struct definitions.
+
 Do NOT edit ordinals by hand — use the script.
 
 ## CLI Usage

@@ -316,6 +316,26 @@ class CompilerPipelineTest {
     assertTrue(e.getMessage().contains("unknown mnemonic 'FOO'"), e.getMessage());
   }
 
+  @Test
+  void compilesGfxStructsEndToEnd() {
+    String source =
+        ""
+            + "int main(char* args) {\n"
+            + "  struct GfxInformation info;\n"
+            + "  gfx_get_info(&info);\n"
+            + "  int mode = info.mode;\n"
+            + "  struct GfxSpriteStatus st;\n"
+            + "  gfx_sprite_status(&st);\n"
+            + "  return mode + st.collision;\n"
+            + "}\n";
+    CompilerPipeline.CompilationArtifacts artifacts =
+        new CompilerPipeline().compile("gfx.xfc", source, "GFX");
+
+    assertTrue(
+        artifacts.nativeModule().functions().stream().anyMatch(f -> f.name().equals("main")));
+    assertEquals(2, artifacts.nativeModule().imports().size());
+  }
+
   private static int wordAt(byte[] bytes, int offset) {
     return ((bytes[offset] & 0xFF) << 8) | (bytes[offset + 1] & 0xFF);
   }

@@ -329,8 +329,8 @@ class SemanticAnalyzerTest {
     assertEquals(true, module.globalNames().contains("ptr"));
     assertEquals(true, module.globalNames().contains("point"));
     assertEquals(true, module.globalNames().contains("ppoint"));
-    // Should have 1 user aggregate plus 14 built-in FC API structs
-    assertEquals(15, module.aggregateNames().size());
+    // Should have 1 user aggregate plus 16 built-in FC API structs
+    assertEquals(17, module.aggregateNames().size());
     assertEquals(true, module.aggregateNames().contains("struct point_t"));
   }
 
@@ -488,6 +488,25 @@ class SemanticAnalyzerTest {
             SemanticException.class,
             () -> analyze("void f(int cnt, int src) { vdp_write_bytes(cnt, src); }"));
     assertTrue(exception.getMessage().contains("vdp_write_bytes"));
+  }
+
+  @Test
+  void acceptsBuiltinGfxStructs() {
+    ModuleIr module =
+        analyze(
+            "int main() { "
+                + "struct GfxInformation info; "
+                + "gfx_get_info(&info); "
+                + "int m = info.mode; "
+                + "int c = info.capabilities; "
+                + "struct GfxSpriteStatus st; "
+                + "gfx_sprite_status(&st); "
+                + "int col = st.collision; "
+                + "return m + c + col; "
+                + "}");
+
+    assertEquals(true, module.aggregateNames().contains("struct GfxInformation"));
+    assertEquals(true, module.aggregateNames().contains("struct GfxSpriteStatus"));
   }
 
   private ModuleIr analyze(String source) {

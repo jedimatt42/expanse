@@ -402,6 +402,38 @@ public final class IrLowerer {
     // struct ListEntry
     mem = List.of(new ModuleIr.AggregateMemberIr("length", I));
     addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "ListEntry", mem));
+
+    // struct GfxInformation
+    mem =
+        List.of(
+            new ModuleIr.AggregateMemberIr("isPal", I),
+            new ModuleIr.AggregateMemberIr("vdp_type", I),
+            new ModuleIr.AggregateMemberIr("mode", I),
+            new ModuleIr.AggregateMemberIr("width", I),
+            new ModuleIr.AggregateMemberIr("height", I),
+            new ModuleIr.AggregateMemberIr("physical_width", I),
+            new ModuleIr.AggregateMemberIr("physical_height", I),
+            new ModuleIr.AggregateMemberIr("colors", I),
+            new ModuleIr.AggregateMemberIr("color_model", I),
+            new ModuleIr.AggregateMemberIr("sprite_count", I),
+            new ModuleIr.AggregateMemberIr("display_page", I),
+            new ModuleIr.AggregateMemberIr("draw_page", I),
+            new ModuleIr.AggregateMemberIr("page_count", I),
+            new ModuleIr.AggregateMemberIr("capabilities", I),
+            new ModuleIr.AggregateMemberIr("image_addr", I),
+            new ModuleIr.AggregateMemberIr("pattern_addr", I),
+            new ModuleIr.AggregateMemberIr("color_addr", I),
+            new ModuleIr.AggregateMemberIr("sprite_addr", I),
+            new ModuleIr.AggregateMemberIr("sprite_pattern_addr", I));
+    addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "GfxInformation", mem));
+
+    // struct GfxSpriteStatus
+    mem =
+        List.of(
+            new ModuleIr.AggregateMemberIr("collision", I),
+            new ModuleIr.AggregateMemberIr("fifth_sprite", I),
+            new ModuleIr.AggregateMemberIr("overflow", I));
+    addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "GfxSpriteStatus", mem));
   }
 
   private void addAgg(List<ModuleIr.AggregateTypeIr> list, ModuleIr.AggregateTypeIr agg) {

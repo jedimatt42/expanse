@@ -301,6 +301,46 @@ public final class SemanticAnalyzer {
     aggregates.putIfAbsent(
         new AggregateKey(AggregateKind.STRUCT, "ListEntry"),
         new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "ListEntry"), Map.copyOf(m)));
+
+    // struct GfxInformation { int isPal; int vdp_type; int mode; int width; int height;
+    //     int physical_width; int physical_height; int colors; int color_model;
+    //     int sprite_count; int display_page; int draw_page; int page_count;
+    //     int capabilities; int image_addr; int pattern_addr; int color_addr;
+    //     int sprite_addr; int sprite_pattern_addr; }
+    m = new LinkedHashMap<>();
+    m.put("isPal", intTy);
+    m.put("vdp_type", intTy);
+    m.put("mode", intTy);
+    m.put("width", intTy);
+    m.put("height", intTy);
+    m.put("physical_width", intTy);
+    m.put("physical_height", intTy);
+    m.put("colors", intTy);
+    m.put("color_model", intTy);
+    m.put("sprite_count", intTy);
+    m.put("display_page", intTy);
+    m.put("draw_page", intTy);
+    m.put("page_count", intTy);
+    m.put("capabilities", intTy);
+    m.put("image_addr", intTy);
+    m.put("pattern_addr", intTy);
+    m.put("color_addr", intTy);
+    m.put("sprite_addr", intTy);
+    m.put("sprite_pattern_addr", intTy);
+    aggregates.putIfAbsent(
+        new AggregateKey(AggregateKind.STRUCT, "GfxInformation"),
+        new AggregateSymbol(
+            new AggregateKey(AggregateKind.STRUCT, "GfxInformation"), Map.copyOf(m)));
+
+    // struct GfxSpriteStatus { int collision; int fifth_sprite; int overflow; }
+    m = new LinkedHashMap<>();
+    m.put("collision", intTy);
+    m.put("fifth_sprite", intTy);
+    m.put("overflow", intTy);
+    aggregates.putIfAbsent(
+        new AggregateKey(AggregateKind.STRUCT, "GfxSpriteStatus"),
+        new AggregateSymbol(
+            new AggregateKey(AggregateKind.STRUCT, "GfxSpriteStatus"), Map.copyOf(m)));
   }
 
   private void declareFcApiFunctions() {
