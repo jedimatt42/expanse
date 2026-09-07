@@ -27,3 +27,14 @@
     width: calc((100% - 73em) / 2 + 17em);
   }
 }
+
+/* Pygments' C lexer can't lex '@' in Expanse annotations (@bank, @asm) and
+ * tags it as an error token, which Sphinx styles bright red. Render error
+ * tokens like normal code instead (all three pygments.css rule shapes,
+ * including dark mode). */
+body .highlight .err,
+body[data-theme="dark"] .highlight .err,
+body:not([data-theme="light"]) .highlight .err {
+  color: var(--color-code-foreground);
+  background: inherit;
+}

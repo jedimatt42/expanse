@@ -28,7 +28,7 @@ Clears (resets low) one CRU bit -- emits `SBZ`.
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `bit` | `int` | **Constant** absolute CRU bit address, 0..4095 (e.g. `0x1E10` for SAMS map-write-disable, `0x1E02` for the wait-state control). The high bits become `LI R12, base`, the low 9 bits are encoded in the instruction. |
+| `bit` | `int` | **Constant** absolute CRU bit address, 0..4095 (e.g. `0x1E10` for SAMS map-write-disable). The high bits become `LI R12, base`, the low 9 bits are encoded in the instruction. |
 
 **Returns:** nothing. R12 is saved and restored automatically when a base is
 needed.
@@ -111,16 +111,10 @@ Writes a run of CRU bits from a register value -- emits `LDCR`.
 
 - **Card enable convention:** most TI peripherals occupy a 256-byte CRU space
   (`>1000`..`>1F00` bases) and CRU bit `base+0` is the ROM-enable latch: set it
-  to make the card visible at `>4000`-`>7FFF`, clear it afterwards. Leaving a
+  to make the card visible at `>4000`-`>5FFF`, clear it afterwards. Leaving a
   card enabled can shadow other devices; Force Command's own DSR calls manage
   this for standard file operations, so prefer the [DSR API](dsr.md) for
   device I/O and keep raw CRU for things FC does not model.
-- **SAMS** lives at `>1E00` (see [SAMS API](sams.md)); the F18A is at `>1E10`
-  on systems that use the shared GROM-out CRU convention.
-- CRU accesses of 1..8 bits move one byte per instruction group internally;
-  the 16-bit `LDCR`/`STCR` encodings used here write/read the bits starting at
-  the address in `bit`, advancing through adjacent bytes in TI's
-  byte-swapped CRU order.
 
 ## See Also
 
