@@ -203,3 +203,65 @@ tasks.register('renderDocs', Exec) {
 tasks.named('build') {
     dependsOn tasks.named('renderDocs')
 }
+
+// ---- VS Code extension (.vsix) ----
+
+def vscodeDir = file('editors/vscode')
+def vscodeVersion = new groovy.json.JsonSlurper().parseText(new File(vscodeDir, 'package.json').text).version
+def vsixFile = layout.buildDirectory.file("vsix/expanse-language-${vscodeVersion}.vsix")
+
+tasks.register('vscodeNpmInstall', Exec) {
+    group = 'build'
+    description = 'Installs VS Code extension npm dependencies.'
+    workingDir vscodeDir
+    inputs.file(new File(vscodeDir, 'package.json'))
+    inputs.file(new File(vscodeDir, 'package-lock.json'))
+    outputs.dir(new File(vscodeDir, 'node_modules'))
+    commandLine 'npm', 'install', '--no-audit', '--no-fund'
+}
+
+tasks.register('buildVsix', Exec) {
+    group = 'build'
+    description = 'Packages the VS Code extension into a .vsix file.'
+    dependsOn tasks.named('vscodeNpmInstall')
+    workingDir vscodeDir
+    inputs.files(fileTree(dir: vscodeDir, exclude: ['node_modules/**', 'out/**', '*.vsix']))
+    outputs.file(vsixFile)
+    commandLine 'npx', 'vsce', 'package', '-o', vsixFile.map { it.asFile.path }.get()
+}
+
+// ---- Release zip ----
+
+def releaseBase = "expanse-${project.version}"
+
+tasks.register('releaseZip', Zip) {
+    group = 'build'
+    description = 'Packages the native executable, HTML docs, and compiled examples into a release zip.'
+    dependsOn tasks.named('nativeCompile'), tasks.named('compileExamples'), tasks.named('renderDocs'), tasks.named('buildVsix')
+    archiveFileName = "${releaseBase}.zip"
+    destinationDirectory = layout.buildDirectory.dir('distributions')
+
+    into(releaseBase) {
+        into('bin') {
+            from(layout.buildDirectory.file('native/nativeCompile/expanse'))
+        }
+        into('docs') {
+            from(layout.buildDirectory.dir('docs/html')) {
+                exclude '.doctrees/**', '.buildinfo', '_sources/**'
+            }
+        }
+        into('examples') {
+            from(exampleSources)
+            from(layout.buildDirectory.dir('examples')) {
+                exclude '*.dump'
+            }
+        }
+        into('editors') {
+            from(vsixFile)
+        }
+    }
+}
+
+tasks.named('assemble') {
+    dependsOn tasks.named('releaseZip')
+}

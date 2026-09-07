@@ -13,7 +13,8 @@ Expanse for ForceCommand (`expanse`) — a Java cross-compiler that compiles the
 ./gradlew nativeCompile     # Build native executable via GraalVM Native Image
 ./gradlew assemble          # Alias for nativeCompile (depends on it)
 ./gradlew compileExamples           # Compile examples/*.xfc -> build/examples/
-
+./gradlew buildVsix                 # Package VS Code extension -> build/vsix/*.vsix (npm required)
+./gradlew releaseZip                # Build release zip -> build/distributions/expanse-<version>.zip
 ```
 
 **Toolchain:** Java 21 (declared in toolchain), Gradle 9.4.1 (wrapper). No standalone Gradle needed.

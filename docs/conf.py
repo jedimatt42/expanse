@@ -11,3 +11,5 @@ exclude_patterns = ['_build', 'requirements.txt', 'conf.py']
 html_theme = 'alabaster'
 html_title = 'Expanse for ForceCommand v' + version
 html_static_path = []
+html_show_sourcelink = False
+html_copy_source = False

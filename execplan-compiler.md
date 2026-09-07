@@ -475,6 +475,14 @@ The compiler should also be able to run as a Language Server Protocol server for
 
 ## Change Log
 
+### 2026-09-06
+
+  - **Build: `releaseZip` task added.** `./gradlew releaseZip` (also wired into `assemble`) produces `build/distributions/expanse-<version>.zip` containing the `nativeCompile` executable under `bin/`, the Sphinx HTML docs under `docs/`, the example sources plus their built TIFILES executables (no `.dump` files) under `examples/`, and the VS Code extension `.vsix` under `editors/`.
+
+    **Changes:** Added `releaseZip` Zip task to `build.gradle` depending on `nativeCompile`, `compileExamples`, `renderDocs`, and the new `buildVsix` task; added it to `assemble`. Added `vscodeNpmInstall` and `buildVsix` Exec tasks that run `npm install` and `npx vsce package` in `editors/vscode` (with `@vscode/vsce` added to the extension's devDependencies), outputting `build/vsix/expanse-language-<extVersion>.vsix`. Docs no longer include page sources: set `html_show_sourcelink = False` and `html_copy_source = False` in `docs/conf.py`, and the zip excludes `.doctrees`, `.buildinfo`, and `_sources`.
+
+    **Files:** `build.gradle`, `docs/conf.py`, `editors/vscode/package.json`, `editors/vscode/package-lock.json`, `README.md`, `AGENTS.md`.
+
 ### 2026-07-18
 
   - **CLI: `--quiet` option added.** Suppresses banner, output path messages, and function/import summary for automated builds.

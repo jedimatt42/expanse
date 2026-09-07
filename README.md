@@ -9,7 +9,9 @@ The current compiler pipeline is:
 ## Build Requirements
 
 - Java 21. The Gradle build declares a Java 21 toolchain.
-- GraalVM Native Image if you want to build the native host executable with `nativeCompile` or `assemble`.
+- GraalVM Native Image if you want to build the native host executable with `nativeCompile`, `assemble`, or `releaseZip`.
+- Python 3 (with `pip` and `venv` support) for the Sphinx documentation build used by `renderDocs`, `build`, and `releaseZip`. The build creates a virtualenv under `build/docs/venv/` and installs `docs/requirements.txt` automatically. Network access is needed the first time to download packages.
+- Node.js and npm for the VS Code extension build used by `buildVsix`, `build`, and `releaseZip`. The `vscodeNpmInstall` task installs the extension's dependencies (including `@vscode/vsce`) into `editors/vscode/node_modules/` automatically. Network access is needed the first time to download packages.
 - No standalone Gradle install is required; the repository includes the Gradle wrapper in `gradlew` and `gradlew.bat`.
 
 ## Build
@@ -42,6 +44,16 @@ This writes sample outputs under:
 
 Because `assemble` depends on `nativeCompile`, a full assemble build also requires Native Image support.
 
+Build the release zip (native executable, HTML docs, compiled examples, and the VS Code extension `.vsix`):
+
+```sh
+./gradlew releaseZip
+```
+
+This writes the release zip to:
+
+`build/distributions/expanse-<version>.zip`
+
 ## High-Level Project Layout
 
 | Path                                                    | Purpose                                                                                                                       |
@@ -67,12 +79,10 @@ Because `assemble` depends on `nativeCompile`, a full assemble build also requir
 ## Programmer Documentation
 
 The language and API reference is in `docs/` as Markdown source files. Build
-the HTML or PDF output with:
+the HTML output with:
 
 ```sh
-./gradlew renderDocsHtml        # HTML site → build/docs/html/
-./gradlew renderDocsPdf         # PDF       → build/docs/latex/
-./gradlew renderDocsAll         # Both formats
+./gradlew renderDocs         # HTML site → build/docs/html/
 ```
 
 The Sphinx-based build creates a Python virtualenv under `build/docs/venv/` and
