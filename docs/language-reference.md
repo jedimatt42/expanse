@@ -136,6 +136,41 @@ The entry point is `main(char* args)`. It receives command-line arguments as a
 single C string (the text after the program name on the Force Command command
 line).
 
+#### Bank Assignment
+
+Use `@bank(N)` before a function definition to place it in a specific SAMS bank:
+
+```c
+@bank(1)
+void draw_scene() {
+    // ...
+}
+```
+
+Functions without an annotation are automatically assigned to banks by the compiler.
+
+#### `@asm` Bodies
+
+Use `@asm` before a function definition to author its body directly in TMS9900 assembly. The compiler emits no prologue or epilogue — the body is fully self-contained, including the return sequence (`B *R11`):
+
+```c
+@asm
+int add(int a, int b) {
+    A b, a       ; a += b   (b is an alias for R2, a is an alias for R1)
+    B *R11       ; return to caller
+}
+```
+
+Inside `@asm` bodies:
+
+- A bare parameter name resolves to its incoming argument register (`R1` for the first parameter, `R2` for the second, and so on through `R7`).
+- `@name` references a global variable, function entry point, or string literal by symbol; resolution is identical to compiled Expanse code (cross-bank `BL @target` is auto-trampolined).
+- Local labels (`name:`) and branches (`jmp name`, `jeq name`, …) are supported.
+- Comments start with `;`. Each statement goes on its own line.
+- `@asm` and `@bank(N)` may be combined in any order on the same function.
+
+See `examples/asm.xfc` for a complete example, and `internal-docs/tms9900-abi.md` for the full `@asm` body contract.
+
 ## Expressions
 
 ### Operator Precedence (highest to lowest)

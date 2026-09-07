@@ -40,37 +40,6 @@ Use `--dump` to also write a disassembly dump:
 expanse hello.xfc --output HELLO --dump hello.dump
 ```
 
-Use `@bank(N)` before a function definition to place it in a specific SAMS bank:
-
-```c
-@bank(1)
-void draw_scene() {
-    // ...
-}
-```
-
-Functions without an annotation are automatically assigned to banks by the compiler.
-
-Use `@asm` before a function definition to author its body directly in TMS9900 assembly. The compiler emits no prologue or epilogue — the body is fully self-contained, including the return sequence (`B *R11`):
-
-```c
-@asm
-int add(int a, int b) {
-    A b, a       ; a += b   (b is an alias for R2, a is an alias for R1)
-    B *R11       ; return to caller
-}
-```
-
-Inside `@asm` bodies:
-
-- A bare parameter name resolves to its incoming argument register (`R1` for the first parameter, `R2` for the second, and so on through `R7`).
-- `@name` references a global variable, function entry point, or string literal by symbol; resolution is identical to compiled Expanse code (cross-bank `BL @target` is auto-trampolined).
-- Local labels (`name:`) and branches (`jmp name`, `jeq name`, …) are supported.
-- Comments start with `;`. Each statement goes on its own line.
-- `@asm` and `@bank(N)` may be combined in any order on the same function.
-
-See `examples/asm.xfc` for a complete example, and `internal-docs/tms9900-abi.md` for the full `@asm` body contract.
-
 Use `--not-screen-safe` to mark the program as not screen-safe:
 
 ```sh
@@ -131,28 +100,3 @@ expanse --lsp
 - `--dump <dumpfile>`: Write disassembly dump to file.
 - `--not-screen-safe`: Mark the program as not screen-safe (default is screen-safe).
 - `--lsp`: Run as a Language Server Protocol server over stdio.
-
-### Bank Assignment
-
-Place a function in a specific SAMS bank by annotating its definition:
-
-```c
-@bank(1)
-void my_function() { ... }
-```
-
-The bank ID must be a non-negative integer literal. Functions without an annotation are automatically packed into banks by the compiler, with `main` always placed in bank 0.
-
-### `@asm` Bodies
-
-Implement a function in raw TMS9900 assembly by annotating it with `@asm`. The compiler emits no prologue or epilogue; the body must include its own `B *R11` return. Parameters arrive in `R1..R7` in declaration order; parameter names in the signature act as register aliases inside the body.
-
-```c
-@asm
-int add(int a, int b) {
-    A b, a        ; a (R1) += b (R2)
-    B *R11        ; return
-}
-```
-
-`@name` inside an `@asm` body references a global, function, or string-literal symbol and is resolved at finalize time. Local labels and branch instructions are supported (`loop: ... jmp loop`). `@asm` and `@bank(N)` may be combined in any order on the same function.
