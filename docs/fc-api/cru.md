@@ -1,8 +1,7 @@
 # CRU Operations API (`cru_`)
 
 Direct access to the TMS9900 **Communications Register Unit** -- the memory-
-mapped control bus used by peripheral cards (disk controllers, RS232, SAMS,
-F18A, and anything else hanging off CRU).
+mapped control bus used by peripheral cards (disk controllers, RS232, SAMS and anything else hanging off CRU).
 
 These five functions are **Expanse compiler builtins**, not Force Command API
 dispatches: each call is lowered directly into `SBO` / `SBZ` / `TB` / `LDCR` /

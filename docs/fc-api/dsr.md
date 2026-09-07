@@ -2,7 +2,7 @@
 
 This family drives the TI-99/4A Device Service Routine (DSR) layer: opening,
 reading, writing, and managing files on any cartridge or disk controller Force
-Command can see (floppy DSKx, TIPI, IDE, Myarc, RS232, GPS, etc.). The
+Command can see (floppy DSKx, TIPI, IDE, Myarc, RS232, etc.). The
 `path_` functions parse device-qualified paths and feed the same machinery.
 
 Force Command performs the classic DSRLNK sequence for you: it marshals your
