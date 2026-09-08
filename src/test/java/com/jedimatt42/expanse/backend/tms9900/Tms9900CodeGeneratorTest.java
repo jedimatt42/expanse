@@ -933,6 +933,82 @@ class Tms9900CodeGeneratorTest {
   }
 
   @Test
+  void emitsCruSetRuntimeBit() {
+    Tms9900Module module = generate("int main(int addr) { cru_set(addr); return 0; }");
+    Tms9900Module.NativeFunction main = function(module, "main");
+    assertTrue(
+        main.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("MOV") && i.operands().get(1).equals("R12")),
+        "Should load runtime bit address into R12");
+    assertTrue(
+        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SLA")),
+        "Should shift R12 left for CRU hardware");
+    assertTrue(
+        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SBO")),
+        "Should emit SBO for cru_set with runtime bit");
+  }
+
+  @Test
+  void emitsCruClearRuntimeBit() {
+    Tms9900Module module = generate("int main(int addr) { cru_clear(addr); return 0; }");
+    Tms9900Module.NativeFunction main = function(module, "main");
+    assertTrue(
+        main.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("MOV") && i.operands().get(1).equals("R12")),
+        "Should load runtime bit address into R12");
+    assertTrue(
+        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SLA")),
+        "Should shift R12 left for CRU hardware");
+    assertTrue(
+        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SBZ")),
+        "Should emit SBZ for cru_clear with runtime bit");
+  }
+
+  @Test
+  void emitsCruTestRuntimeBit() {
+    Tms9900Module module = generate("int main(int addr) { return cru_test(addr); }");
+    Tms9900Module.NativeFunction main = function(module, "main");
+    assertTrue(
+        main.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("MOV") && i.operands().get(1).equals("R12")),
+        "Should load runtime bit address into R12");
+    assertTrue(
+        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SLA")),
+        "Should shift R12 left for CRU hardware");
+    assertTrue(
+        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("TB")),
+        "Should emit TB for cru_test with runtime bit");
+  }
+
+  @Test
+  void emitsCruWriteRuntimeBit() {
+    Tms9900Module module = generate("int main(int addr) { cru_write(addr, 8, 0xFF); return 0; }");
+    Tms9900Module.NativeFunction main = function(module, "main");
+    assertTrue(
+        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SLA")),
+        "Should shift R12 left for CRU hardware");
+    assertTrue(
+        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("LDCR")),
+        "Should emit LDCR for cru_write with runtime bit");
+  }
+
+  @Test
+  void emitsCruReadRuntimeBit() {
+    Tms9900Module module = generate("int main(int addr) { return cru_read(addr, 8); }");
+    Tms9900Module.NativeFunction main = function(module, "main");
+    assertTrue(
+        main.instructions().stream()
+            .anyMatch(i -> i.mnemonic().equals("MOV") && i.operands().get(1).equals("R12")),
+        "Should load runtime bit address into R12");
+    assertTrue(
+        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SLA")),
+        "Should shift R12 left for CRU hardware");
+    assertTrue(
+        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("STCR")),
+        "Should emit STCR for cru_read with runtime bit");
+  }
+
+  @Test
   void emitsVdpSetAddress() {
     Tms9900Module module = generate("int main() { vdp_set_address(0x1234); return 0; }");
     Tms9900Module.NativeFunction main = function(module, "main");

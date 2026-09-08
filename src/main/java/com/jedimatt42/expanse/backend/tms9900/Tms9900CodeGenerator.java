@@ -5944,49 +5944,95 @@ public final class Tms9900CodeGenerator {
     private void emitCruCall(CallIr call) {
       switch (call.functionName()) {
         case "cru_set" -> {
-          int bit = extractConstantInt(call.arguments().get(0));
-          emitCruWithR12Setup(bit, () -> builder.emit(Asm.sbo(bit & 0x1FF), "cru_set " + bit));
+          ExpressionIr bitArg = call.arguments().get(0);
+          if (isConstantInt(bitArg)) {
+            int bit = extractConstantInt(bitArg);
+            emitCruWithR12Setup(bit, () -> builder.emit(Asm.sbo(bit & 0x7F), "cru_set " + bit));
+          } else {
+            emitCruWithRuntimeBit(bitArg, () -> builder.emit(Asm.sbo(0), "cru_set (runtime)"));
+          }
         }
         case "cru_clear" -> {
-          int bit = extractConstantInt(call.arguments().get(0));
-          emitCruWithR12Setup(bit, () -> builder.emit(Asm.sbz(bit & 0x1FF), "cru_clear " + bit));
+          ExpressionIr bitArg = call.arguments().get(0);
+          if (isConstantInt(bitArg)) {
+            int bit = extractConstantInt(bitArg);
+            emitCruWithR12Setup(bit, () -> builder.emit(Asm.sbz(bit & 0x7F), "cru_clear " + bit));
+          } else {
+            emitCruWithRuntimeBit(bitArg, () -> builder.emit(Asm.sbz(0), "cru_clear (runtime)"));
+          }
         }
         case "cru_test" -> {
-          int bit = extractConstantInt(call.arguments().get(0));
+          ExpressionIr bitArg = call.arguments().get(0);
           Label zeroLabel = builder.label();
           Label doneLabel = builder.label();
-          emitCruWithR12Setup(
-              bit,
-              () -> {
-                builder.emit(Asm.tb(bit & 0x1FF), "cru_test " + bit);
-                builder.emit(Asm.jeq(zeroLabel.id()), null);
-                builder.emit(Asm.li(REG_RESULT, 1), null);
-                builder.emit(Asm.jmp(doneLabel.id()), null);
-                builder.mark(zeroLabel);
-                builder.emit(Asm.li(REG_RESULT, 0), null);
-                builder.mark(doneLabel);
-              });
+          if (isConstantInt(bitArg)) {
+            int bit = extractConstantInt(bitArg);
+            emitCruWithR12Setup(
+                bit,
+                () -> {
+                  builder.emit(Asm.tb(bit & 0x7F), "cru_test " + bit);
+                  builder.emit(Asm.jeq(zeroLabel.id()), null);
+                  builder.emit(Asm.li(REG_RESULT, 1), null);
+                  builder.emit(Asm.jmp(doneLabel.id()), null);
+                  builder.mark(zeroLabel);
+                  builder.emit(Asm.li(REG_RESULT, 0), null);
+                  builder.mark(doneLabel);
+                });
+          } else {
+            emitCruWithRuntimeBit(
+                bitArg,
+                () -> {
+                  builder.emit(Asm.tb(0), "cru_test (runtime)");
+                  builder.emit(Asm.jeq(zeroLabel.id()), null);
+                  builder.emit(Asm.li(REG_RESULT, 1), null);
+                  builder.emit(Asm.jmp(doneLabel.id()), null);
+                  builder.mark(zeroLabel);
+                  builder.emit(Asm.li(REG_RESULT, 0), null);
+                  builder.mark(doneLabel);
+                });
+          }
         }
         case "cru_write" -> {
-          int bit = extractConstantInt(call.arguments().get(0));
+          ExpressionIr bitArg = call.arguments().get(0);
           int count = extractConstantInt(call.arguments().get(1));
-          emitExpression(call.arguments().get(2));
-          emitCruWithR12Setup(
-              bit,
-              () ->
-                  builder.emit(
-                      Asm.ldcr(Asm.r(REG_RESULT), count),
-                      "cru_write bit=" + bit + " count=" + count));
+          if (isConstantInt(bitArg)) {
+            int bit = extractConstantInt(bitArg);
+            emitExpression(call.arguments().get(2));
+            emitCruWithR12Setup(
+                bit,
+                () ->
+                    builder.emit(
+                        Asm.ldcr(Asm.r(REG_RESULT), count),
+                        "cru_write bit=" + bit + " count=" + count));
+          } else {
+            emitExpression(bitArg);
+            pushResult();
+            emitExpression(call.arguments().get(2));
+            popInto(12);
+            pushRegister(12);
+            builder.emit(Asm.sla(12, 1), "shift left for CRU hardware");
+            builder.emit(Asm.ldcr(Asm.r(REG_RESULT), count), "cru_write (runtime) count=" + count);
+            popInto(12);
+          }
         }
         case "cru_read" -> {
-          int bit = extractConstantInt(call.arguments().get(0));
+          ExpressionIr bitArg = call.arguments().get(0);
           int count = extractConstantInt(call.arguments().get(1));
-          emitCruWithR12Setup(
-              bit,
-              () ->
-                  builder.emit(
-                      Asm.stcr(Asm.r(REG_RESULT), count),
-                      "cru_read bit=" + bit + " count=" + count));
+          if (isConstantInt(bitArg)) {
+            int bit = extractConstantInt(bitArg);
+            emitCruWithR12Setup(
+                bit,
+                () ->
+                    builder.emit(
+                        Asm.stcr(Asm.r(REG_RESULT), count),
+                        "cru_read bit=" + bit + " count=" + count));
+          } else {
+            emitCruWithRuntimeBit(
+                bitArg,
+                () ->
+                    builder.emit(
+                        Asm.stcr(Asm.r(REG_RESULT), count), "cru_read (runtime) count=" + count));
+          }
         }
       }
     }
@@ -6060,15 +6106,24 @@ public final class Tms9900CodeGenerator {
     }
 
     private void emitCruWithR12Setup(int bit, Runnable cruInstruction) {
-      int cruBase = bit & ~0x1FF;
-      if (cruBase == 0) {
-        cruInstruction.run();
-      } else {
-        pushRegister(12);
-        builder.emit(Asm.li(12, cruBase), "set CRU base for bit " + bit);
-        cruInstruction.run();
-        popInto(12);
-      }
+      int cruBase = bit & ~0x7F;
+      pushRegister(12);
+      builder.emit(Asm.li(12, cruBase << 1), "set CRU base for bit " + bit);
+      cruInstruction.run();
+      popInto(12);
+    }
+
+    private void emitCruWithRuntimeBit(ExpressionIr bitArg, Runnable cruInstruction) {
+      emitExpression(bitArg);
+      pushRegister(12);
+      builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(12)), "load CRU bit address into R12");
+      builder.emit(Asm.sla(12, 1), "shift left for CRU hardware");
+      cruInstruction.run();
+      popInto(12);
+    }
+
+    private static boolean isConstantInt(ExpressionIr expr) {
+      return expr instanceof IntegerLiteralIr || expr instanceof BooleanLiteralIr;
     }
 
     private int extractConstantInt(ExpressionIr expr) {

@@ -3,15 +3,20 @@
 Direct access to the TMS9900 **Communications Register Unit** -- the memory-
 mapped control bus used by peripheral cards (disk controllers, RS232, SAMS and anything else hanging off CRU).
 
-These five functions are **Expanse compiler builtins**, not Force Command API
+These five functions are **Expanse compiler builtins**, not Force Command (FC) API
 dispatches: each call is lowered directly into `SBO` / `SBZ` / `TB` / `LDCR` /
 `STCR` instructions with the CRU base loaded into R12 around it. They are
-therefore as fast as hand-written assembly and usable even where FC services
+therefore often as fast as hand-written assembly and usable even where FC services
 are not.
 
-Because the CRU instruction encoding carries the offset inside the opcode,
-the `bit` (and `count` where present) arguments **must be compile-time
-integer constants**; the compiler rejects calls with variable CRU addresses.
+The `bit` argument may be either a compile-time integer constant or a runtime
+expression. When constant, the compiler extracts the CRU base address (high bits)
+and encodes the offset (low 7 bits, 0-127) directly into the instruction. When the bit
+is a runtime value, the compiler loads the full address into R12 (with the
+left-shift required by CRU hardware) and uses offset 0 in the instruction
+encoding. The `count` argument for `cru_write` and `cru_read` **must be a
+compile-time integer constant** (1-16) as it is encoded directly into the
+`LDCR`/`STCR` instruction.
 
 ## Function Reference
 
@@ -27,10 +32,9 @@ Clears (resets low) one CRU bit -- emits `SBZ`.
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `bit` | `int` | **Constant** absolute CRU bit address, 0..4095 (e.g. `0x1E10` for SAMS map-write-disable). The high bits become `LI R12, base`, the low 9 bits are encoded in the instruction. |
+| `bit` | `int` | Absolute CRU bit address, 0..4095 (e.g. `0x0F08` for SAMS map-write-disable). May be a compile-time constant or runtime expression. When constant, the high bits become `LI R12, base` and the low 7 bits (0-127) are encoded in the instruction. When runtime, the full address is loaded into R12 and offset 0 is used. |
 
-**Returns:** nothing. R12 is saved and restored automatically when a base is
-needed.
+**Returns:** nothing. R12 is saved and restored automatically.
 
 ---
 
@@ -46,11 +50,11 @@ Reads up to 16 consecutive CRU bits into a CPU register -- emits `STCR`.
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `bit` | `int` | Constant absolute CRU address of the first bit. |
-| `count` | `int` | Constant, 1..16 -- number of bits to read. |
+| `bit` | `int` | Absolute CRU address of the first bit. May be constant or runtime. |
+| `count` | `int` | **Constant**, 1..16 -- number of bits to read. |
 
 **Returns:** the bits, first bit read in the **most significant** bit of the
-result (the TMS9900 LDCR/STCR bit order). Example: `cru_read(0x1300, 8)`
+result (the TMS9900 LDCR/STCR bit order). Example: `cru_read(0x0980, 8)`
 returns the 8 bits of a Myarc card's status latch left-justified in bits
 15..8.
 
@@ -69,7 +73,7 @@ Sets (latches high) one CRU bit -- emits `SBO`.
 **Returns:** nothing.
 
 Typical uses: enable a card's ROM (`SBO 0` at its CRU base, e.g.
-`cru_set(0x1100)` for a TI floppy controller), toggle SAMS mapper modes,
+`cru_set(0x0880)` for a TI floppy controller), toggle SAMS mapper modes,
 control peripheral latch lines.
 
 ---
@@ -100,20 +104,26 @@ Writes a run of CRU bits from a register value -- emits `LDCR`.
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `bit` | `int` | Constant absolute CRU address of the first bit. |
-| `count` | `int` | Constant, 1..16 -- bits to write. |
+| `bit` | `int` | Absolute CRU address of the first bit. May be constant or runtime. |
+| `count` | `int` | **Constant**, 1..16 -- bits to write. |
 | `value` | `int` | Runtime value; bits are taken **most-significant-first**, matching LDCR order. |
 
 **Returns:** nothing.
 
 ## Hardware Reference Notes
 
-- **Card enable convention:** most TI peripherals occupy a 256-byte CRU space
-  (`>1000`..`>1F00` bases) and CRU bit `base+0` is the ROM-enable latch: set it
-  to make the card visible at `>4000`-`>5FFF`, clear it afterwards. Leaving a
-  card enabled can shadow other devices; Force Command's own DSR calls manage
-  this for standard file operations, so prefer the [DSR API](dsr.md) for
-  device I/O and keep raw CRU for things FC does not model.
+- **Bit address vs R12 state:** TI-99/4A reference material typically expresses CRU
+  addresses as the value loaded into R12, which is the bit address left-shifted
+  by 1. These APIs accept the **bit address** (0..4095). To convert from an R12
+  value, divide by 2. For example, the TI floppy controller's R12 base of
+  `>1100` corresponds to bit address `0x0880`.
+- **Card enable convention:** most TI peripherals occupy a 256-bit CRU space
+  (R12 bases `>1000`..`>1F00`, bit address bases `>0800`..`>0F80`) and CRU bit
+  `base+0` is the ROM-enable latch: set it to make the card visible at
+  `>4000`-`>5FFF`, clear it afterwards. Leaving a card enabled can shadow other
+  devices; Force Command's own DSR calls manage this for standard file
+  operations, so prefer the [DSR API](dsr.md) for device I/O and keep raw CRU
+  for things FC does not model.
 
 ## See Also
 

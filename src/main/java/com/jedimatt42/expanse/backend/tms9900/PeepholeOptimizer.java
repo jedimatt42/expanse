@@ -535,6 +535,13 @@ public final class PeepholeOptimizer {
       }
       reads.add(11);
     }
+    if (inst.mnemonic().equals("SBO")
+        || inst.mnemonic().equals("SBZ")
+        || inst.mnemonic().equals("TB")
+        || inst.mnemonic().equals("LDCR")
+        || inst.mnemonic().equals("STCR")) {
+      reads.add(12);
+    }
     return reads;
   }
 

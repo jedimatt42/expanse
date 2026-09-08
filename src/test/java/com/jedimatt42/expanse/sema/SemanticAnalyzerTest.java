@@ -433,12 +433,18 @@ class SemanticAnalyzerTest {
   }
 
   @Test
-  void rejectsCruNonConstantBit() {
-    SemanticException exception =
-        assertThrows(
-            SemanticException.class,
-            () -> analyze("int main() { int x = 7; cru_set(x); return 0; }"));
-    assertEquals("CRU bit offset must be a compile-time constant", exception.getMessage());
+  void acceptsCruRuntimeBit() {
+    ModuleIr module =
+        analyze("int main() { int x = 7; cru_set(x); cru_clear(x); cru_test(x); return 0; }");
+    assertEquals(true, module.functionNames().contains("main"));
+  }
+
+  @Test
+  void acceptsCruWriteAndReadRuntimeBit() {
+    ModuleIr module =
+        analyze(
+            "int main() { int addr = 0x1100; cru_write(addr, 8, 0xFF); return cru_read(addr, 8); }");
+    assertEquals(true, module.functionNames().contains("main"));
   }
 
   @Test

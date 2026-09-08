@@ -1655,13 +1655,13 @@ public final class SemanticAnalyzer {
     name = ident.name();
 
     if (name.equals("cru_set") || name.equals("cru_clear") || name.equals("cru_test")) {
-      int bit = requireConstantInt(callExpression.arguments().get(0), "CRU bit offset");
-      if (bit < 0 || bit > 4095) {
+      Integer bit = tryGetConstantInt(callExpression.arguments().get(0));
+      if (bit != null && (bit < 0 || bit > 4095)) {
         throw error("'" + name + "' bit offset must be 0-4095, got " + bit);
       }
     } else if (name.equals("cru_write") || name.equals("cru_read")) {
-      int bit = requireConstantInt(callExpression.arguments().get(0), "CRU bit offset");
-      if (bit < 0 || bit > 4095) {
+      Integer bit = tryGetConstantInt(callExpression.arguments().get(0));
+      if (bit != null && (bit < 0 || bit > 4095)) {
         throw error("'" + name + "' bit offset must be 0-4095, got " + bit);
       }
       int count = requireConstantInt(callExpression.arguments().get(1), "CRU bit count");
@@ -1677,7 +1677,7 @@ public final class SemanticAnalyzer {
     // such as range checking register or byte values.
   }
 
-  private int requireConstantInt(Expression expr, String description) {
+  private Integer tryGetConstantInt(Expression expr) {
     if (expr instanceof IntegerLiteralExpression integerLiteral) {
       return parseIntegerLiteral(integerLiteral.lexeme());
     }
@@ -1693,7 +1693,15 @@ public final class SemanticAnalyzer {
         return value;
       }
     }
-    throw error(description + " must be a compile-time constant");
+    return null;
+  }
+
+  private int requireConstantInt(Expression expr, String description) {
+    Integer value = tryGetConstantInt(expr);
+    if (value == null) {
+      throw error(description + " must be a compile-time constant");
+    }
+    return value;
   }
 
   private void requireConditionType(ExpressionInfo info, String description) {
