@@ -50,7 +50,9 @@ struct DeviceServiceRoutine {
 };
 ```
 
-Get one from `dsr_find`, `path_parse`, or `sys_info` (the full linked list).
+The `crubase` field is in `R12` address values, which is the CRU bit number shifted left 1 bit.
+
+The following routines provide DeviceServiceRoutine data: `dsr_find`, `path_parse`, or `sys_info` (the full linked list).
 
 ### Return values
 
