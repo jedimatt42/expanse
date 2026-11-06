@@ -37,12 +37,35 @@ void print_summary() {
     term_puts(" failed\n");
 }
 
+// Wait for a fresh key press, then wait for it to be released so the next
+// pause does not immediately consume the same held key.
+void wait_for_key() {
+    int key;
+
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
 int main(char* args) {
     int base;
     int addr;
 
     test_failures = 0;
     test_count = 0;
+
+    // Step 1: direct VRAM character writes.
+    term_cls();
+    term_gotoxy(1, 14);
+    term_puts("VDP TEST 1/4: vdp_setchar\n");
+    term_puts("Expect 'AB' at the top-left corner,\n");
+    term_puts("and an 'A' at row 13, column 1\n");
+    term_puts("(VRAM address 960 on an 80-column screen).\n");
+    term_puts("Press any key to continue...\n");
 
     vdp_setchar(0, 65);
     check_true("setchar at 0", 1);
@@ -51,11 +74,21 @@ int main(char* args) {
     check_true("setchar at 1", 1);
 
     vdp_setchar(960, 65);
-    check_true("setchar row 24", 1);
+    check_true("setchar addr 960", 1);
+
+    wait_for_key();
 
     vdp_setchar(0, 32);
     vdp_setchar(1, 32);
     check_true("setchar clear", 1);
+
+    // Step 2: cursor addressing and a character at VRAM address 460.
+    term_cls();
+    term_gotoxy(1, 14);
+    term_puts("VDP TEST 2/4: cursor addressing\n");
+    term_puts("Expect 'X' at row 6, column 61\n");
+    term_puts("(VRAM address 460 on an 80-column screen).\n");
+    term_puts("Press any key to continue...\n");
 
     addr = vdp_cursor_addr();
     check_true("cursor addr", addr >= 0);
@@ -73,10 +106,29 @@ int main(char* args) {
 
     term_gotoxy(20, 11);
     vdp_setchar(460, 88);
-    check_true("setchar mid", 1);
+    check_true("setchar addr 460", 1);
+
+    wait_for_key();
+
+    // Step 3: drop-down frame.
+    term_cls();
+    term_gotoxy(1, 14);
+    term_puts("VDP TEST 3/4: term_drop_down\n");
+    term_puts("Expect a framed panel across the top 4 rows.\n");
+    term_puts("Press any key to continue...\n");
 
     term_drop_down(3);
     check_true("drop_down 3", 1);
+
+    wait_for_key();
+
+    // Step 4: write a short string over the top-left cells.
+    term_cls();
+    term_gotoxy(1, 14);
+    term_puts("VDP TEST 4/4: write 'ABC' at top-left\n");
+    term_puts("Expect ABC in the top-left corner,\n");
+    term_puts("with spaces after it.\n");
+    term_puts("Press any key to continue...\n");
 
     term_gotoxy(0, 0);
     vdp_setchar(0, 65);
@@ -89,6 +141,27 @@ int main(char* args) {
     vdp_setchar(5, 32);
     check_true("setchar clear2", 1);
 
+    wait_for_key();
+
+    // Final screen: draw everything once more and leave it up until the user
+    // presses a key.
+    term_cls();
+    term_drop_down(3);
+    vdp_setchar(0, 65);
+    vdp_setchar(1, 66);
+    vdp_setchar(2, 67);
+    vdp_setchar(460, 88);
+    vdp_setchar(960, 65);
+
+    term_gotoxy(1, 14);
+    term_puts("Expected final screen:\n");
+    term_puts("  ABC at top-left\n");
+    term_puts("  X at row 6, column 61 (address 460)\n");
+    term_puts("  A at row 13, column 1 (address 960)\n");
+    term_puts("  framed drop-down panel across the top\n");
     print_summary();
+    term_puts("Press any key to exit...\n");
+
+    wait_for_key();
     return test_failures;
 }

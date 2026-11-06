@@ -519,6 +519,13 @@ The compiler should also be able to run as a Language Server Protocol server for
     `docs/force-command-api.md`, `docs/fc-api/gfx.md`,
     `internal-docs/api-datatypes.md`, tests, and the regenerated VS Code snippets.
 
+  - **Interactive VDP example.** `examples/vdp.xfc` now explains the expected
+    screen contents for each visual step and pauses for a key press between
+    steps, with a final combined screen and exit prompt so the results can be
+    observed before Force Command resets the display.
+
+    **Files:** `examples/vdp.xfc`.
+
 ### 2026-11-05
 
   - **FC API sync with current `../fcmd`.** Regenerated `fc_api_signatures.txt`
