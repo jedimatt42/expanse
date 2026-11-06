@@ -123,9 +123,9 @@ emit_static_snippet \
 
     # Build snippet body with tab-stop placeholders
     if [ -z "$params" ]; then
-      body="fc_${funcname}();"
+      body="${funcname}();"
     else
-      body="fc_${funcname}("
+      body="${funcname}("
       idx=1
       old_ifs="$IFS"
       IFS=','
@@ -145,10 +145,10 @@ emit_static_snippet \
     [ "$first" -eq 0 ] && printf ',\n'
     first=0
 
-    printf '  "fc_%s": {\n' "$funcname"
-    printf '    "prefix": "fc_%s",\n' "$funcname"
+    printf '  "%s": {\n' "$funcname"
+    printf '    "prefix": "%s",\n' "$funcname"
     printf '    "body": "%s",\n' "$body"
-    printf '    "description": "%s fc_%s(%s)"\n' "$return_type" "$funcname" "$params"
+    printf '    "description": "%s %s(%s)"\n' "$return_type" "$funcname" "$params"
     printf '  }'
   done
 

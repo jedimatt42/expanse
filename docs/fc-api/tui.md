@@ -17,8 +17,8 @@ for the state block plus every window (~64 bytes), widget (20-96 bytes by
 type), and list item (~44 bytes) you will create. There is no garbage
 collection: destroying widgets and closing windows unlinks them but never
 reclaims bytes; `tui_done()` resets the whole system. The demo default of 4096
-bytes is a starting point. In Expanse, pool and object references use the
-`handle` type.
+bytes is a starting point. Pass the pool address as `void*`; widgets and
+windows are referenced through `struct tui_widget*` and `struct tui_window*`.
 
 **Windows.** `tui_win_open` pushes a new window on top of the window stack.
 Each window owns a title (up to 40 chars), colors, and border flags. Closing a
@@ -34,7 +34,9 @@ creation order.
 non-blocking; a held key does not auto-repeat (only fresh presses are
 reported). Widget activation (Enter or Space on a focused button, checkbox, or
 list item) is converted into a `TUI_EV_WIDGET_ACTIVATED` event inside
-`tui_get_event`.
+`tui_get_event`. With mouse input enabled (`tui_mouse_enable`), the queue also
+reports mouse movement and clicks; clicking an interactive widget produces
+`TUI_EV_WIDGET_ACTIVATED` directly.
 
 **Colors.** Foreground/background arguments are TI 4-bit colors 0..15 (see the
 `COLOR_*` constants in the [Graphics API](gfx.md#predefined-constants)).
@@ -53,8 +55,8 @@ printable ASCII 32..126, plus `13` Enter, `32` Space, `6` Tab (focus next),
 | ----- | --------- | ------ |
 | Event types (`TUI_EVENT_TYPE`) | `TUI_EV_NONE` | 0 |
 | | `TUI_EV_KEY` | 1 |
-| | `TUI_EV_MOUSE_CLICK` | 2 (defined; not currently produced) |
-| | `TUI_EV_MOUSE_MOVE` | 3 (defined; not currently produced) |
+| | `TUI_EV_MOUSE_CLICK` | 2 (produced while mouse input is enabled) |
+| | `TUI_EV_MOUSE_MOVE` | 3 (produced while mouse input is enabled) |
 | | `TUI_EV_WIDGET_ACTIVATED` | 4 |
 | Widget types (`TUI_WIDGET_TYPE`) | `TUI_WIDGET_BUTTON` | 0 |
 | | `TUI_WIDGET_LABEL` | 1 |
@@ -67,10 +69,45 @@ printable ASCII 32..126, plus `13` Enter, `32` Space, `6` Tab (focus next),
 | | `TUI_BF_SIDES` | 0x04 |
 | | `TUI_BF_ALL` | 0x07 |
 
-The `struct tui_event` record (type, widget, key, mouse x/y/buttons) is not
-pre-declared by the compiler; TUI calls in Expanse take it as an opaque
-`handle`, and widget/window identity is likewise a `handle` returned from the
-create functions.
+The SDK typedefs `tui_widget_t` and `tui_win_t` are `struct tui_widget` and
+`struct tui_window`. In Expanse, use the struct names directly. The compiler
+pre-declares `struct tui_widget`, `struct tui_window`, and `struct tui_event`
+with the ABI layouts shown below, so you can declare instances and read fields
+without defining them yourself.
+
+## Predefined Structures
+
+These records are pre-declared by the compiler with the Force Command ABI
+layout. `tui_widget_t` is a typedef for `struct tui_widget`; `tui_win_t` is a
+typedef for `struct tui_window`.
+
+```c
+struct tui_widget {
+  int type;                 // TUI_WIDGET_*
+  int x, y, w, h;
+  char flags;
+  struct tui_window* parent;
+  struct tui_widget* next;
+};
+
+struct tui_window {
+  int x, y, w, h;
+  int cx, cy, cw, ch;
+  int fg, bg;
+  char border_flags;        // TUI_BF_*
+  char title[41];
+  struct tui_widget* children;
+  struct tui_widget* focus;
+  struct tui_window* next;
+};
+
+struct tui_event {
+  int type;                 // TUI_EV_*
+  struct tui_widget* widget;
+  int key;
+  int mx, my, buttons;
+};
+```
 
 ## Function Reference
 
@@ -116,7 +153,7 @@ longer one previously drawn on that border -- redraw the box first.
 ### `tui_button_create`
 
 ```c
-handle tui_button_create(handle parent, int x, int y, int w, char* label)
+struct tui_widget* tui_button_create(struct tui_window* parent, int x, int y, int w, char* label)
 ```
 
 Creates a push-button widget in window `parent`.
@@ -125,12 +162,12 @@ Creates a push-button widget in window `parent`.
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `parent` | `handle` | Owning window (from `tui_win_open` or `tui_menu_create`). |
+| `parent` | `struct tui_window*` | Owning window (from `tui_win_open` or `tui_menu_create`). |
 | `x`, `y` | `int` | Position relative to the window's client area. |
 | `w` | `int` | Total width including the two bracket cells; usable label width is `w - 2`. |
 | `label` | `char*` | Button text, stored up to 40 characters. **Not drawn at all** if longer than `w - 2` -- pad it (e.g. `"  OK  "`) to taste. |
 
-**Returns:** a widget handle, or `0` if the pool is exhausted.
+**Returns:** a widget pointer, or `0` if the pool is exhausted.
 
 **Details:** height is 1 row. The brackets indicate state: `[ ]` normal,
 `< >` focused, `( )` disabled (and dimmed). Activates on Enter (13) or Space
@@ -141,12 +178,12 @@ Creates a push-button widget in window `parent`.
 ### `tui_button_set_label`
 
 ```c
-void tui_button_set_label(handle button, char* label)
+void tui_button_set_label(struct tui_widget* button, char* label)
 ```
 
 Changes a button's label (truncated to 40 chars) and re-renders it.
 
-**Parameters:** `button` must be a handle returned by `tui_button_create`;
+**Parameters:** `button` must be a widget pointer returned by `tui_button_create`;
 `label` null-terminated text.
 
 **Returns:** nothing.
@@ -156,15 +193,15 @@ Changes a button's label (truncated to 40 chars) and re-renders it.
 ### `tui_checkbox_create`
 
 ```c
-handle tui_checkbox_create(handle parent, int x, int y, char* label)
+struct tui_widget* tui_checkbox_create(struct tui_window* parent, int x, int y, char* label)
 ```
 
 Creates a toggleable checkbox.
 
-**Parameters:** `parent` window handle; `x`, `y` client-relative; `label` text
+**Parameters:** `parent` window pointer; `x`, `y` client-relative; `label` text
 up to 40 chars. Width is automatic: `4 + strlen(label)`.
 
-**Returns:** widget handle or `0` on pool exhaustion.
+**Returns:** widget pointer or `0` on pool exhaustion.
 
 **Details:** renders `[ ]` / `[*]` (or `<*>` focused, `( )` disabled) followed
 by a space and the label. Enter/Space toggles the state and activates the
@@ -175,20 +212,20 @@ widget.
 ### `tui_checkbox_get`
 
 ```c
-int tui_checkbox_get(handle checkbox)
+int tui_checkbox_get(struct tui_widget* checkbox)
 ```
 
-**Parameters:** `checkbox` widget handle.
+**Parameters:** `checkbox` widget pointer.
 
 **Returns:** 1 if checked, 0 if unchecked (also 0 for a null/wrong-type
-handle).
+pointer).
 
 ---
 
 ### `tui_checkbox_set`
 
 ```c
-void tui_checkbox_set(handle checkbox, int state)
+void tui_checkbox_set(struct tui_widget* checkbox, int state)
 ```
 
 Sets the checked state and re-renders.
@@ -226,12 +263,12 @@ while open.
 ### `tui_dispatch_event`
 
 ```c
-int tui_dispatch_event(handle event)
+int tui_dispatch_event(struct tui_event* event)
 ```
 
 Classifies an event record obtained from `tui_get_event`.
 
-**Parameters:** `event` handle to a `tui_event` record filled by
+**Parameters:** `event` pointer to a `tui_event` record filled by
 `tui_get_event`.
 
 **Returns:** `1` if the event pointer is valid and its `type` is not
@@ -253,7 +290,7 @@ Shuts the TUI down.
 **Parameters / returns:** none.
 
 **Details:** simply discards the context. After calling it, every window and
-widget handle is invalid and only `tui_init` may be called next. It does not
+widget pointer is invalid and only `tui_init` may be called next. It does not
 erase anything from the screen.
 
 ---
@@ -279,12 +316,12 @@ attribute modes). No clipping.
 ### `tui_get_event`
 
 ```c
-int tui_get_event(handle event)
+int tui_get_event(struct tui_event* event)
 ```
 
 Polls the keyboard once and fills the event record.
 
-**Parameters:** `event` -- handle to an event record to fill.
+**Parameters:** `event` -- pointer to an event record to fill.
 
 **Returns:** `1` if an event was produced, `0` if no fresh keypress (the event
 is still zeroed, with `type = TUI_EV_NONE`).
@@ -309,10 +346,10 @@ is still zeroed, with `type = TUI_EV_NONE`).
 ### `tui_get_focus`
 
 ```c
-handle tui_get_focus()
+struct tui_widget* tui_get_focus()
 ```
 
-**Returns:** the handle of the currently focused widget, or `0` if none.
+**Returns:** the pointer to the currently focused widget, or `0` if none.
 
 ---
 
@@ -360,7 +397,7 @@ the current color.
 ### `tui_init`
 
 ```c
-int tui_init(handle pool, int size)
+int tui_init(void* pool, int size)
 ```
 
 Initializes the TUI over a caller-provided memory pool. Must be called before
@@ -370,7 +407,7 @@ any other `tui_` function.
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `pool` | `handle` | Reference to the memory block the TUI allocates from (e.g. a `sams_calloc`-ed buffer; see [SAMS API](sams.md)). |
+| `pool` | `void*` | Address of the memory block the TUI allocates from (e.g. a `sams_calloc`-ed buffer; see [SAMS API](sams.md)). |
 | `size` | `int` | Pool size in bytes. 4096 is a practical minimum for demos; budget ~64 bytes per window, 20-96 per widget, 44 per list item. |
 
 **Returns:** `0` on success, `-1` if the pool is too small to hold the TUI
@@ -412,15 +449,15 @@ at the cursor.
 ### `tui_label_create`
 
 ```c
-handle tui_label_create(handle parent, int x, int y, char* text)
+struct tui_widget* tui_label_create(struct tui_window* parent, int x, int y, char* text)
 ```
 
 Creates a static text label.
 
-**Parameters:** `parent` window handle; `x`, `y` client-relative; `text` up to
+**Parameters:** `parent` window pointer; `x`, `y` client-relative; `text` up to
 80 characters (NULL gives an empty label).
 
-**Returns:** widget handle or `0`.
+**Returns:** widget pointer or `0`.
 
 **Details:** height 1, width = string length. Labels are visible but **not**
 focusable or interactive (skipped by Tab). Replacing text with a shorter
@@ -432,7 +469,7 @@ with `tui_fill` or `tui_win_puts` of spaces).
 ### `tui_label_set_text`
 
 ```c
-void tui_label_set_text(handle label, char* text)
+void tui_label_set_text(struct tui_widget* label, char* text)
 ```
 
 Updates a label's text (cap 80) and recomputes its width; re-renders.
@@ -443,12 +480,12 @@ Updates a label's text (cap 80) and recomputes its width; re-renders.
 ### `tui_list_add`
 
 ```c
-int tui_list_add(handle list, char* item)
+int tui_list_add(struct tui_widget* list, char* item)
 ```
 
 Appends an item to the end of a list widget.
 
-**Parameters:** `list` widget handle; `item` text -- stored truncated to 39
+**Parameters:** `list` widget pointer; `item` text -- stored truncated to 39
 characters.
 
 **Returns:** the new item's 0-based index, or `-1` on pool exhaustion or wrong
@@ -459,7 +496,7 @@ widget type. Re-renders the list (a scrollbar appears when `count > h`).
 ### `tui_list_clear`
 
 ```c
-void tui_list_clear(handle list)
+void tui_list_clear(struct tui_widget* list)
 ```
 
 Removes all items, resets the selection and scroll offset.
@@ -470,26 +507,26 @@ Removes all items, resets the selection and scroll offset.
 ### `tui_list_count`
 
 ```c
-int tui_list_count(handle list)
+int tui_list_count(struct tui_widget* list)
 ```
 
-**Returns:** the number of items (0 if the handle is not a list).
+**Returns:** the number of items (0 if the pointer is not a list).
 
 ---
 
 ### `tui_list_create`
 
 ```c
-handle tui_list_create(handle parent, int x, int y, int w, int h)
+struct tui_widget* tui_list_create(struct tui_window* parent, int x, int y, int w, int h)
 ```
 
 Creates a scrollable selection list.
 
-**Parameters:** `parent` window handle; `x`, `y` client-relative; `w` width in
+**Parameters:** `parent` window pointer; `x`, `y` client-relative; `w` width in
 cells (the 1-cell scrollbar column is taken from this width when items
 overflow); `h` visible rows.
 
-**Returns:** widget handle or `0`.
+**Returns:** widget pointer or `0`.
 
 **Details:** initially empty with selection -1. Keys while focused: Up (11) /
 Down (10) move the selection, HOME (147) / END (132) jump to ends, Enter /
@@ -502,7 +539,7 @@ bar uses a `>DB` thumb on a `>B0` track.
 ### `tui_list_get_selected`
 
 ```c
-int tui_list_get_selected(handle list)
+int tui_list_get_selected(struct tui_widget* list)
 ```
 
 **Returns:** the selected index, or `-1` when nothing is selected (or wrong
@@ -513,7 +550,7 @@ type).
 ### `tui_list_insert`
 
 ```c
-int tui_list_insert(handle list, int index, char* item)
+int tui_list_insert(struct tui_widget* list, int index, char* item)
 ```
 
 Inserts `item` so it becomes index `index`.
@@ -529,7 +566,7 @@ exhaustion.
 ### `tui_list_remove`
 
 ```c
-void tui_list_remove(handle list, int index)
+void tui_list_remove(struct tui_widget* list, int index)
 ```
 
 Removes the item at `index` (no-op if out of range). Selection is cleared to
@@ -541,7 +578,7 @@ Removes the item at `index` (no-op if out of range). Selection is cleared to
 ### `tui_list_set_selected`
 
 ```c
-void tui_list_set_selected(handle list, int index)
+void tui_list_set_selected(struct tui_widget* list, int index)
 ```
 
 Selects an item programmatically and scrolls it into view; re-renders.
@@ -554,7 +591,7 @@ Out-of-range values are ignored. **Returns:** nothing.
 ### `tui_menu_create`
 
 ```c
-handle tui_menu_create(int x, int y, handle items, int count)
+struct tui_window* tui_menu_create(int x, int y, char** items, int count)
 ```
 
 Opens a popup menu: a borderless-looking small window containing a single list
@@ -565,10 +602,10 @@ of `items`.
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
 | `x`, `y` | `int` | Screen cell for the menu's top-left corner. |
-| `items` | `handle` | Reference to an array of `count` null-terminated item strings. |
+| `items` | `char**` | Array of `count` null-terminated item strings. |
 | `count` | `int` | Number of items; must be > 0. |
 
-**Returns:** a window handle (the menu **is** a window), or `0` on bad
+**Returns:** a window pointer (the menu **is** a window), or `0` on bad
 parameters or pool exhaustion.
 
 **Details:** width = longest item + 4, height = count + 2 (clamped to screen).
@@ -583,7 +620,7 @@ produce `TUI_EV_WIDGET_ACTIVATED` with `widget` = the menu's list. Code 2
 ### `tui_menu_destroy`
 
 ```c
-void tui_menu_destroy(handle menu)
+void tui_menu_destroy(struct tui_window* menu)
 ```
 
 Closes a menu window (equivalent to `tui_win_close`), repainting what was
@@ -594,7 +631,7 @@ underneath. Null-safe. **Returns:** nothing.
 ### `tui_menu_get_selected`
 
 ```c
-int tui_menu_get_selected(handle menu)
+int tui_menu_get_selected(struct tui_window* menu)
 ```
 
 **Returns:** the current selection index of the menu's list (0-based), or `-1`
@@ -620,10 +657,36 @@ dismiss reason -- use `tui_confirm_box` when you need the user's choice.
 
 ---
 
+
+### `tui_mouse_enable`
+
+```c
+int tui_mouse_enable()
+```
+
+Enables TIPI-mouse event generation for an application-owned event loop.
+Dialog helpers call this automatically; call it explicitly when you pump
+`tui_get_event` yourself.
+
+**Returns:** non-zero on success, or `0` when no mouse is available.
+
+---
+
+### `tui_mouse_disable`
+
+```c
+void tui_mouse_disable()
+```
+
+Disables mouse event generation. Call it before returning control to Force
+Command.
+
+---
+
 ### `tui_progressbar_create`
 
 ```c
-handle tui_progressbar_create(handle parent, int x, int y, int w)
+struct tui_widget* tui_progressbar_create(struct tui_window* parent, int x, int y, int w)
 ```
 
 Creates a progress indicator: `[#####----]` with `>DB` fill cells.
@@ -631,7 +694,7 @@ Creates a progress indicator: `[#####----]` with `>DB` fill cells.
 **Parameters:** `parent`, `x`, `y` as other widgets; `w` total width including
 brackets (minimum usable fill is 1).
 
-**Returns:** widget handle or `0`. Height 1. Progress bars are display-only
+**Returns:** widget pointer or `0`. Height 1. Progress bars are display-only
 (not focusable).
 
 ---
@@ -639,7 +702,7 @@ brackets (minimum usable fill is 1).
 ### `tui_progressbar_set`
 
 ```c
-void tui_progressbar_set(handle progressbar, int value)
+void tui_progressbar_set(struct tui_widget* progressbar, int value)
 ```
 
 Sets the fill percentage and re-renders.
@@ -716,12 +779,12 @@ masked to 4 bits; the foreground is not masked, so pass clean values.
 ### `tui_set_focus`
 
 ```c
-void tui_set_focus(handle widget)
+void tui_set_focus(struct tui_widget* widget)
 ```
 
 Moves keyboard focus to `widget` (alias of `tui_widget_focus`).
 
-**Parameters:** a widget handle (visible or not; focus silently moves when the
+**Parameters:** a widget pointer (visible or not; focus silently moves when the
 widget is enabled). **Returns:** nothing.
 
 ---
@@ -729,7 +792,7 @@ widget is enabled). **Returns:** nothing.
 ### `tui_textfield_create`
 
 ```c
-handle tui_textfield_create(handle parent, int x, int y, int w)
+struct tui_widget* tui_textfield_create(struct tui_window* parent, int x, int y, int w)
 ```
 
 Creates a single-line editable text field.
@@ -738,7 +801,7 @@ Creates a single-line editable text field.
 only. Storage is fixed at 80 characters regardless of `w`; when the cursor
 passes the visible window the content scrolls horizontally.
 
-**Returns:** widget handle or `0`.
+**Returns:** widget pointer or `0`.
 
 **Details:** editing keys: backspace (15), delete (3), clear-all (7), left (8),
 right (9), HOME (147), END (132), printables 32..126 insert at cursor. Enter
@@ -750,11 +813,11 @@ never "activates".
 ### `tui_textfield_get`
 
 ```c
-char* tui_textfield_get(handle field)
+char* tui_textfield_get(struct tui_widget* field)
 ```
 
 **Returns:** a pointer to the field's internal NUL-terminated buffer (empty
-string for a wrong handle). The pointer stays valid while the widget exists --
+string for a wrong pointer). The pointer stays valid while the widget exists --
 copy the text out before `tui_done()` if you need it later.
 
 ---
@@ -762,7 +825,7 @@ copy the text out before `tui_done()` if you need it later.
 ### `tui_textfield_set`
 
 ```c
-void tui_textfield_set(handle field, char* text)
+void tui_textfield_set(struct tui_widget* field, char* text)
 ```
 
 Replaces the field contents (truncated to 80 chars) and moves the cursor to
@@ -773,7 +836,7 @@ the end; re-renders. **Returns:** nothing.
 ### `tui_textfield_set_cursor`
 
 ```c
-void tui_textfield_set_cursor(handle field, int position)
+void tui_textfield_set_cursor(struct tui_widget* field, int position)
 ```
 
 Places the edit cursor. **Parameters:** `position` clamped to `0 .. length`.
@@ -796,7 +859,7 @@ Draws a vertical line of `h` cells with the OEM vertical glyph (`>B3`).
 ### `tui_widget_destroy`
 
 ```c
-void tui_widget_destroy(handle widget)
+void tui_widget_destroy(struct tui_widget* widget)
 ```
 
 Removes a widget from its window's child list and clears focus if it was
@@ -810,7 +873,7 @@ erased -- redraw/fill the area if it matters.
 ### `tui_widget_disable`
 
 ```c
-void tui_widget_disable(handle widget)
+void tui_widget_disable(struct tui_widget* widget)
 ```
 
 Clears the enabled flag: the widget stops receiving keys, is skipped by Tab,
@@ -822,7 +885,7 @@ renders dimmed (buttons/checkboxes), and loses focus if it had it.
 ### `tui_widget_enable`
 
 ```c
-void tui_widget_enable(handle widget)
+void tui_widget_enable(struct tui_widget* widget)
 ```
 
 Re-enables a disabled widget and re-renders. **Returns:** nothing.
@@ -832,7 +895,7 @@ Re-enables a disabled widget and re-renders. **Returns:** nothing.
 ### `tui_widget_focus`
 
 ```c
-void tui_widget_focus(handle widget)
+void tui_widget_focus(struct tui_widget* widget)
 ```
 
 Focuses the widget (no-op if it is disabled). Updates the focused widget's
@@ -843,7 +906,7 @@ rendering (buttons/checkboxes switch to angle brackets). **Returns:** nothing.
 ### `tui_widget_hide`
 
 ```c
-void tui_widget_hide(handle widget)
+void tui_widget_hide(struct tui_widget* widget)
 ```
 
 Hides a widget and **blanks its screen cells**. Focus is not transferred; the
@@ -855,7 +918,7 @@ hidden widget is skipped by Tab and key handling until shown again.
 ### `tui_widget_show`
 
 ```c
-void tui_widget_show(handle widget)
+void tui_widget_show(struct tui_widget* widget)
 ```
 
 Shows a hidden widget and re-renders it. **Returns:** nothing.
@@ -865,7 +928,7 @@ Shows a hidden widget and re-renders it. **Returns:** nothing.
 ### `tui_win_close`
 
 ```c
-void tui_win_close(handle window)
+void tui_win_close(struct tui_window* window)
 ```
 
 Closes a window, removes it from the stack, blanks its rectangle, and repaints
@@ -881,7 +944,7 @@ leave stale pixels.
 ### `tui_win_gotoxy`
 
 ```c
-void tui_win_gotoxy(handle window, int x, int y)
+void tui_win_gotoxy(struct tui_window* window, int x, int y)
 ```
 
 Positions the shared text cursor at (`window's client origin` + `x`, `y`) --
@@ -893,7 +956,7 @@ i.e. client-relative coordinates for the following `tui_win_putc`/`puts`.
 ### `tui_win_move`
 
 ```c
-void tui_win_move(handle window, int x, int y)
+void tui_win_move(struct tui_window* window, int x, int y)
 ```
 
 Moves a window to a new top-left screen cell, blanking the old area and
@@ -904,7 +967,7 @@ redrawing the border and children. **Returns:** nothing.
 ### `tui_win_open`
 
 ```c
-handle tui_win_open(int x, int y, int w, int h)
+struct tui_window* tui_win_open(int x, int y, int w, int h)
 ```
 
 Opens a new bordered window on top of the stack.
@@ -916,7 +979,7 @@ Opens a new bordered window on top of the stack.
 | `x`, `y` | `int` | Top-left cell of the window frame, screen coordinates (0-based). |
 | `w`, `h` | `int` | Full size including borders, in cells. |
 
-**Returns:** window handle, or `0` on pool exhaustion.
+**Returns:** window pointer, or `0` on pool exhaustion.
 
 **Details:** the window starts with all borders (`TUI_BF_ALL`), white-on-black
 text, an empty title, a client area inset by one cell on each side, and the
@@ -928,16 +991,17 @@ start at the client area `(x+1, y+1)`.
 ### `tui_win_printf`
 
 ```c
-void tui_win_printf(handle window, char* format)
+void tui_win_printf(struct tui_window* window, char* format, int count, int* args)
 ```
 
-Formatted output into a window at the current cursor. Expanse does not support
-variadic calls; compose values with the [string API](str.md) and print plain
-strings, or use the substitution subset the FC runtime supports.
+Formatted output into a window at the current cursor. The call is not
+variadic: pass the format, the number of integer arguments, and a pointer to
+an array containing those arguments.
 
-**Parameters:** `window` target; `format` string. The underlying FC
-implementation recognizes `%s`, `%d`, `%u`, and `%%` (no widths, flags, or
-other specifiers; `%s` with a null argument prints `(null)`).
+**Parameters:** `window` target; `format` string; `count` number of entries in
+`args`; `args` pointer to an array of `int` values. The format recognizes
+`%s`, `%d`, `%u`, and `%%` (no widths, flags, or other specifiers; `%s` with a
+null argument prints `(null)`).
 
 **Returns:** nothing.
 
@@ -950,7 +1014,7 @@ whole screen, not just the window) -- see `tui_win_puts`.
 ### `tui_win_putc`
 
 ```c
-void tui_win_putc(handle window, int c)
+void tui_win_putc(struct tui_window* window, int c)
 ```
 
 Writes one character at the window-scoped cursor position.
@@ -965,7 +1029,7 @@ goes through the console character path, so `\b \f \n \r \t \v` behave as in
 ### `tui_win_puts`
 
 ```c
-void tui_win_puts(handle window, char* s)
+void tui_win_puts(struct tui_window* window, char* s)
 ```
 
 Writes a string at the window-scoped cursor, with the control-code and
@@ -976,7 +1040,7 @@ scrolling semantics of `tui_win_putc`. **Returns:** nothing.
 ### `tui_win_resize`
 
 ```c
-void tui_win_resize(handle window, int w, int h)
+void tui_win_resize(struct tui_window* window, int w, int h)
 ```
 
 Changes a window's total size (borders included), blanking the old rectangle,
@@ -987,7 +1051,7 @@ redrawing the frame, and re-rendering all children. **Returns:** nothing.
 ### `tui_win_scroll`
 
 ```c
-void tui_win_scroll(handle window, int lines)
+void tui_win_scroll(struct tui_window* window, int lines)
 ```
 
 Scrolls only the window's client area.
@@ -1005,7 +1069,7 @@ clamping. In attribute modes the color table scrolls with the text.
 ### `tui_win_set_border`
 
 ```c
-void tui_win_set_border(handle window, int flags)
+void tui_win_set_border(struct tui_window* window, int flags)
 ```
 
 Sets which edges draw a border and recomputes the client area from the flags.
@@ -1018,7 +1082,7 @@ Sets which edges draw a border and recomputes the client area from the flags.
 ### `tui_win_set_colors`
 
 ```c
-void tui_win_set_colors(handle window, int foreground, int background)
+void tui_win_set_colors(struct tui_window* window, int foreground, int background)
 ```
 
 Sets the window's color pair. **Returns:** nothing.
@@ -1031,7 +1095,7 @@ is not recolored until it is redrawn.
 ### `tui_win_set_title`
 
 ```c
-void tui_win_set_title(handle window, char* title)
+void tui_win_set_title(struct tui_window* window, char* title)
 ```
 
 Sets the window title (truncated to 40 characters) and redraws the top border

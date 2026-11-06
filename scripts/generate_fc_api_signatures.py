@@ -136,7 +136,8 @@ def main():
         key=lambda x: x[0],
     )
     if orphans:
-        out.append("\n")
+        if out and out[-1].strip():
+            out.append("\n")
         for ordinal, name, line in orphans:
             m = re.match(r"(\d+)(\s+.*)", line)
             if m:

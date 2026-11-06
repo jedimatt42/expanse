@@ -217,8 +217,12 @@ The Expanse compiler exposes two families of SAMS memory management APIs:
 
 Both families operate on the same underlying SAMS hardware and share the
 global page allocation counter `sams_next_page` (in FC's `sams.c`). The heap
-runtime additionally tracks pages in its own `page_table[]` and
-`free_page_pool[]` (in `fc_cc_heap.c`).
+runtime additionally tracks allocated pages in its own `page_table[]` (in
+FC's `fc_cc_heap.c`). Each heap page keeps its own free-list head in the first
+word of the page; `page_table[]` holds only the page id and a full-page flag.
+There is no separate free-page pool: empty heap pages remain assigned to the
+heap and are reused by later `sams_malloc` calls; they are not returned to the
+global SAMS allocator.
 
 A call to `sams_free_pages(n)` unconditionally subtracts `n` from
 `sams_next_page`. If `n` exceeds the number of pages the heap runtime

@@ -70,6 +70,74 @@ class ApiRegistryTest {
   }
 
   @Test
+  void parsesStructPointerReturnType() {
+    ApiSymbol dsrFind = registry.lookup("dsr_find");
+    assertEquals("dsr_find", dsrFind.name());
+    assertEquals(6, dsrFind.ordinal());
+    assertEquals("struct DeviceServiceRoutine*", dsrFind.returnType());
+    assertEquals(List.of("char*", "int"), dsrFind.parameterTypes());
+  }
+
+  @Test
+  void exposesCurrentGraphicsApiSurface() {
+    ApiSymbol ellipse = registry.lookup("gfx_ellipse");
+    assertEquals(123, ellipse.ordinal());
+    assertEquals("int", ellipse.returnType());
+    assertEquals(List.of("int", "int", "int", "int", "int", "int"), ellipse.parameterTypes());
+
+    ApiSymbol circle = registry.lookup("gfx_circle");
+    assertEquals(List.of("int", "int", "int", "int", "int"), circle.parameterTypes());
+
+    ApiSymbol copy = registry.lookup("gfx_copy");
+    assertEquals(List.of("struct GfxCopy*"), copy.parameterTypes());
+
+    assertEquals(200, registry.lookup("gfx_sprite_color").ordinal());
+    assertEquals(201, registry.lookup("gfx_sprite_pattern_index").ordinal());
+    assertEquals(202, registry.lookup("tui_mouse_disable").ordinal());
+    assertEquals(203, registry.lookup("tui_mouse_enable").ordinal());
+  }
+
+  @Test
+  void exposesF18aGpuApiSurface() {
+    ApiSymbol copy = registry.lookup("f18a_gpu_copy");
+    assertEquals(204, copy.ordinal());
+    assertEquals("int", copy.returnType());
+    assertEquals(List.of("int", "int", "int"), copy.parameterTypes());
+
+    ApiSymbol exec = registry.lookup("f18a_gpu_exec");
+    assertEquals(205, exec.ordinal());
+    assertEquals("int", exec.returnType());
+    assertEquals(List.of("int", "int", "int", "int", "int"), exec.parameterTypes());
+
+    ApiSymbol fill = registry.lookup("f18a_gpu_fill");
+    assertEquals(206, fill.ordinal());
+    assertEquals("int", fill.returnType());
+    assertEquals(List.of("int", "int", "int"), fill.parameterTypes());
+
+    ApiSymbol info = registry.lookup("f18a_gpu_info");
+    assertEquals(207, info.ordinal());
+    assertEquals("int", info.returnType());
+    assertEquals(List.of("struct F18aGpuInfo*"), info.parameterTypes());
+  }
+
+  @Test
+  void parsesUpdatedEnvironmentAndTuiSignatures() {
+    ApiSymbol varGet = registry.lookup("var_get");
+    assertEquals("int", varGet.returnType());
+    assertEquals(List.of("char*", "char*", "int"), varGet.parameterTypes());
+
+    ApiSymbol winOpen = registry.lookup("tui_win_open");
+    assertEquals("struct tui_window*", winOpen.returnType());
+
+    ApiSymbol buttonCreate = registry.lookup("tui_button_create");
+    assertEquals("struct tui_widget*", buttonCreate.returnType());
+    assertEquals("struct tui_window*", buttonCreate.parameterTypes().get(0));
+
+    ApiSymbol winPrintf = registry.lookup("tui_win_printf");
+    assertEquals(List.of("struct tui_window*", "char*", "int", "int*"), winPrintf.parameterTypes());
+  }
+
+  @Test
   void rejectsUnknownApi() {
     assertThrows(IllegalArgumentException.class, () -> registry.lookup("nonexistent"));
     assertThrows(IllegalArgumentException.class, () -> registry.lookup("nonexistent"));

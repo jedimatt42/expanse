@@ -5139,6 +5139,7 @@ public final class Tms9900CodeGenerator {
           }
           spillRegisterVars();
           builder.emit(Asm.li(REG_ORDINAL, importEntry.ordinal()), null);
+          builder.emit(Asm.mov(Asm.r(REG_ORDINAL), Asm.absAddr(FC_SAMS_TRAMPDATA)), "fc_api index");
           if (hasEighthArg || !fcDispatchLoaded) {
             builder.emit(
                 Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(dispatchReg)),
@@ -5220,6 +5221,7 @@ public final class Tms9900CodeGenerator {
           }
           spillRegisterVars();
           builder.emit(Asm.li(REG_ORDINAL, importEntry.ordinal()), null);
+          builder.emit(Asm.mov(Asm.r(REG_ORDINAL), Asm.absAddr(FC_SAMS_TRAMPDATA)), "fc_api index");
           if (call.arguments().size() == 8 || !fcDispatchLoaded) {
             builder.emit(
                 Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(dispatchReg)),

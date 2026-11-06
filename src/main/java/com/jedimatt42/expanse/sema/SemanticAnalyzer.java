@@ -150,22 +150,6 @@ public final class SemanticAnalyzer {
         new AggregateSymbol(
             new AggregateKey(AggregateKind.STRUCT, "SystemInformation"), Map.copyOf(m)));
 
-    // struct DisplayInformation { int isPal; int vdp_type; int displayWidth; int displayHeight;
-    //     int imageAddr; int patternAddr; int colorAddr; int spritePatternAddr; }
-    m = new LinkedHashMap<>();
-    m.put("isPal", intTy);
-    m.put("vdp_type", intTy);
-    m.put("displayWidth", intTy);
-    m.put("displayHeight", intTy);
-    m.put("imageAddr", intTy);
-    m.put("patternAddr", intTy);
-    m.put("colorAddr", intTy);
-    m.put("spritePatternAddr", intTy);
-    aggregates.putIfAbsent(
-        new AggregateKey(AggregateKind.STRUCT, "DisplayInformation"),
-        new AggregateSymbol(
-            new AggregateKey(AggregateKind.STRUCT, "DisplayInformation"), Map.copyOf(m)));
-
     // struct SamsInformation { int next_page; int total_pages; }
     m = new LinkedHashMap<>();
     m.put("next_page", intTy);
@@ -341,6 +325,88 @@ public final class SemanticAnalyzer {
         new AggregateKey(AggregateKind.STRUCT, "GfxSpriteStatus"),
         new AggregateSymbol(
             new AggregateKey(AggregateKind.STRUCT, "GfxSpriteStatus"), Map.copyOf(m)));
+
+    // struct GfxCopy { int source_page; int destination_page; int x1; int y1; int x2;
+    //     int y2; int destination_x; int destination_y; int op; }
+    m = new LinkedHashMap<>();
+    m.put("source_page", intTy);
+    m.put("destination_page", intTy);
+    m.put("x1", intTy);
+    m.put("y1", intTy);
+    m.put("x2", intTy);
+    m.put("y2", intTy);
+    m.put("destination_x", intTy);
+    m.put("destination_y", intTy);
+    m.put("op", intTy);
+    aggregates.putIfAbsent(
+        new AggregateKey(AggregateKind.STRUCT, "GfxCopy"),
+        new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "GfxCopy"), Map.copyOf(m)));
+
+    // struct F18aGpuInfo { int version; unsigned int free_addr; unsigned int vector_table;
+    //     unsigned int user_vector_table; }
+    m = new LinkedHashMap<>();
+    m.put("version", intTy);
+    m.put("free_addr", uintTy);
+    m.put("vector_table", uintTy);
+    m.put("user_vector_table", uintTy);
+    aggregates.putIfAbsent(
+        new AggregateKey(AggregateKind.STRUCT, "F18aGpuInfo"),
+        new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "F18aGpuInfo"), Map.copyOf(m)));
+
+    // struct tui_widget { int type; int x; int y; int w; int h; char flags;
+    //     struct tui_window* parent; struct tui_widget* next; }
+    SemanticType tuiWindowPtr =
+        new SemanticType("tui_window", AggregateKind.STRUCT, 1, List.of(), null);
+    SemanticType tuiWidgetPtr =
+        new SemanticType("tui_widget", AggregateKind.STRUCT, 1, List.of(), null);
+    m = new LinkedHashMap<>();
+    m.put("type", intTy);
+    m.put("x", intTy);
+    m.put("y", intTy);
+    m.put("w", intTy);
+    m.put("h", intTy);
+    m.put("flags", charTy);
+    m.put("parent", tuiWindowPtr);
+    m.put("next", tuiWidgetPtr);
+    aggregates.putIfAbsent(
+        new AggregateKey(AggregateKind.STRUCT, "tui_widget"),
+        new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "tui_widget"), Map.copyOf(m)));
+
+    // struct tui_window { int x; int y; int w; int h; int cx; int cy; int cw; int ch;
+    //     int fg; int bg; char border_flags; char title[41];
+    //     struct tui_widget* children; struct tui_widget* focus; struct tui_window* next; }
+    m = new LinkedHashMap<>();
+    m.put("x", intTy);
+    m.put("y", intTy);
+    m.put("w", intTy);
+    m.put("h", intTy);
+    m.put("cx", intTy);
+    m.put("cy", intTy);
+    m.put("cw", intTy);
+    m.put("ch", intTy);
+    m.put("fg", intTy);
+    m.put("bg", intTy);
+    m.put("border_flags", charTy);
+    m.put("title", new SemanticType("char", null, 0, List.of(41), null));
+    m.put("children", tuiWidgetPtr);
+    m.put("focus", tuiWidgetPtr);
+    m.put("next", tuiWindowPtr);
+    aggregates.putIfAbsent(
+        new AggregateKey(AggregateKind.STRUCT, "tui_window"),
+        new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "tui_window"), Map.copyOf(m)));
+
+    // struct tui_event { int type; struct tui_widget* widget; int key; int mx; int my;
+    //     int buttons; }
+    m = new LinkedHashMap<>();
+    m.put("type", intTy);
+    m.put("widget", tuiWidgetPtr);
+    m.put("key", intTy);
+    m.put("mx", intTy);
+    m.put("my", intTy);
+    m.put("buttons", intTy);
+    aggregates.putIfAbsent(
+        new AggregateKey(AggregateKind.STRUCT, "tui_event"),
+        new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "tui_event"), Map.copyOf(m)));
   }
 
   private void declareFcApiFunctions() {
@@ -1721,6 +1787,12 @@ public final class SemanticAnalyzer {
           context + " type mismatch: aggregate values are not assignable; use a pointer or handle");
     }
     if (assignTarget.isPointerLike() || assignValue.isPointerLike()) {
+      if (assignTarget.isVoidPointer() && assignValue.isPointerLike()) {
+        return;
+      }
+      if (assignValue.isVoidPointer() && assignTarget.isPointerLike()) {
+        return;
+      }
       if (!assignTarget.samePointerShape(assignValue)) {
         throw error(
             context
@@ -2248,6 +2320,15 @@ public final class SemanticAnalyzer {
           && handleTarget == null
           && name.equals("void")
           && pointerDepth == 0
+          && !isArray()
+          && !isFuncPtr();
+    }
+
+    private boolean isVoidPointer() {
+      return aggregateKind == null
+          && handleTarget == null
+          && name.equals("void")
+          && pointerDepth == 1
           && !isArray()
           && !isFuncPtr();
     }

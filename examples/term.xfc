@@ -33,7 +33,7 @@ int main(char* args) {
     term_putc('A');
     check_true("putc works", 1);
 
-    ui_gotoxy(0, 5);
+    term_gotoxy(0, 5);
     check_true("gotoxy", 1);
 
     addr = vdp_cursor_addr();
@@ -45,7 +45,7 @@ int main(char* args) {
     audio_beep();
     check_true("beep", 1);
 
-    color_text(6);
+    term_set_text_color(6);
     check_true("color text", 1);
 
     print_summary();

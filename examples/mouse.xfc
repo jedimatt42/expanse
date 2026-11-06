@@ -43,9 +43,9 @@ void init_mouse_pointer() {
         ................
     };
 
-    struct DisplayInformation dinfo;
-    sys_display_info(&dinfo);
-    vdp_set_address_write(dinfo.spritePatternAddr + 0x0300);
+    struct GfxInformation dinfo;
+    gfx_get_info(&dinfo);
+    vdp_set_address_write(dinfo.sprite_pattern_addr + 0x0300);
     vdp_write_bytes(32, normal_pointer_black);
     vdp_write_bytes(32, normal_pointer_white);
 

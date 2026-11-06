@@ -279,19 +279,6 @@ public final class IrLowerer {
             new ModuleIr.AggregateMemberIr("vdp_io_buf", I));
     addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "SystemInformation", mem));
 
-    // struct DisplayInformation
-    mem =
-        List.of(
-            new ModuleIr.AggregateMemberIr("isPal", I),
-            new ModuleIr.AggregateMemberIr("vdp_type", I),
-            new ModuleIr.AggregateMemberIr("displayWidth", I),
-            new ModuleIr.AggregateMemberIr("displayHeight", I),
-            new ModuleIr.AggregateMemberIr("imageAddr", I),
-            new ModuleIr.AggregateMemberIr("patternAddr", I),
-            new ModuleIr.AggregateMemberIr("colorAddr", I),
-            new ModuleIr.AggregateMemberIr("spritePatternAddr", I));
-    addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "DisplayInformation", mem));
-
     // struct SamsInformation
     mem =
         List.of(
@@ -434,6 +421,76 @@ public final class IrLowerer {
             new ModuleIr.AggregateMemberIr("fifth_sprite", I),
             new ModuleIr.AggregateMemberIr("overflow", I));
     addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "GfxSpriteStatus", mem));
+
+    // struct GfxCopy
+    mem =
+        List.of(
+            new ModuleIr.AggregateMemberIr("source_page", I),
+            new ModuleIr.AggregateMemberIr("destination_page", I),
+            new ModuleIr.AggregateMemberIr("x1", I),
+            new ModuleIr.AggregateMemberIr("y1", I),
+            new ModuleIr.AggregateMemberIr("x2", I),
+            new ModuleIr.AggregateMemberIr("y2", I),
+            new ModuleIr.AggregateMemberIr("destination_x", I),
+            new ModuleIr.AggregateMemberIr("destination_y", I),
+            new ModuleIr.AggregateMemberIr("op", I));
+    addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "GfxCopy", mem));
+
+    // struct F18aGpuInfo
+    mem =
+        List.of(
+            new ModuleIr.AggregateMemberIr("version", I),
+            new ModuleIr.AggregateMemberIr("free_addr", I),
+            new ModuleIr.AggregateMemberIr("vector_table", I),
+            new ModuleIr.AggregateMemberIr("user_vector_table", I));
+    addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "F18aGpuInfo", mem));
+
+    var tuiWindowPtr = new ModuleIr.IrType("tui_window", AggregateKind.STRUCT, 1, List.of(), null);
+    var tuiWidgetPtr = new ModuleIr.IrType("tui_widget", AggregateKind.STRUCT, 1, List.of(), null);
+
+    // struct tui_widget
+    mem =
+        List.of(
+            new ModuleIr.AggregateMemberIr("type", I),
+            new ModuleIr.AggregateMemberIr("x", I),
+            new ModuleIr.AggregateMemberIr("y", I),
+            new ModuleIr.AggregateMemberIr("w", I),
+            new ModuleIr.AggregateMemberIr("h", I),
+            new ModuleIr.AggregateMemberIr("flags", C),
+            new ModuleIr.AggregateMemberIr("parent", tuiWindowPtr),
+            new ModuleIr.AggregateMemberIr("next", tuiWidgetPtr));
+    addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "tui_widget", mem));
+
+    // struct tui_window
+    mem =
+        List.of(
+            new ModuleIr.AggregateMemberIr("x", I),
+            new ModuleIr.AggregateMemberIr("y", I),
+            new ModuleIr.AggregateMemberIr("w", I),
+            new ModuleIr.AggregateMemberIr("h", I),
+            new ModuleIr.AggregateMemberIr("cx", I),
+            new ModuleIr.AggregateMemberIr("cy", I),
+            new ModuleIr.AggregateMemberIr("cw", I),
+            new ModuleIr.AggregateMemberIr("ch", I),
+            new ModuleIr.AggregateMemberIr("fg", I),
+            new ModuleIr.AggregateMemberIr("bg", I),
+            new ModuleIr.AggregateMemberIr("border_flags", C),
+            new ModuleIr.AggregateMemberIr("title", new ModuleIr.IrType("char", 0, List.of(41))),
+            new ModuleIr.AggregateMemberIr("children", tuiWidgetPtr),
+            new ModuleIr.AggregateMemberIr("focus", tuiWidgetPtr),
+            new ModuleIr.AggregateMemberIr("next", tuiWindowPtr));
+    addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "tui_window", mem));
+
+    // struct tui_event
+    mem =
+        List.of(
+            new ModuleIr.AggregateMemberIr("type", I),
+            new ModuleIr.AggregateMemberIr("widget", tuiWidgetPtr),
+            new ModuleIr.AggregateMemberIr("key", I),
+            new ModuleIr.AggregateMemberIr("mx", I),
+            new ModuleIr.AggregateMemberIr("my", I),
+            new ModuleIr.AggregateMemberIr("buttons", I));
+    addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "tui_event", mem));
   }
 
   private void addAgg(List<ModuleIr.AggregateTypeIr> list, ModuleIr.AggregateTypeIr agg) {

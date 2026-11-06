@@ -116,7 +116,7 @@ int main(char* args) {
     check_false("str_endswith x", str_endswith("hello", "x"));
 
     str_copy(buf1, "hello");
-    str_set(buf1, 'H', 0);
+    str_set(buf1, 'H', 1);
     check_str("str_set first", "Hello", buf1);
 
     print_summary();

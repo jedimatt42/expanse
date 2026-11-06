@@ -9,32 +9,34 @@ and the same one the shell's `ENV` command lists.
 ### `var_get`
 
 ```c
-char* var_get(char* name)
+int var_get(char* name, char* buf, int limit)
 ```
 
-Looks up an environment variable.
+Looks up an environment variable and copies its value into the caller's
+buffer.
 
 **Parameters:**
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `name` | `char*` | Variable name. **Case-insensitive** -- but note the lookup upper-cases the buffer in place, so pass writable memory, not a value you need preserved. Max useful length 10 characters. |
+| `name` | `char*` | Variable name. **Case-insensitive**; the caller's buffer is not modified. Maximum length 10 characters. |
+| `buf` | `char*` | Destination buffer for the NUL-terminated value. |
+| `limit` | `int` | Capacity of `buf` in bytes, including the terminator. |
 
-**Returns:** a pointer to the stored value string, or **`(char*)-1` (0xFFFF)
-when the variable is not set** -- this is *not* NULL. Test it explicitly:
+**Returns:** `1` when the variable was found and copied, `0` when it is not
+set (or the name/buffer/limit is invalid). Test it explicitly:
 
 ```c
-char* v = var_get("PATH");
-if (v != -1) { term_puts(v); }
+if (var_get("PATH", buf, 128)) { term_puts(buf); }
 ```
 
 **Details:**
 
-- The returned pointer aliases FC's internal dictionary storage. It stays
-  valid only until the next `var_set`/dictionary change compacts the store --
-  **copy anything you intend to keep** (`str_copy` into your own buffer).
-- Values come out as NUL-terminated C strings (the dictionary deliberately
-  keeps its allocations NUL-padded).
+- The value is copied into your buffer; it remains valid independently of
+  later `var_set`/dictionary changes.
+- If the value is longer than `limit - 1`, it is truncated to fit.
+- `buf[0]` is set to NUL before the lookup, so an unset variable leaves an
+  empty string.
 
 ---
 
@@ -50,7 +52,7 @@ Creates or updates an environment variable.
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `name` | `char*` | Variable name, 1..10 characters (longer is rejected). Case is normalized to upper; the caller's buffer is modified. |
+| `name` | `char*` | Variable name, 1..10 characters (longer is rejected). Case is normalized to upper internally; the caller's buffer is not modified. |
 | `value` | `char*` | New value, up to 80 characters. **`NULL` or an empty string deletes the variable.** |
 
 **Returns:** nothing.

@@ -60,25 +60,25 @@ int main(char* args) {
     addr = vdp_cursor_addr();
     check_true("cursor addr", addr >= 0);
 
-    ui_gotoxy(0, 0);
+    term_gotoxy(0, 0);
     base = vdp_cursor_addr();
 
-    ui_gotoxy(10, 5);
+    term_gotoxy(10, 5);
     addr = vdp_cursor_addr();
     check_eq("gotoxy 10,5", base + 329, addr);
 
-    ui_gotoxy(39, 23);
+    term_gotoxy(39, 23);
     addr = vdp_cursor_addr();
     check_eq("gotoxy 39,23", base + 1798, addr);
 
-    ui_gotoxy(20, 11);
+    term_gotoxy(20, 11);
     vdp_setchar(460, 88);
     check_true("setchar mid", 1);
 
-    ui_drop_down(3);
+    term_drop_down(3);
     check_true("drop_down 3", 1);
 
-    ui_gotoxy(0, 0);
+    term_gotoxy(0, 0);
     vdp_setchar(0, 65);
     vdp_setchar(1, 66);
     vdp_setchar(2, 67);

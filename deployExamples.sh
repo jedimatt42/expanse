@@ -3,7 +3,8 @@
 set -euo pipefail
 
 example_dir="build/examples"
-target_dir="$HOME/tipi_disk"
+target_dir="$HOME/tipi_disk/EXPANSE"
+mkdir -p $target_dir
 files=()
 
 for file in "$example_dir"/*; do

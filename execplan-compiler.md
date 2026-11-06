@@ -4,6 +4,31 @@
 
 Build a portable Java cross compiler for the TI-99/4A that emits Force Command compatible executables, targets TMS9900 machine code directly, and produces directly loadable FIAD/TIFILES PROGRAM files.
 
+## TODO — ForceCommand memory/API changes
+
+These items are required after the ForceCommand lower-memory, dictionary, and
+FC-CC heap changes.
+
+- [ ] Re-validate `sams_malloc`, `sams_calloc`, and `sams_free` against the
+      updated FCMD heap implementation. The heap page layout changed: the
+      per-page `free_head` now lives in the first word of each heap page, the
+      resident page table stores only `page_id` plus a full-page flag, and the
+      unused `free_page_pool` was removed. `MAX_HEAP_PAGES` remains 256. Verify
+      the 4-byte handle layout, `__deref_handle` at `0x2036`, the two-window
+      `0xE000`/`0xF000` LRU behavior, and the 2-handle-per-FC-API-call limit.
+
+- [x] Rebuild the Expanse exposure of the FCMD API. Some signatures changed,
+      notably:
+      - `var_get` is now
+        `int var_get(const char* name, char* buf, int limit)` and returns
+        found/not-found instead of a pointer into FC memory.
+      - `var_set` is now `void var_set(const char* name, const char* value)`.
+      Regenerated `src/main/resources/fc_api_signatures.txt` from the updated
+      `../fcmd` API metadata (204 functions), updated the API registry/bindings
+      and pre-defined structs/constants, and rewrote `examples/var.xfc` and the
+      other callers that assumed the old pointer-returning `var_get` API.
+      `./gradlew test compileExamples` passes.
+
 ## Version 1 Bring-Up Checklist
 
 ### Phase 1: Spec And Front-End Baseline
@@ -92,9 +117,9 @@ Build a portable Java cross compiler for the TI-99/4A that emits Force Command c
 - [x] `examples/var.xfc` — FC environment variable API tests (`var_get`, `var_set`).
 - [X] `examples/exec.xfc` — FC command execution API tests (`exec_cmd`).
 - [x] `examples/audio.xfc` — FC audio API tests (`audio_beep`, `audio_honk`).
-- [x] `examples/vdp.xfc` — FC video/display API tests (`vdp_setchar`, `vdp_cursor_addr`, `ui_gotoxy`).
+- [x] `examples/vdp.xfc` — FC video/display API tests (`vdp_setchar`, `vdp_cursor_addr`, `term_gotoxy`, `term_drop_down`).
 - [x] `examples/time.xfc` — FC time API tests (`time_get`).
-- [x] `examples/sys.xfc` — FC system info API tests (`sys_info`, `sys_display_info`, `sys_sams_info`).
+- [x] `examples/sys.xfc` — FC system info API tests (`sys_info`, `gfx_get_info`, `sys_sams_info`).
 - [X] `examples/speech.xfc` — FC speech synthesis API tests (`speech_reset`, `speech_detect`, `speech_say_vocab`, `speech_say_data`, `speech_start`, `speech_continue`, `speech_wait`). Requires speech hardware.
 - [ ] `examples/dsr.xfc` — DSR file API tests.
 - [ ] `examples/tcp.xfc` — FC TCP networking API tests (`tcp_connect`, `tcp_close`, `tcp_read_socket`, `tcp_send_chars`). Requires network hardware.
@@ -474,6 +499,47 @@ The compiler should also be able to run as a Language Server Protocol server for
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-11-06
+
+  - **F18A GPU API added.** Synced `fc_api_signatures.txt` with the four new
+    `../fcmd` entries at ordinals 204-207 (`f18a_gpu_copy`, `f18a_gpu_exec`,
+    `f18a_gpu_fill`, `f18a_gpu_info`) and wired them through the compiler.
+
+    **Changes:** Added the `F18aGpuInfo` pre-defined struct
+    (`version`, `free_addr`, `vector_table`, `user_vector_table`), the
+    `GFX_CAP_F18A_GPU` capability bit, and the `F18A_GPU_VECTOR` constants
+    (`F18A_GPU_BLKCPY`, `F18A_GPU_FONTLD`, `F18A_GPU_GETINF`,
+    `F18A_GPU_GETIDX`, `F18A_GPU_BLOBLD`). Signed `unsigned int` parameters and
+    fields use the compiler's 16-bit `int` mapping, matching the existing API
+    metadata.
+
+    **Files:** `fc_api_signatures.txt`, `SemanticAnalyzer.java`, `IrLowerer.java`,
+    `BuiltinEnumDefinitions.java`, new `docs/fc-api/f18a-gpu.md`,
+    `docs/force-command-api.md`, `docs/fc-api/gfx.md`,
+    `internal-docs/api-datatypes.md`, tests, and the regenerated VS Code snippets.
+
+### 2026-11-05
+
+  - **FC API sync with current `../fcmd`.** Regenerated `fc_api_signatures.txt`
+    from `fcsdk/fc_api.h` (204 entries) and updated the compiler bindings.
+
+    **Changes:** Updated API dispatch to write the ordinal to the fixed
+    `FC_API_INDEX` word at `>2002` before every call (the current FC ABI no
+    longer reads it from `R0`). Added `gfx_ellipse`, `gfx_sprite_color`, and
+    `gfx_sprite_pattern_index`; changed `gfx_circle` to five arguments and
+    `gfx_copy` to take `struct GfxCopy*`; changed `var_get` to
+    `int var_get(char*, char*, int)`; replaced the TUI `handle` types with
+    `struct tui_widget*`/`struct tui_window*` and the `struct tui_event*` event
+    APIs; added `tui_mouse_enable`/`tui_mouse_disable` and the `MP_*`/`GFX_SCREEN_LOAD_FONT`
+    constants. Added the `GfxCopy`, `tui_widget`, `tui_window`, and `tui_event`
+    pre-defined structs, removed the obsolete `DisplayInformation` type, and
+    taught the type checker to allow object pointers to/from `void*`.
+
+    **Files:** `fc_api_signatures.txt`, `ApiRegistry.java`, `SemanticAnalyzer.java`,
+    `IrLowerer.java`, `BuiltinEnumDefinitions.java`, API docs under `docs/fc-api/`,
+    examples, tests, and the regenerated VS Code snippets (which now use the
+    current unprefixed API names).
 
 ### 2026-09-06
 
@@ -930,7 +996,7 @@ The compiler should also be able to run as a Language Server Protocol server for
     - `examples/langtest.xfc` — 76 numbered language-feature tests (TMS9900 branch-range limited to ~80 tests per 8K bank). Each test prints `T<num> <title> FAIL (exp=X got=Y)` on failure; passing tests are silent. Summary at end. Returns failure count.
     - `examples/str.xfc` — 30 FC string API tests (`str_from_uint`, `hex_from_uint`, `str_to_int`, `hex_to_int`, `str_len`, `str_cmp`, `str_cmp_icase`, `str_copy`, `str_ncopy`, `str_cat`, `str_index_of`, `str_startswith`, `str_endswith`, `str_set`).
     - `examples/sams.xfc` — 5 FC SAMS memory API tests (`sams_alloc_pages`, `sams_map_page`, `sams_free_pages`).
-    - `examples/term.xfc` — 7 FC terminal/display API tests (`term_puts`, `term_putc`, `ui_gotoxy`, `vdp_cursor_addr`, `vdp_setchar`, `audio_beep`, `color_text`).
+    - `examples/term.xfc` — 7 FC terminal/display API tests (`term_puts`, `term_putc`, `term_gotoxy`, `vdp_cursor_addr`, `vdp_setchar`, `audio_beep`, `term_set_text_color`).
   - Removed `compileExampleCrossbankForce` Gradle task (crossbank.xfc no longer exists).
   - Updated `CompilerPipelineTest.splitContinuationRestoresTrampolineStackFrame` → `compilesLangtestExample` (reads `langtest.xfc` instead of `operators.xfc`).
   - All 174 tests pass. Test helper functions use early-return-on-success pattern to keep per-function code size within TMS9900 short-branch range.

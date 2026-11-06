@@ -24,7 +24,7 @@ struct DeviceServiceRoutine {
 };
 ```
 
-**Size:** 14 bytes, **Alignment:** 2
+**Size:** 16 bytes, **Alignment:** 2
 
 **Used by:** `dsr_open`, `dsr_close`, `dsr_read`, `dsr_write`,
 `dsr_status`, `dsr_catalog`, `dsr_ea5_load`, `dsr_find` (return),
@@ -51,30 +51,7 @@ struct SystemInformation {
 
 ---
 
-## 3. `struct DisplayInformation`
-
-Video display information returned by `sys_display_info()`.
-
-```c
-struct DisplayInformation {
-    int isPal;              // 1 if PAL system, 0 if NTSC
-    int vdp_type;           // VDP type: VDP_F18A, VDP_9938, VDP_9958, VDP_9918
-    int displayWidth;       // horizontal pixel count
-    int displayHeight;      // vertical pixel count
-    int imageAddr;          // VDP image table address
-    int patternAddr;        // VDP pattern table address
-    int colorAddr;          // VDP color table address
-    int spritePatternAddr;  // VDP sprite pattern table address
-};
-```
-
-**Size:** 16 bytes, **Alignment:** 2
-
-**Used by:** `sys_display_info`
-
----
-
-## 4. `struct SamsInformation`
+## 3. `struct SamsInformation`
 
 SAMS memory expansion information returned by `sys_sams_info()`.
 
@@ -91,7 +68,7 @@ struct SamsInformation {
 
 ---
 
-## 5. `struct PAB` (Peripheral Access Block)
+## 4. `struct PAB` (Peripheral Access Block)
 
 Standard TI‑99/4A Peripheral Access Block used for DSR file I/O operations.
 Passed to DSR functions like `dsr_open`, `dsr_read`, etc.
@@ -110,7 +87,7 @@ struct PAB {
 };
 ```
 
-**Size:** 14 bytes, **Alignment:** 2
+**Size:** 12 bytes, **Alignment:** 2
 
 **Used by:** `dsr_open`, `dsr_close`, `dsr_read`, `dsr_read_cpu`,
 `dsr_write`, `dsr_status`, `dsr_reset`, `dsr_delete`,
@@ -118,7 +95,7 @@ struct PAB {
 
 ---
 
-## 6. `struct AddInfo` (Additional I/O Information)
+## 5. `struct AddInfo` (Additional I/O Information)
 
 Extended information block for direct (sector‑level) file I/O via level‑2
 routines.
@@ -135,14 +112,14 @@ struct AddInfo {
 };
 ```
 
-**Size:** 12 bytes, **Alignment:** 2
+**Size:** 10 bytes, **Alignment:** 2
 
 **Used by:** `lvl2_input`, `lvl2_input_cpu`, `lvl2_output`,
 `lvl2_output_cpu`
 
 ---
 
-## 7. `struct DirEntry` (Directory Entry)
+## 6. `struct DirEntry` (Directory Entry)
 
 A single entry from a disk volume catalog, passed to the `dir_entry_cb`
 callback of `dsr_catalog`.
@@ -162,13 +139,13 @@ struct DirEntry {
 };
 ```
 
-**Size:** 22 bytes, **Alignment:** 2
+**Size:** 26 bytes, **Alignment:** 2
 
 **Used by:** `dsr_catalog` (via `funcptr<void(struct DirEntry*)>` callback)
 
 ---
 
-## 8. `struct VolInfo` (Volume Information)
+## 7. `struct VolInfo` (Volume Information)
 
 Volume-level information for a disk device, passed to the `vol_entry_cb`
 callback of `dsr_catalog`.
@@ -183,13 +160,13 @@ struct VolInfo {
 };
 ```
 
-**Size:** 18 bytes, **Alignment:** 2
+**Size:** 20 bytes, **Alignment:** 2
 
 **Used by:** `dsr_catalog` (via `funcptr<void(struct VolInfo*)>` callback)
 
 ---
 
-## 9. `struct DateTime`
+## 8. `struct DateTime`
 
 Date and time information returned by `time_get()`.
 
@@ -212,7 +189,7 @@ struct DateTime {
 
 ---
 
-## 10. `struct LpcPlaybackCtx`
+## 9. `struct LpcPlaybackCtx`
 
 Speech synthesis playback context, passed to `speech_start` and
 `speech_continue`.
@@ -230,7 +207,7 @@ struct LpcPlaybackCtx {
 
 ---
 
-## 11. `struct MouseData`
+## 10. `struct MouseData`
 
 TIPI mouse delta and position data.
 
@@ -250,7 +227,7 @@ struct MouseData {
 
 ---
 
-## 12. `struct SocketBuffer`
+## 11. `struct SocketBuffer`
 
 Reentrant buffered socket I/O context for TIPI network operations.
 
@@ -265,13 +242,13 @@ struct SocketBuffer {
 };
 ```
 
-**Size:** 524 bytes, **Alignment:** 2
+**Size:** 520 bytes, **Alignment:** 2
 
 **Used by:** `sockbuf_init`, `sockbuf_readline`, `sockbuf_readstream`
 
 ---
 
-## 13. `struct List`
+## 12. `struct List`
 
 Linked-list stack memory region for TIPI list operations.
 
@@ -289,7 +266,7 @@ struct List {
 
 ---
 
-## 14. `struct ListEntry`
+## 13. `struct ListEntry`
 
 A single entry within a `List`, returned by `list_get`.
 
@@ -310,7 +287,7 @@ represented; access it via pointer arithmetic on the `ListEntry` address.
 
 ---
 
-## 15. `struct GfxInformation`
+## 14. `struct GfxInformation`
 
 Current display state returned by `gfx_get_info()`.
 
@@ -344,7 +321,7 @@ struct GfxInformation {
 
 ---
 
-## 16. `struct GfxSpriteStatus`
+## 15. `struct GfxSpriteStatus`
 
 Hardware sprite status flags returned by `gfx_sprite_status()`.
 
@@ -359,6 +336,113 @@ struct GfxSpriteStatus {
 **Size:** 6 bytes, **Alignment:** 2
 
 **Used by:** `gfx_sprite_status`
+
+---
+
+## 16. `struct GfxCopy`
+
+Parameter block for `gfx_copy()`. It is passed by pointer so the call stays
+within the seven-argument banked-call ABI.
+
+```c
+struct GfxCopy {
+    int source_page;       // source VRAM page (0 for non-paged modes)
+    int destination_page;  // destination VRAM page
+    int x1, y1;            // inclusive source rectangle top-left
+    int x2, y2;            // inclusive source rectangle bottom-right
+    int destination_x;     // destination top-left X
+    int destination_y;     // destination top-left Y
+    int op;                // GFX_OP_* applied per destination pixel
+};
+```
+
+**Size:** 18 bytes (9 ints), **Alignment:** 2
+
+**Used by:** `gfx_copy`
+
+---
+
+## 17. `struct F18aGpuInfo`
+
+F18A built-in GPU routine information returned by `f18a_gpu_info()`.
+
+```c
+struct F18aGpuInfo {
+    int version;              // catalog format version
+    int free_addr;            // (unsigned) first free GPU GRAM address
+    int vector_table;         // (unsigned) built-in vector table address
+    int user_vector_table;    // (unsigned) user vector table address
+};
+```
+
+**Size:** 8 bytes, **Alignment:** 2
+
+The `unsigned int` fields are represented as 16-bit Expanse `int` values.
+
+**Used by:** `f18a_gpu_info`
+
+---
+
+## 18. `struct tui_widget`
+
+Base record for all TUI widgets (buttons, labels, lists, text fields,
+checkboxes, progress bars).
+
+```c
+struct tui_widget {
+    int type;                 // TUI_WIDGET_*
+    int x, y, w, h;
+    char flags;
+    struct tui_window* parent;
+    struct tui_widget* next;
+};
+```
+
+**Size:** 16 bytes, **Alignment:** 2
+
+**Used by:** the `tui_*` widget functions; `tui_widget_t` is the SDK typedef.
+
+---
+
+## 19. `struct tui_window`
+
+A TUI window (also used for pop-up menus).
+
+```c
+struct tui_window {
+    int x, y, w, h;
+    int cx, cy, cw, ch;       // client area
+    int fg, bg;
+    char border_flags;        // TUI_BF_*
+    char title[41];
+    struct tui_widget* children;
+    struct tui_widget* focus;
+    struct tui_window* next;
+};
+```
+
+**Size:** 68 bytes, **Alignment:** 2
+
+**Used by:** `tui_win_*` and `tui_menu_*`; `tui_win_t` is the SDK typedef.
+
+---
+
+## 20. `struct tui_event`
+
+A queued mouse/keyboard event.
+
+```c
+struct tui_event {
+    int type;                 // TUI_EV_*
+    struct tui_widget* widget;
+    int key;
+    int mx, my, buttons;
+};
+```
+
+**Size:** 12 bytes, **Alignment:** 2
+
+**Used by:** `tui_get_event`, `tui_dispatch_event`
 
 ---
 
@@ -393,7 +477,7 @@ void term_set_identify_hook(
 
 | Source File                                                       | Record                                               |
 | ----------------------------------------------------------------- | ---------------------------------------------------- |
-| `../fcmd/fcsdk/api.h`                                             | Original C definitions                               |
+| `../fcmd/fcsdk/fc_api.h`                                             | Original C definitions                               |
 | `src/main/resources/fc_api_signatures.txt`                        | FC API signatures (type metadata)                    |
 | `src/main/java/com/jedimatt42/expanse/sema/SemanticAnalyzer.java` | `declareFcApiAggregates()` — aggregate definitions   |
 | `src/main/java/com/jedimatt42/expanse/ir/IrLowerer.java`          | `declareFcApiAggregates()` — IR lowering definitions |

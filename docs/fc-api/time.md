@@ -18,7 +18,7 @@ Fills the caller's `DateTime` with the current date and time.
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `dt` | `struct DateTime*` | Destination (pre-defined struct, 8 bytes). |
+| `dt` | `struct DateTime*` | Destination (pre-defined struct, 10 bytes). |
 
 **Returns:** nothing; results are in `*dt`.
 

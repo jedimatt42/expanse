@@ -71,16 +71,34 @@ public final class ApiRegistry {
     String nameAndParams = tokens[2];
 
     if (returnTypeOrFlag.equals("UNSUPPORTED")) {
-      return new ApiSymbol(nameAndParams, ordinal, "void", List.of(), true);
+      // Format: <ordinal> UNSUPPORTED <return type> <name>(<params>)
+      String declaration = nameAndParams;
+      int parenOpen = declaration.indexOf('(');
+      int split = parenOpen < 0 ? -1 : declaration.substring(0, parenOpen).trim().lastIndexOf(' ');
+      if (split < 0) {
+        throw new IllegalStateException("Invalid FC API signature line: " + line);
+      }
+      String name = declaration.substring(split + 1, parenOpen).trim();
+      return new ApiSymbol(name, ordinal, "void", List.of(), true);
     }
 
-    int parenOpen = nameAndParams.indexOf('(');
+    // The return type may itself contain whitespace (for example
+    // "struct DeviceServiceRoutine*"). Re-join the type and declaration, then
+    // treat the final word before '(' as the function name.
+    String declaration = returnTypeOrFlag + " " + nameAndParams;
+    int parenOpen = declaration.indexOf('(');
     if (parenOpen < 0) {
       throw new IllegalStateException("Invalid FC API signature (missing parentheses): " + line);
     }
 
-    String name = nameAndParams.substring(0, parenOpen);
-    String paramsPart = nameAndParams.substring(parenOpen + 1, nameAndParams.length() - 1);
+    String prefix = declaration.substring(0, parenOpen).trim();
+    int split = prefix.lastIndexOf(' ');
+    if (split < 0) {
+      throw new IllegalStateException("Invalid FC API signature (missing return type): " + line);
+    }
+    String returnType = prefix.substring(0, split).trim();
+    String name = prefix.substring(split + 1).trim();
+    String paramsPart = declaration.substring(parenOpen + 1, declaration.length() - 1);
 
     List<String> parameterTypes = new ArrayList<>();
     if (!paramsPart.isEmpty()) {
@@ -92,6 +110,6 @@ public final class ApiRegistry {
       }
     }
 
-    return new ApiSymbol(name, ordinal, returnTypeOrFlag, List.copyOf(parameterTypes), false);
+    return new ApiSymbol(name, ordinal, returnType, List.copyOf(parameterTypes), false);
   }
 }

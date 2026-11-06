@@ -329,8 +329,8 @@ class SemanticAnalyzerTest {
     assertEquals(true, module.globalNames().contains("ptr"));
     assertEquals(true, module.globalNames().contains("point"));
     assertEquals(true, module.globalNames().contains("ppoint"));
-    // Should have 1 user aggregate plus 16 built-in FC API structs
-    assertEquals(17, module.aggregateNames().size());
+    // Should have 1 user aggregate plus 20 built-in FC API structs
+    assertEquals(21, module.aggregateNames().size());
     assertEquals(true, module.aggregateNames().contains("struct point_t"));
   }
 
@@ -513,6 +513,95 @@ class SemanticAnalyzerTest {
 
     assertEquals(true, module.aggregateNames().contains("struct GfxInformation"));
     assertEquals(true, module.aggregateNames().contains("struct GfxSpriteStatus"));
+  }
+
+  @Test
+  void acceptsBuiltinF18aGpuStructAndApi() {
+    ModuleIr module =
+        analyze(
+            "int main() { "
+                + "struct F18aGpuInfo info; "
+                + "if (f18a_gpu_info(&info) != 0) { return 1; } "
+                + "f18a_gpu_copy(info.free_addr, 0, 16); "
+                + "f18a_gpu_fill(0, 0x20, 16); "
+                + "f18a_gpu_exec(0, 0, 0, 16, 16); "
+                + "return info.version + info.vector_table + info.user_vector_table; "
+                + "}");
+
+    assertEquals(true, module.aggregateNames().contains("struct F18aGpuInfo"));
+  }
+
+  @Test
+  void acceptsBuiltinF18aGpuConstants() {
+    TranslationUnit unit =
+        BuiltinEnumDefinitions.injectInto(
+            parser.parse(
+                lexer.tokenize(
+                    new SourceFile(
+                        "sample.xfc",
+                        "int main() { "
+                            + "if (F18A_GPU_BLKCPY != 0) { return 1; } "
+                            + "if (F18A_GPU_FONTLD != 1) { return 1; } "
+                            + "if (F18A_GPU_GETINF != 2) { return 1; } "
+                            + "if (F18A_GPU_GETIDX != 3) { return 1; } "
+                            + "if (F18A_GPU_BLOBLD != 4) { return 1; } "
+                            + "return GFX_CAP_F18A_GPU; "
+                            + "}"))));
+
+    ModuleIr module = analyzer.analyze(unit);
+    assertEquals(true, module.functionNames().contains("main"));
+    assertEquals(0x2000, BuiltinEnumDefinitions.getAllConstants().get("GFX_CAP_F18A_GPU"));
+    assertEquals(4, BuiltinEnumDefinitions.getAllConstants().get("F18A_GPU_BLOBLD"));
+  }
+
+  @Test
+  void acceptsCurrentTuiGraphicsAndEnvironmentApiSurface() {
+    ModuleIr module =
+        analyze(
+            "int probe(char* args) { "
+                + "char pool[64]; "
+                + "char value[16]; "
+                + "struct tui_window* win; "
+                + "struct tui_widget* btn; "
+                + "struct tui_event ev; "
+                + "struct GfxCopy cp; "
+                + "if (tui_init(pool, 64) != 0) { return 1; } "
+                + "win = tui_win_open(1, 1, 10, 5); "
+                + "btn = tui_button_create(win, 1, 1, 4, \"OK\"); "
+                + "tui_button_set_label(btn, \"Done\"); "
+                + "tui_dispatch_event(&ev); "
+                + "tui_get_event(&ev); "
+                + "cp.source_page = 0; cp.destination_page = 0; "
+                + "cp.x1 = 0; cp.y1 = 0; cp.x2 = 1; cp.y2 = 1; "
+                + "cp.destination_x = 2; cp.destination_y = 2; cp.op = 0; "
+                + "gfx_copy(&cp); "
+                + "gfx_ellipse(10, 10, 4, 3, 0x0F, 0); "
+                + "gfx_sprite_color(0, 0x0F); "
+                + "gfx_sprite_pattern_index(0, 1); "
+                + "tui_mouse_enable(); tui_mouse_disable(); "
+                + "var_get(\"PATH\", value, 16); "
+                + "tui_done(); "
+                + "return ev.type + cp.op + win->x + btn->y + value[0]; "
+                + "}");
+
+    assertEquals(true, module.aggregateNames().contains("struct GfxCopy"));
+    assertEquals(true, module.aggregateNames().contains("struct tui_widget"));
+    assertEquals(true, module.aggregateNames().contains("struct tui_window"));
+    assertEquals(true, module.aggregateNames().contains("struct tui_event"));
+  }
+
+  @Test
+  void allowsObjectPointersToBePassedAsVoidPointer() {
+    ModuleIr module =
+        analyze(
+            "int main() { "
+                + "char buffer[32]; "
+                + "struct List list; "
+                + "list_init(&list, buffer, buffer + 32); "
+                + "return 0; "
+                + "}");
+
+    assertEquals(true, module.functionNames().contains("list_init"));
   }
 
   private ModuleIr analyze(String source) {

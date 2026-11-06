@@ -267,6 +267,7 @@ class GoldenValidationTest {
         main,
         List.of(
             instruction("LI", "R0", ">005C"),
+            instruction("MOV", "R0", "@>2002"),
             instruction("MOV", "@>2000", "R13"),
             instruction("BL", "*R13")));
   }

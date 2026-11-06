@@ -5,9 +5,10 @@
 All Force Command API functions are automatically available to your Expanse
 program without any `extern` declarations. The compiler auto-generates
 declarations for every supported FC API at the start of semantic analysis, and
-each call compiles to the standard dispatch sequence (`LI R0, ordinal` then a
-branch through the FC system vector at `>2000`); Force Command routes the call
-into its banked implementation and returns per the Expanse ABI.
+each call compiles to the standard dispatch sequence: load the ordinal into
+`R0`, store it in the fixed API-index word at `>2002`, then branch through the
+FC system vector at `>2000`. Force Command routes the call into its banked
+implementation and returns per the Expanse ABI.
 
 A handful of `cru_`, `vdp_`, and `sams_malloc`/`sams_calloc`/`sams_free`
 functions are **compiler builtins** instead: they lower directly to inline
@@ -28,6 +29,7 @@ The reference is split into one page per domain prefix:
 
 fc-api/terminal
 fc-api/gfx
+fc-api/f18a-gpu
 fc-api/tui
 fc-api/vdp
 fc-api/sams
@@ -55,6 +57,7 @@ fc-api/list
 | ---- | ------ |-----------| -------- |
 | [Terminal](fc-api/terminal.md) | `term_` | 11 | Text screen output with ANSI/VT52 emulation, keyboard scan, colors, line input. |
 | [Graphics](fc-api/gfx.md) | `gfx_` | 24 | Unified display modes, pixel/shape drawing, tiles, sprites, palette. |
+| [F18A GPU](fc-api/f18a-gpu.md) | `f18a_gpu_` | 4 | Built-in F18A GPU block copy/fill and routine dispatch. |
 | [Text User Interface](fc-api/tui.md) | `tui_` | 61 | Windows, widgets, events, dialogs, menus over the text screen. |
 | [Video / VDP](fc-api/vdp.md) | `vdp_` | 10 | VDP registers, VRAM read/write, status, cursor address. |
 | [SAMS Memory](fc-api/sams.md) | `sams_` | 7 | Page mapping, page allocator, and the SAMS heap (`handle`s). |
@@ -88,16 +91,17 @@ values:
 | Group | Constants | Documented in |
 | ----- | --------- | ------------- |
 | Colors | `COLOR_TRANS` .. `COLOR_WHITE` (0..15) | [Graphics](fc-api/gfx.md#predefined-constants) |
-| Graphics modes | `GFX_MODE_*`, `GFX_SCREEN_INTERLACED`, `GFX_SPRITE_*` | [Graphics](fc-api/gfx.md#predefined-constants) |
+| Graphics modes | `GFX_MODE_*`, `GFX_SCREEN_INTERLACED`, `GFX_SCREEN_LOAD_FONT`, `GFX_SPRITE_*` | [Graphics](fc-api/gfx.md#predefined-constants) |
 | Graphics results | `GFX_OK`, `GFX_ERR_INVALID` .. `GFX_ERR_NO_VRAM` | [Graphics](fc-api/gfx.md#predefined-constants) |
 | Graphics features | `GFX_CAP_*`, `GFX_COLOR_*` models, `GFX_OP_*`, `GFX_LINE_*`, `GFX_COLOR_DEFAULT` | [Graphics](fc-api/gfx.md#predefined-constants) |
+| F18A GPU vectors | `F18A_GPU_BLKCPY`, `F18A_GPU_FONTLD`, `F18A_GPU_GETINF`, `F18A_GPU_GETIDX`, `F18A_GPU_BLOBLD` | [F18A GPU](fc-api/f18a-gpu.md#gpu-routine-vectors) |
 | VDP identity | `VDP_F18A`, `VDP_9938`, `VDP_9958`, `VDP_9918` | [Graphics](fc-api/gfx.md#predefined-constants) |
 | VDP status | `VDP_ST_INT`, `VDP_ST_5SP`, `VDP_ST_COINC`, `VDP_ST_MASK` | [Video / VDP](fc-api/vdp.md) |
 | Keyboard | `KSCAN_MODE_*`, `KSCAN_CODE` keys (below) | [Terminal](fc-api/terminal.md) |
 | File modes | `DSR_TYPE_*` | [DSR](fc-api/dsr.md) |
 | Path options | `PR_OPTIONAL`, `PR_REQUIRED`, `PR_WILDCARD` | [DSR](fc-api/dsr.md) |
 | Transport | `TCP`, `TLS` | [Socket Buffer](fc-api/sockbuf.md) |
-| Mouse buttons | `MB_LEFT`, `MB_RIGHT`, `MB_MID` | [Mouse](fc-api/mouse.md) |
+| Mouse buttons/styles | `MB_LEFT`, `MB_RIGHT`, `MB_MID`, `MP_NORMAL` .. `MP_BUSY` | [Mouse](fc-api/mouse.md) |
 | TUI | `TUI_EV_*`, `TUI_WIDGET_*`, `TUI_BF_*` | [TUI](fc-api/tui.md) |
 | Speech | `VOCAB_*` phrase addresses | [Speech](fc-api/speech.md) |
 
@@ -185,5 +189,6 @@ declared and used directly, with no definition needed in your source:
 | `struct MouseData` | the `mouse_` family | [Mouse](fc-api/mouse.md) |
 | `struct SocketBuffer` | the `sockbuf_` family | [Socket Buffer](fc-api/sockbuf.md) |
 | `struct List`, `struct ListEntry` | the `list_` family | [List](fc-api/list.md) |
-| `struct DisplayInformation` | (legacy display query) | -- |
-| `struct GfxInformation`, `struct GfxSpriteStatus` | `gfx_get_info`/`gfx_sprite_status` | [Graphics](fc-api/gfx.md#the-graphics-structures) |
+| `struct GfxInformation`, `struct GfxSpriteStatus`, `struct GfxCopy` | `gfx_get_info`/`gfx_sprite_status`/`gfx_copy` | [Graphics](fc-api/gfx.md#the-graphics-structures) |
+| `struct F18aGpuInfo` | `f18a_gpu_info` | [F18A GPU](fc-api/f18a-gpu.md#the-f18agpuinfo-structure) |
+| `struct tui_widget`, `struct tui_window`, `struct tui_event` | the `tui_` family | [Text UI](fc-api/tui.md#predefined-structures) |

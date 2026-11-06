@@ -48,6 +48,7 @@ The compiler pre-defines these constants (they need no declaration).
 | Constant | Value | Notes |
 | -------- | ----- | ----- |
 | `GFX_SCREEN_INTERLACED` | 0x0001 | Reserved. Currently accepted only on Yamaha bitmap modes and then rejected with `GFX_ERR_UNSUPPORTED`; use 0. |
+| `GFX_SCREEN_LOAD_FONT` | 0x0002 | GRAPHICS1 only: load the console ROM font into the pattern table during `gfx_screen`. |
 
 ### Status codes (return values)
 
@@ -98,7 +99,7 @@ AND/OR/XOR are not supported in YJK modes (`GFX_ERR_UNSUPPORTED`).
 | `GFX_CAP_TILES` | 0x0002 | `gfx_pattern_define` / `gfx_tile`. |
 | `GFX_CAP_PIXELS` | 0x0004 | `gfx_pset` / `gfx_preset` / `gfx_point`. |
 | `GFX_CAP_LINES` | 0x0008 | `gfx_line`. |
-| `GFX_CAP_CIRCLES` | 0x0010 | `gfx_circle`. |
+| `GFX_CAP_CIRCLES` | 0x0010 | `gfx_circle` / `gfx_ellipse`. |
 | `GFX_CAP_PAINT` | 0x0020 | `gfx_paint`. |
 | `GFX_CAP_COPY` | 0x0040 | `gfx_copy`. |
 | `GFX_CAP_PAGES` | 0x0080 | Paged VRAM (`gfx_set_page`). |
@@ -107,6 +108,7 @@ AND/OR/XOR are not supported in YJK modes (`GFX_ERR_UNSUPPORTED`).
 | `GFX_CAP_SPRITE_STATUS` | 0x0400 | Collision/overflow reporting. |
 | `GFX_CAP_YJK` | 0x0800 | YJK color space. |
 | `GFX_CAP_ATTRIBUTES` | 0x1000 | Per-cell color attributes. |
+| `GFX_CAP_F18A_GPU` | 0x2000 | Built-in F18A GPU block-copy/catalog API (see [F18A GPU API](f18a-gpu.md)); reported only in the managed 80x30 text mode. |
 
 ### Colors and helpers
 
@@ -146,10 +148,10 @@ Expanse has no function-like macros, so pack colors manually:
 
 ## The Graphics Structures
 
-`struct GfxInformation` and `struct GfxSpriteStatus` are pre-declared by the
-compiler with the ABI-fixed layout below (`GfxInformation` is 19 ints = 38
-bytes), so you can declare local/global instances and read the results without
-defining them yourself:
+`struct GfxInformation`, `struct GfxSpriteStatus`, and `struct GfxCopy` are
+pre-declared by the compiler with the ABI-fixed layouts below
+(`GfxInformation` is 19 ints = 38 bytes), so you can declare local/global
+instances and use the results without defining them yourself:
 
 ```c
 struct GfxInformation {
@@ -181,6 +183,16 @@ struct GfxSpriteStatus {
 };
 ```
 
+```c
+struct GfxCopy {
+  int source_page;
+  int destination_page;
+  int x1, y1, x2, y2;   // inclusive source rectangle
+  int destination_x, destination_y;
+  int op;               // GFX_OP_*
+};
+```
+
 The table address fields change whenever `gfx_screen` or `gfx_set_page` runs --
 always read them from `gfx_get_info` rather than hard-coding.
 
@@ -189,31 +201,27 @@ always read them from `gfx_get_info` rather than hard-coding.
 ### `gfx_circle`
 
 ```c
-int gfx_circle(int cx, int cy, int radius, int color, int start_angle, int end_angle, int aspect, int op)
+int gfx_circle(int center_x, int center_y, int radius, int color, int op)
 ```
 
-Draws a circle (or ellipse) outline centered at (`cx`, `cy`).
+Draws a circle outline centered at (`center_x`, `center_y`).
 
 **Parameters:**
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `cx`, `cy` | `int` | Center in logical coordinates. |
-| `radius` | `int` | Horizontal radius in pixels; must be >= 0. |
+| `center_x`, `center_y` | `int` | Center in logical coordinates. |
+| `radius` | `int` | Radius in pixels; must be > 0. In the 512-wide modes the horizontal radius is doubled internally so the shape stays round on screen. |
 | `color` | `int` | Outline color; `GFX_COLOR_DEFAULT` (-1) selects the current foreground. |
-| `start_angle`, `end_angle` | `int` | Degrees. **Only a full circle is implemented**: pass 0 and 360; any other values return `GFX_ERR_UNSUPPORTED`. |
-| `aspect` | `int` | Vertical scale percentage: vertical radius = `radius * aspect / 100`. 100 = true circle. Must be > 0. |
 | `op` | `int` | `GFX_OP_*` applied per pixel. |
 
 **Returns:** `GFX_OK`, `GFX_ERR_WRONG_MODE` (no `GFX_CAP_CIRCLES`),
-`GFX_ERR_INVALID` (negative radius, `aspect <= 0`, angle values outside
-0..360), `GFX_ERR_UNSUPPORTED` (partial arc), or `GFX_ERR_RANGE` (circle would
-extend outside the page, or color invalid).
+`GFX_ERR_INVALID` (non-positive radius), or `GFX_ERR_RANGE` (color invalid, or
+the circle would extend outside the drawing page).
 
 **Details:** midpoint circle algorithm with 8-way symmetry; every point is
-plotted through the pixel layer, so `op` applies per pixel and the graphics
-cursor ends at the last point drawn. The whole circle must fit inside the
-drawing area -- there is no clipping.
+plotted through the pixel layer, so `op` applies per pixel. The whole circle
+must fit inside the drawing area -- there is no clipping.
 
 ---
 
@@ -279,23 +287,42 @@ setting is ignored there.
 ### `gfx_copy`
 
 ```c
-int gfx_copy(int source_page, int destination_page, int x1, int y1, int x2, int y2, int destination_x, int destination_y, int op)
+int gfx_copy(struct GfxCopy* args)
 ```
 
-Copies a rectangle of pixels, within or between VRAM pages.
+Copies a rectangle of pixels, within or between VRAM pages. The parameters are
+passed in a `struct GfxCopy` because the banked-call ABI allows only seven
+register arguments.
 
 **Parameters:**
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `source_page`, `destination_page` | `int` | Page numbers (must be `< page_count`; 0 for non-paged modes). |
-| `x1`, `y1`, `x2`, `y2` | `int` | Source rectangle in logical coordinates, **inclusive**, `x2 >= x1`, `y2 >= y1`, fully inside the page. |
-| `destination_x`, `destination_y` | `int` | Top-left destination; the whole target rectangle must fit inside the page. |
-| `op` | `int` | `GFX_OP_*` applied per destination pixel. |
+| `args` | `struct GfxCopy*` | Source/destination geometry and operation (see below). |
 
-**Returns:** `GFX_OK`, `GFX_ERR_UNSUPPORTED` (mode lacks `GFX_CAP_COPY` --
-available in GRAPHICS4..7 and YJK), `GFX_ERR_RANGE` (page or rectangle out of
-bounds).
+```c
+struct GfxCopy {
+  int source_page;
+  int destination_page;
+  int x1;
+  int y1;
+  int x2;
+  int y2;
+  int destination_x;
+  int destination_y;
+  int op;
+};
+```
+
+The source rectangle is inclusive (`x2 >= x1`, `y2 >= y1`) and must lie fully
+inside the source page. The destination's top-left is (`destination_x`,
+`destination_y`); the whole target rectangle must fit inside the page. Page
+numbers must be less than `page_count` (0 for non-paged modes). `op` is a
+`GFX_OP_*` applied per destination pixel.
+
+**Returns:** `GFX_OK`, `GFX_ERR_INVALID` (null `args`), `GFX_ERR_UNSUPPORTED`
+(mode lacks `GFX_CAP_COPY` -- available in GRAPHICS4..7 and YJK),
+`GFX_ERR_RANGE` (page or rectangle out of bounds).
 
 **Details:** per-pixel software copy (the VDP command engine is not used). Row
 and column iteration order automatically reverses when the destination
@@ -336,6 +363,29 @@ Signed distances are accepted (`L-5` moves right by 5 -- sign flips the axis).
 Each drawing movement is rendered with `gfx_line(..., GFX_LINE_NORMAL, op)`,
 so the pixel capabilities of the active mode apply. Example:
 `"R40 D20 L40 U20"` strokes a rectangle.
+
+---
+
+### `gfx_ellipse`
+
+```c
+int gfx_ellipse(int center_x, int center_y, int radius_x, int radius_y, int color, int op)
+```
+
+Draws an axis-aligned ellipse outline centered at (`center_x`, `center_y`).
+
+**Parameters:** `radius_x`/`radius_y` are the horizontal and vertical radii in
+pixels and must both be > 0; `color` and `op` are as for
+[`gfx_circle`](#gfx_circle). `GFX_COLOR_DEFAULT` selects the current
+foreground.
+
+**Returns:** `GFX_OK`, `GFX_ERR_WRONG_MODE`, `GFX_ERR_INVALID` (non-positive
+radius), or `GFX_ERR_RANGE` (invalid color, or the bounding box extends outside
+the drawing page).
+
+**Details:** the midpoint circle algorithm with the vertical component scaled
+by `radius_y / radius_x`. The whole ellipse must fit inside the drawing area;
+there is no clipping.
 
 ---
 
@@ -638,7 +688,23 @@ Positions and displays one hardware sprite.
 
 **Details:** writes the 4-byte attribute tuple `[Y, X, PATTERN, COLOR]` into
 the sprite attribute table. Magnification and 8x8-vs-16x16 come from the
-`sprite_mode` passed to `gfx_screen`, not this call.
+`sprite_mode` passed to `gfx_screen`, not this call. For partial updates use
+[`gfx_sprite_loc`](#gfx_sprite_loc), [`gfx_sprite_color`](#gfx_sprite_color),
+or [`gfx_sprite_pattern_index`](#gfx_sprite_pattern_index).
+
+---
+
+### `gfx_sprite_color`
+
+```c
+int gfx_sprite_color(int number, int color)
+```
+
+Changes an existing sprite's color without touching its position or pattern.
+
+**Parameters:** `number` sprite index 0..31; `color` TI color 0..15.
+**Returns:** `GFX_OK`, `GFX_ERR_WRONG_MODE` (no sprites), or `GFX_ERR_RANGE`
+(index or color out of range).
 
 ---
 
@@ -726,6 +792,22 @@ overwritten -- keep fonts and sprite art disjoint.
 
 ---
 
+### `gfx_sprite_pattern_index`
+
+```c
+int gfx_sprite_pattern_index(int number, int pattern)
+```
+
+Changes which pattern an existing sprite displays, leaving its position and
+color alone.
+
+**Parameters:** `number` sprite index 0..31; `pattern` 0..255 in 8x8 modes or
+0..63 in 16x16 modes.
+**Returns:** `GFX_OK`, `GFX_ERR_WRONG_MODE` (no sprites), or `GFX_ERR_RANGE`
+(index or pattern out of range for the active sprite mode).
+
+---
+
 ### `gfx_sprite_status`
 
 ```c
@@ -809,8 +891,9 @@ glyphs.
   8-pixel group to different colors makes them both the last color written.
 - YJK writing re-encodes a 4-pixel group, altering the low bits of neighboring
   pixels' luma -- expect color bleed when plotting single YJK pixels.
-- `gfx_circle` arcs and `gfx_screen` interlace are declared in the API surface
-  but currently return `GFX_ERR_UNSUPPORTED`.
+- `gfx_screen` interlace is declared in the API surface but currently returns
+  `GFX_ERR_UNSUPPORTED`. Use `gfx_ellipse` for non-circular shapes; partial
+  arcs are not available.
 - Sprite coordinates bypass the logical coordinate space: in 212-line modes you
   typically want `y = 255 - (212 - row)`-style conversions or restrict to the
   visible window; experiment per hardware.
@@ -819,4 +902,6 @@ glyphs.
 
 - [Terminal API](terminal.md) for text output in text modes.
 - [Video / VDP API](vdp.md) for register-level access outside the abstraction.
+- [F18A GPU API](f18a-gpu.md) for the built-in GPU block copy/fill routines
+  advertised by `GFX_CAP_F18A_GPU`.
 - [Mouse API](mouse.md) -- the F18A mouse pointer uses sprites 0 and 1.

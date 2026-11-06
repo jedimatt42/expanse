@@ -32,22 +32,22 @@ int main(char* args) {
     test_count = 0;
 
     var_set("MYVAR", "hello");
-    str_copy(buf, var_get("MYVAR"));
+    var_get("MYVAR", buf, 128);
     check_str("var_get after set", "hello", buf);
 
     var_set("MYVAR", "world");
-    str_copy(buf, var_get("MYVAR"));
+    var_get("MYVAR", buf, 128);
     check_str("var_get overwrite", "world", buf);
 
     var_set("VAR_A", "first");
     var_set("VAR_B", "second");
-    str_copy(buf, var_get("VAR_A"));
+    var_get("VAR_A", buf, 128);
     check_str("multi var A", "first", buf);
-    str_copy(buf, var_get("VAR_B"));
+    var_get("VAR_B", buf, 128);
     check_str("multi var B", "second", buf);
 
     var_set("MYVAR", "hello world");
-    str_copy(buf, var_get("MYVAR"));
+    var_get("MYVAR", buf, 128);
     check_str("var_get spaced", "hello world", buf);
 
     print_summary();

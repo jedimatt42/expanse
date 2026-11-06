@@ -54,6 +54,7 @@ class Tms9900CodeGeneratorTest {
         main,
         List.of(
             instruction("LI", "R0", ">005C"),
+            instruction("MOV", "R0", "@>2002"),
             instruction("MOV", "@>2000", "R13"),
             instruction("BL", "*R13")));
     // frameSize=6, epilogue skips R11 restore area with AI R10, >0004.
@@ -186,7 +187,8 @@ class Tms9900CodeGeneratorTest {
             instruction("MOV", "*R10+", "R8"),
             instruction("DECT", "R10"),
             instruction("MOV", "R9", "*R10"),
-            instruction("LI", "R0", ">00C8"),
+            instruction("LI", "R0", ">03E8"),
+            instruction("MOV", "R0", "@>2002"),
             instruction("MOV", "@>2000", "R9"),
             instruction("BL", "*R9")));
   }

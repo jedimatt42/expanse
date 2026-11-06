@@ -64,6 +64,7 @@ public final class BuiltinEnumDefinitions {
               "GFX_FLAGS",
               List.of(
                   c("GFX_SCREEN_INTERLACED", 0x0001),
+                  c("GFX_SCREEN_LOAD_FONT", 0x0002),
                   c("GFX_SPRITE_8X8", 0),
                   c("GFX_SPRITE_8X8_MAG", 1),
                   c("GFX_SPRITE_16X16", 2),
@@ -93,7 +94,16 @@ public final class BuiltinEnumDefinitions {
                   c("GFX_CAP_SPRITES", 0x0200),
                   c("GFX_CAP_SPRITE_STATUS", 0x0400),
                   c("GFX_CAP_YJK", 0x0800),
-                  c("GFX_CAP_ATTRIBUTES", 0x1000))),
+                  c("GFX_CAP_ATTRIBUTES", 0x1000),
+                  c("GFX_CAP_F18A_GPU", 0x2000))),
+          new EnumDefinition(
+              "F18A_GPU_VECTOR",
+              List.of(
+                  c("F18A_GPU_BLKCPY", 0),
+                  c("F18A_GPU_FONTLD", 1),
+                  c("F18A_GPU_GETINF", 2),
+                  c("F18A_GPU_GETIDX", 3),
+                  c("F18A_GPU_BLOBLD", 4))),
           new EnumDefinition(
               "GFX_COLOR_MODEL",
               List.of(
@@ -127,6 +137,15 @@ public final class BuiltinEnumDefinitions {
               List.of(c("PR_OPTIONAL", 0), c("PR_REQUIRED", 1), c("PR_WILDCARD", 2))),
           new EnumDefinition(
               "MOUSE_BUTTON", List.of(c("MB_LEFT", 1), c("MB_RIGHT", 2), c("MB_MID", 4))),
+          new EnumDefinition(
+              "MOUSE_POINTER_STYLE",
+              List.of(
+                  c("MP_NORMAL", 0),
+                  c("MP_SCROLL_DOWN", 2),
+                  c("MP_SCROLL_UP", 3),
+                  c("MP_PAGE_DOWN", 4),
+                  c("MP_PAGE_UP", 5),
+                  c("MP_BUSY", 6))),
           new EnumDefinition("TRANSPORT", List.of(c("TCP", 0), c("TLS", 1))),
           new EnumDefinition(
               "TUI_WIDGET_TYPE",

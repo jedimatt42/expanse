@@ -23,12 +23,12 @@ Pointer shapes for `mouse_set_pointer`:
 
 | Name | Value | Shape |
 | ---- | ----- | ----- |
-| (normal) | 0 | arrow (any unrecognized value selects it) |
-| | 2 | scroll down chevron |
-| | 3 | scroll up chevron |
-| | 4 | page down double chevron |
-| | 5 | page up double chevron |
-| | 6 | arrow + hourglass (busy) |
+| `MP_NORMAL` | 0 | arrow (any unrecognized value also selects it) |
+| `MP_SCROLL_DOWN` | 2 | scroll down chevron |
+| `MP_SCROLL_UP` | 3 | scroll up chevron |
+| `MP_PAGE_DOWN` | 4 | page down double chevron |
+| `MP_PAGE_UP` | 5 | page up double chevron |
+| `MP_BUSY` | 6 | arrow + hourglass (busy) |
 
 ## The Structure (pre-defined)
 
@@ -114,8 +114,9 @@ void mouse_set_pointer(int shape)
 Selects the cursor art (see the shape table). Uploads the 16x16 black/white
 pattern pair to the sprite pattern table (shared region at VRAM `>300`+).
 
-**Parameters:** `shape` -- 0 normal, 2/3 scroll chevrons, 4/5 page chevrons,
-6 busy; unknown values fall back to the arrow.
+**Parameters:** `shape` -- `MP_NORMAL`, `MP_SCROLL_DOWN`/`MP_SCROLL_UP`,
+`MP_PAGE_DOWN`/`MP_PAGE_UP`, or `MP_BUSY`; unknown values fall back to the
+arrow.
 
 **Returns:** nothing; no-op for rendering outside F18A 80x30. Call before or
 after `mouse_show`; the change takes effect on the next frame.
