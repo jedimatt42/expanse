@@ -1,5 +1,13 @@
 # Expanse for ForceCommand
 
+```
+███████ ██   ██ ██████   █████  ███    ██ ███████ ███████
+██       ██ ██  ██   ██ ██   ██ ████   ██ ██      ██
+█████     ███   ██████  ███████ ██ ██  ██ ███████ █████      jedimatt42.com
+██       ██ ██  ██      ██   ██ ██  ██ ██      ██ ██
+███████ ██   ██ ██      ██   ██ ██   ████ ███████ ███████
+```
+
 `expanse` is a cross compiler for the TI-99/4A Force Command environment. It compiles the Expanse for ForceCommand language (`.xfc` sources) into native TMS9900 machine code, packages the result as a Force Command executable image, and emits a TIFILES `PROGRAM` file that can be loaded on the target system.
 
 The current compiler pipeline is:
