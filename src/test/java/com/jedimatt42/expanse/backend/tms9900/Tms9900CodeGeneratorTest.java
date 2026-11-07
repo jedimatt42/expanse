@@ -914,6 +914,12 @@ class Tms9900CodeGeneratorTest {
     assertTrue(
         main.instructions().stream().anyMatch(i -> i.mnemonic().equals("TB")),
         "Should emit TB for cru_test");
+    assertTrue(
+        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("JNE")),
+        "TB sets EQ when the bit is 1, so JNE must select the zero result");
+    assertTrue(
+        main.instructions().stream().noneMatch(i -> i.mnemonic().equals("JEQ")),
+        "TB sets EQ when the bit is 1, so JEQ would invert the result");
   }
 
   @Test
@@ -929,6 +935,47 @@ class Tms9900CodeGeneratorTest {
   void emitsCruReadInstruction() {
     Tms9900Module module = generate("int main() { int x; x = cru_read(0, 8); return x; }");
     Tms9900Module.NativeFunction main = function(module, "main");
+    assertTrue(
+        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("STCR")),
+        "Should emit STCR for cru_read");
+  }
+
+  @Test
+  void emitsCruWriteFullBitAddress() {
+    Tms9900Module module = generate("int main() { cru_write(16, 2, 0x0100); return 0; }");
+    Tms9900Module.NativeFunction main = function(module, "main");
+    assertTrue(
+        main.instructions().stream()
+            .anyMatch(
+                i ->
+                    i.mnemonic().equals("LI")
+                        && i.operands().get(0).equals("R12")
+                        && i.operands().get(1).equals(">0020")),
+        "LDCR has no displacement field, so R12 must hold the full bit address");
+    assertTrue(
+        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("LDCR")),
+        "Should emit LDCR for cru_write");
+  }
+
+  @Test
+  void emitsCruReadFullBitAddressAndClearsResult() {
+    Tms9900Module module = generate("int main() { int x; x = cru_read(16, 2); return x; }");
+    Tms9900Module.NativeFunction main = function(module, "main");
+    assertTrue(
+        main.instructions().stream()
+            .anyMatch(
+                i ->
+                    i.mnemonic().equals("LI")
+                        && i.operands().get(0).equals("R12")
+                        && i.operands().get(1).equals(">0020")),
+        "STCR has no displacement field, so R12 must hold the full bit address");
+    assertTrue(
+        main.instructions().stream()
+            .anyMatch(
+                i ->
+                    i.mnemonic().equals("CLR")
+                        && i.operands().get(0).equals("R1")),
+        "Should clear the result before STCR so bits outside the field are zero");
     assertTrue(
         main.instructions().stream().anyMatch(i -> i.mnemonic().equals("STCR")),
         "Should emit STCR for cru_read");
@@ -980,6 +1027,9 @@ class Tms9900CodeGeneratorTest {
     assertTrue(
         main.instructions().stream().anyMatch(i -> i.mnemonic().equals("TB")),
         "Should emit TB for cru_test with runtime bit");
+    assertTrue(
+        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("JNE")),
+        "TB sets EQ when the bit is 1, so JNE must select the zero result");
   }
 
   @Test

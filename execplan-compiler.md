@@ -526,6 +526,21 @@ The compiler should also be able to run as a Language Server Protocol server for
 
     **Files:** `examples/vdp.xfc`.
 
+  - **CRU runtime test and codegen corrections.** Reworked
+    `examples/cru-runtime.xfc` to use the TMS9901's spare P0/P1 pins (CRU bits
+    16/17) for readback tests instead of arbitrary card-space bits, which are
+    not guaranteed to be readable. The test now exercises both constant and
+    runtime bit addressing plus two-bit `cru_write`/`cru_read` transfers.
+
+    **Fixes:** `cru_test` now branches on JNE so a set bit returns 1 (TB sets
+    EQ for a 1 bit), `cru_write`/`cru_read` now load the full constant bit
+    address into R12 (LDCR/STCR have no displacement field), the runtime
+    `cru_write` path no longer clobbers the caller's R12, and `cru_read`
+    clears R1 before STCR so bits outside the transferred field are zero.
+
+    **Files:** `Tms9900CodeGenerator.java`, `Tms9900CodeGeneratorTest.java`,
+    `examples/cru-runtime.xfc`, `docs/fc-api/cru.md`.
+
 ### 2026-11-05
 
   - **FC API sync with current `../fcmd`.** Regenerated `fc_api_signatures.txt`

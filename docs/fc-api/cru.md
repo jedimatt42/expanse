@@ -11,12 +11,14 @@ are not.
 
 The `bit` argument may be either a compile-time integer constant or a runtime
 expression. When constant, the compiler extracts the CRU base address (high bits)
-and encodes the offset (low 7 bits, 0-127) directly into the instruction. When the bit
-is a runtime value, the compiler loads the full address into R12 (with the
-left-shift required by CRU hardware) and uses offset 0 in the instruction
-encoding. The `count` argument for `cru_write` and `cru_read` **must be a
-compile-time integer constant** (1-16) as it is encoded directly into the
-`LDCR`/`STCR` instruction.
+and encodes the offset (low 7 bits, 0-127) directly into the single-bit
+instructions. When the bit is a runtime value, the compiler loads the full
+address into R12 (with the left-shift required by CRU hardware) and uses
+offset 0 in the instruction encoding. The multi-bit `cru_write` and
+`cru_read` instructions have no displacement field, so they always load the
+full bit address into R12. The `count` argument for `cru_write` and
+`cru_read` **must be a compile-time integer constant** (1-16) as it is encoded
+directly into the `LDCR`/`STCR` instruction.
 
 ## Function Reference
 
@@ -54,9 +56,9 @@ Reads up to 16 consecutive CRU bits into a CPU register -- emits `STCR`.
 | `count` | `int` | **Constant**, 1..16 -- number of bits to read. |
 
 **Returns:** the bits, first bit read in the **most significant** bit of the
-result (the TMS9900 LDCR/STCR bit order). Example: `cru_read(0x0980, 8)`
-returns the 8 bits of a Myarc card's status latch left-justified in bits
-15..8.
+result (the TMS9900 LDCR/STCR bit order). Bits outside the transferred field
+are zero. Example: `cru_read(0x0980, 8)` returns the 8 bits of a Myarc card's
+status latch left-justified in bits 15..8.
 
 ---
 
@@ -106,7 +108,7 @@ Writes a run of CRU bits from a register value -- emits `LDCR`.
 | --------- | ---- | ----------- |
 | `bit` | `int` | Absolute CRU address of the first bit. May be constant or runtime. |
 | `count` | `int` | **Constant**, 1..16 -- bits to write. |
-| `value` | `int` | Runtime value; bits are taken **most-significant-first**, matching LDCR order. |
+| `value` | `int` | Runtime value; bits are taken **most-significant-first**, matching LDCR order. For 1-8 bit transfers the value is taken from the **high byte** of the word. |
 
 **Returns:** nothing.
 
