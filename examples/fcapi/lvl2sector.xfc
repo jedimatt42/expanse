@@ -1,0 +1,230 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+// I18 - level-2 raw sector I/O.
+// Covers: lvl2_sector_read, lvl2_sector_write.
+// lvl2_format is intentionally not exercised (needs a real floppy controller).
+
+int bytes_equal(char* a, char* b, int n) {
+    int i;
+    for (i = 0; i < n; i++) {
+        if (a[i] != b[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+void test_sector_io() {
+    struct SystemInformation si;
+    struct DeviceServiceRoutine* dsr;
+    char empty[1] = "";
+    char path[256];
+    char buf[256];
+    char buf2[256];
+    int iocode;
+    int crubase;
+    int r;
+
+    sys_info(&si);
+    dsr = si.currentDsr;
+    if ((int)dsr == 0) {
+        fc_skip("no current device");
+        return;
+    }
+
+    path_parse(empty, &dsr, path, PR_OPTIONAL);
+    if ((int)dsr == 0) {
+        fc_skip("no usable current device");
+        return;
+    }
+
+    iocode = path_to_iocode(path);
+    crubase = dsr->crubase;
+
+    r = lvl2_sector_read(crubase, iocode, 0, buf);
+    if (r != 0) {
+        fc_skip("device does not support level-2 sector I/O");
+        return;
+    }
+    fc_check_eq_int("sector read", r, 0);
+
+    term_puts("sector 0 starts: ");
+    term_puts(hex_from_uint(buf[0] & 0xFF));
+    term_putc(' ');
+    term_puts(hex_from_uint(buf[1] & 0xFF));
+    term_putc('\n');
+
+    fc_check_eq_int("sector write", lvl2_sector_write(crubase, iocode, 0, buf), 0);
+
+    r = lvl2_sector_read(crubase, iocode, 0, buf2);
+    fc_check_eq_int("sector reread", r, 0);
+    if (r == 0) {
+        fc_check("sector content preserved", bytes_equal(buf, buf2, 256));
+    }
+}
+
+int main(char* args) {
+    term_puts("LVL2SECTOR test\n");
+
+    test_sector_io();
+
+    return fc_summary();
+}

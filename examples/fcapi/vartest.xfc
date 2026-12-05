@@ -1,0 +1,290 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+// I5 - system variables.
+// Covers: var_set, var_get.
+
+void test_set_get() {
+    char name[8] = "TESTVAR";
+    char lower[8] = "testvar";
+    char value[82];
+    char value2[82];
+
+    var_set(name, "hello world");
+    fc_check("var_get found", var_get(name, value, 82));
+    fc_check_eq_int("var_get value", str_cmp(value, "hello world"), 0);
+
+    fc_check("var_get lower", var_get(lower, value, 82));
+    fc_check_eq_int("var_get lower value", str_cmp(value, "hello world"), 0);
+    fc_check_eq_int("var_get leaves name", str_cmp(lower, "testvar"), 0);
+
+    var_set(name, "second");
+    fc_check("var_get overwritten", var_get(name, value, 82));
+    fc_check_eq_int("var_get overwritten value", str_cmp(value, "second"), 0);
+
+    var_set(lower, "third");
+    fc_check("var_get via lower overwrite", var_get(name, value, 82));
+    fc_check_eq_int("var_get third", str_cmp(value, "third"), 0);
+
+    var_set(name, "copy");
+    fc_check("var_get copy", var_get(name, value, 82));
+    value[0] = 'X';
+    fc_check("var_get copy again", var_get(name, value2, 82));
+    fc_check_eq_int("var_get copy independent", str_cmp(value2, "copy"), 0);
+}
+
+void test_remove() {
+    char name[8] = "GONEVAR";
+    char value[82];
+
+    fc_check_eq_int("gone absent", var_get(name, value, 82), 0);
+    fc_check_eq_int("gone buffer empty", value[0], 0);
+
+    var_set(name, "temporary");
+    fc_check("gone temporary", var_get(name, value, 82));
+    fc_check_eq_int("gone temporary value", str_cmp(value, "temporary"), 0);
+
+    var_set(name, "");
+    fc_check_eq_int("gone removed", var_get(name, value, 82), 0);
+
+    var_set(name, "temporary2");
+    var_set(name, (char*)0);
+    fc_check_eq_int("gone removed null", var_get(name, value, 82), 0);
+}
+
+void test_unknown() {
+    char name[10] = "ZZAPITEST9";
+    char value[82];
+
+    var_set(name, "");
+    fc_check_eq_int("unknown absent", var_get(name, value, 82), 0);
+}
+
+void test_limits() {
+    char name[7] = "LIMVAR";
+    char ok[82];
+    char toolong[83];
+    char longname[13] = "ABCDEFGHIJKL";
+    char value[82];
+    int i;
+
+    for (i = 0; i < 81; i++) {
+        ok[i] = 'a';
+    }
+    ok[81] = 0;
+
+    var_set(name, ok);
+    fc_check("limits get ok", var_get(name, value, 82));
+    fc_check_eq_int("limits len 81", str_len(value), 81);
+
+    for (i = 0; i < 82; i++) {
+        toolong[i] = 'b';
+    }
+    toolong[82] = 0;
+
+    var_set(name, toolong);
+    fc_check("limits old retained", var_get(name, value, 82));
+    fc_check_eq_int("limits still 81", str_len(value), 81);
+    fc_check_eq_int("limits first char", value[0], 'a');
+
+    var_set(longname, "x");
+    fc_check_eq_int("long name rejected", var_get(longname, value, 82), 0);
+
+    var_set(name, "");
+}
+
+void test_small_buffer() {
+    char name[9] = "SMALLBUF";
+    char value[4];
+
+    var_set(name, "abcdef");
+    fc_check("small get", var_get(name, value, 4));
+    fc_check_eq_int("small truncates", str_cmp(value, "abc"), 0);
+
+    value[0] = 'Z';
+    fc_check_eq_int("zero limit rejected", var_get(name, value, 0), 0);
+    fc_check_eq_int("zero limit untouched", value[0], 'Z');
+
+    var_set(name, "");
+}
+
+void test_literal_name() {
+    char value[82];
+
+    var_set("LITVAR", "literal");
+    fc_check("literal get", var_get("LITVAR", value, 82));
+    fc_check_eq_int("literal value", str_cmp(value, "literal"), 0);
+
+    var_set("LITVAR", "");
+    fc_check_eq_int("literal removed", var_get("LITVAR", value, 82), 0);
+}
+
+int main(char* args) {
+    term_puts("VARTEST test\n");
+
+    test_set_get();
+    test_remove();
+    test_unknown();
+    test_limits();
+    test_small_buffer();
+    test_literal_name();
+
+    return fc_summary();
+}

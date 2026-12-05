@@ -20,6 +20,7 @@ public final class BuiltinEnumDefinitions {
               "VDP_TYPE",
               List.of(
                   c("VDP_F18A", 0xF18A),
+                  c("VDP_PICO9918", 0xF198),
                   c("VDP_9938", 0x9938),
                   c("VDP_9958", 0x9958),
                   c("VDP_9918", 0x9918))),
@@ -59,7 +60,10 @@ public final class BuiltinEnumDefinitions {
                   c("GFX_MODE_YJK_YAE", 10),
                   c("GFX_MODE_YJK_RGB", 11),
                   c("GFX_MODE_YJK", 12),
-                  c("GFX_MODE_F18A_TEXT80X30", 13))),
+                  c("GFX_MODE_F18A_TEXT80X30", 13),
+                  c("GFX_MODE_F18A_TEXT80X24", 14),
+                  c("GFX_MODE_F18A_TEXT80X48", 15),
+                  c("GFX_MODE_F18A_TEXT80X60", 16))),
           new EnumDefinition(
               "GFX_FLAGS",
               List.of(
@@ -96,14 +100,7 @@ public final class BuiltinEnumDefinitions {
                   c("GFX_CAP_YJK", 0x0800),
                   c("GFX_CAP_ATTRIBUTES", 0x1000),
                   c("GFX_CAP_F18A_GPU", 0x2000))),
-          new EnumDefinition(
-              "F18A_GPU_VECTOR",
-              List.of(
-                  c("F18A_GPU_BLKCPY", 0),
-                  c("F18A_GPU_FONTLD", 1),
-                  c("F18A_GPU_GETINF", 2),
-                  c("F18A_GPU_GETIDX", 3),
-                  c("F18A_GPU_BLOBLD", 4))),
+          new EnumDefinition("F18A_GPU_VECTOR", List.of(c("F18A_GPU_BLKCPY", 0))),
           new EnumDefinition(
               "GFX_COLOR_MODEL",
               List.of(
@@ -270,7 +267,9 @@ public final class BuiltinEnumDefinitions {
                   c("VDP_SCREENMODE_GRAPHICS", 0),
                   c("VDP_SCREENMODE_TEXT", 1),
                   c("VDP_SCREENMODE_TEXT80", 2),
-                  c("VDP_SCREENMODE_TEXT80X30", 3))));
+                  c("VDP_SCREENMODE_TEXT80X30", 3),
+                  c("VDP_SCREENMODE_TEXT80X48", 4),
+                  c("VDP_SCREENMODE_TEXT80X60", 5))));
 
   public static List<EnumDefinition> getDefinitions() {
     return DEFINITIONS;

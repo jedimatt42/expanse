@@ -24,7 +24,7 @@ class CompilerPipelineTest {
     assertEquals(1, artifacts.nativeModule().imports().size());
     assertEquals("term_puts", artifacts.nativeModule().imports().get(0).name());
     assertEquals(
-        0xFCFC,
+        0xFCFD,
         ((artifacts.executableImage().bytes()[0] & 0xFF) << 8)
             | (artifacts.executableImage().bytes()[1] & 0xFF));
     assertEquals(0x07, artifacts.tifilesProgram()[0] & 0xFF);
@@ -125,7 +125,7 @@ class CompilerPipelineTest {
     assertTrue(module.functions().stream().anyMatch(f -> f.name().equals("main")));
     // Verify FC header magic
     byte[] image = artifacts.executableImage().bytes();
-    assertEquals(0xFCFC, wordAt(image, 0), "FC magic");
+    assertEquals(0xFCFD, wordAt(image, 0), "FC magic");
   }
 
   @Test

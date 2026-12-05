@@ -1,0 +1,293 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+// I1 - system information, SAMS information, clock, and hex conversions.
+// Covers: sys_info, sys_sams_info, time_get, hex_from_uint, hex_to_int.
+
+int hex_values[7] = { 0x0000, 0x0001, 0x000F, 0x0010, 0x00FF, 0xABCD, 0xFFFF };
+char* hex_texts[7] = { "0000", "0001", "000F", "0010", "00FF", "ABCD", "FFFF" };
+
+void test_hex_from_uint() {
+    int i;
+    char* got;
+    for (i = 0; i < 7; i++) {
+        got = hex_from_uint(hex_values[i]);
+        term_puts("hex 0x");
+        term_puts(hex_texts[i]);
+        term_puts(" -> ");
+        term_puts(got);
+        term_putc('\n');
+        fc_check_eq_int("hex_from_uint text", str_cmp(got, hex_texts[i]), 0);
+        fc_check_eq_int("hex_to_int round trip", hex_to_int(got), hex_values[i]);
+    }
+}
+
+void test_hex_to_int() {
+    fc_check_eq_int("hex_to_int 0000", hex_to_int("0000"), 0);
+    fc_check_eq_int("hex_to_int 7FFF", hex_to_int("7FFF"), 0x7FFF);
+    fc_check_eq_int("hex_to_int +10", hex_to_int("+10"), 16);
+    fc_check_eq_int("hex_to_int space FF", hex_to_int(" FF"), 255);
+    fc_check_eq_int("hex_to_int -1", hex_to_int("-1"), -1);
+    fc_check_eq_int("hex_to_int GG", hex_to_int("GG"), 0);
+    fc_check_eq_int("hex_to_int empty", hex_to_int(""), 0);
+}
+
+void test_sys_info() {
+    struct SystemInformation info;
+    sys_info(&info);
+
+    fc_check("dsrList non-null", (int)info.dsrList != 0);
+    fc_check("currentDsr non-null", (int)info.currentDsr != 0);
+    fc_check("currentPath non-null", (int)info.currentPath != 0);
+
+    if ((int)info.dsrList != 0 && (int)info.currentDsr != 0) {
+        fc_check("currentDsr >= dsrList", info.currentDsr >= info.dsrList);
+        fc_check("currentDsr < dsrList + 20", info.currentDsr < info.dsrList + 20);
+    } else {
+        fc_skip("dsr list not populated");
+    }
+
+    term_puts("current path: ");
+    term_puts(info.currentPath);
+    term_putc('\n');
+    term_puts("vdp io buffer: 0x");
+    term_puts(hex_from_uint(info.vdp_io_buf));
+    term_putc('\n');
+    term_puts("vdp type: 0x");
+    term_puts(hex_from_uint(info.vdp_type));
+    term_putc('\n');
+    fc_check("vdp_type known",
+             info.vdp_type == VDP_F18A || info.vdp_type == VDP_PICO9918 ||
+             info.vdp_type == VDP_9938 || info.vdp_type == VDP_9958 ||
+             info.vdp_type == VDP_9918);
+}
+
+void test_sams() {
+    struct SamsInformation sams;
+    sys_sams_info(&sams);
+
+    term_puts("sams next=");
+    term_puts(str_from_uint(sams.next_page));
+    term_puts(" total=");
+    term_puts(str_from_uint(sams.total_pages));
+    term_putc('\n');
+
+    fc_check("sams total_pages >= 0", sams.total_pages >= 0);
+    fc_check("sams next_page >= 0", sams.next_page >= 0);
+
+    if (sams.total_pages == 0) {
+        fc_skip("no SAMS detected");
+    } else {
+        fc_check("sams next_page <= total_pages", sams.next_page <= sams.total_pages);
+    }
+}
+
+void test_time() {
+    struct DateTime dt;
+    time_get(&dt);
+
+    if (dt.year == 0 && dt.month == 0) {
+        fc_skip("no clock detected");
+        return;
+    }
+
+    fc_check("month 1..12", dt.month >= 1 && dt.month <= 12);
+    fc_check("day 1..31", dt.day >= 1 && dt.day <= 31);
+    fc_check("hours 1..12", dt.hours >= 1 && dt.hours <= 12);
+    fc_check("minutes 0..59", dt.minutes >= 0 && dt.minutes <= 59);
+    fc_check("seconds 0..59", dt.seconds >= 0 && dt.seconds <= 59);
+    fc_check("pm 0 or 1", dt.pm == 0 || dt.pm == 1);
+
+    term_puts("[OBSERVE] clock reads ");
+    fc_puts_int(dt.year);
+    term_putc('-');
+    fc_puts_int(dt.month);
+    term_putc('-');
+    fc_puts_int(dt.day);
+    term_putc(' ');
+    fc_puts_int(dt.hours);
+    term_putc(':');
+    if (dt.minutes < 10) {
+        term_putc('0');
+    }
+    fc_puts_int(dt.minutes);
+    term_putc(':');
+    if (dt.seconds < 10) {
+        term_putc('0');
+    }
+    fc_puts_int(dt.seconds);
+    if (dt.pm) {
+        term_puts(" pm\n");
+    } else {
+        term_puts(" am\n");
+    }
+}
+
+int main(char* args) {
+    term_puts("SYSINFO test\n");
+
+    test_hex_from_uint();
+    test_hex_to_int();
+    test_sys_info();
+    test_sams();
+    test_time();
+
+    return fc_summary();
+}

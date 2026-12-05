@@ -1,0 +1,253 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+// I3 - numeric and BASIC string formatting.
+// Covers: str_from_uint, str_from_float, str_from_basic, hex_from_uint.
+
+int uint_values[9] = { 0, 1, 9, 10, 99, 100, 1000, 12345, 65535 };
+char* uint_texts[9] = { "0", "1", "9", "10", "99", "100", "1000", "12345", "65535" };
+
+void test_from_uint() {
+    int i;
+    char* got;
+    for (i = 0; i < 9; i++) {
+        got = str_from_uint(uint_values[i]);
+        term_puts("uint ");
+        term_puts(uint_texts[i]);
+        term_puts(" -> ");
+        term_puts(got);
+        term_putc('\n');
+        fc_check_eq_int("str_from_uint text", str_cmp(got, uint_texts[i]), 0);
+    }
+}
+
+void test_hex_edges() {
+    fc_check_eq_int("hex 0000", str_cmp(hex_from_uint(0x0000), "0000"), 0);
+    fc_check_eq_int("hex 000A", str_cmp(hex_from_uint(0x000A), "000A"), 0);
+    fc_check_eq_int("hex 00FF", str_cmp(hex_from_uint(0x00FF), "00FF"), 0);
+    fc_check_eq_int("hex FFFF", str_cmp(hex_from_uint(0xFFFF), "FFFF"), 0);
+}
+
+void test_from_basic() {
+    char buf[16];
+    char basic[8];
+    int r;
+
+    basic[0] = 5;
+    basic[1] = 'H';
+    basic[2] = 'e';
+    basic[3] = 'l';
+    basic[4] = 'l';
+    basic[5] = 'o';
+
+    r = str_from_basic(basic, buf);
+    fc_check_eq_int("str_from_basic len", r, 5);
+    fc_check_eq_int("str_from_basic hello", str_cmp(buf, "Hello"), 0);
+
+    basic[0] = 0;
+    r = str_from_basic(basic, buf);
+    fc_check_eq_int("str_from_basic empty len", r, 0);
+    fc_check_eq_int("str_from_basic empty buf", buf[0], 0);
+
+    basic[0] = 1;
+    basic[1] = 'x';
+    r = str_from_basic(basic, buf);
+    fc_check_eq_int("str_from_basic x len", r, 1);
+    fc_check_eq_int("str_from_basic x", str_cmp(buf, "x"), 0);
+}
+
+void show_float(double v) {
+    term_puts("  ");
+    term_puts(str_from_float(v));
+    term_putc('\n');
+}
+
+void test_from_float() {
+    char* s;
+
+    s = str_from_float(0.0);
+    fc_check_eq_int("float zero", str_cmp(s, "0"), 0);
+
+    s = str_from_float(-1.0);
+    fc_check_eq_int("float negative sign", s[0], '-');
+
+    s = str_from_float(1.0);
+    fc_check("float leading digit", s[0] >= '0' && s[0] <= '9');
+
+    term_puts("[OBSERVE] str_from_float values:\n");
+    show_float(0.5);
+    show_float(1.0);
+    show_float(-1.0);
+    show_float(3.14159);
+    show_float(100.0);
+    show_float(12345.0);
+    fc_observe("each printed value should read as a sensible decimal number");
+}
+
+int main(char* args) {
+    term_puts("STRFMT test\n");
+
+    test_from_uint();
+    test_hex_edges();
+    test_from_basic();
+    test_from_float();
+
+    return fc_summary();
+}

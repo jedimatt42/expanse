@@ -28,6 +28,7 @@ struct SystemInformation {
   struct DeviceServiceRoutine* currentDsr;  // the shell's current device
   char* currentPath;                        // the shell's current path, e.g. "DSK1."
   int  vdp_io_buf;                          // VDP address of FC's filesystem staging buffer
+  int  vdp_type;                            // VDP_F18A, VDP_PICO9918, etc.
 };
 ```
 
@@ -43,6 +44,10 @@ struct SystemInformation {
 - `vdp_io_buf` -- the VDP address FC's file I/O uses for staging (default
   `>2400`, capacity `>1100` bytes). Programs that draw over VDP must keep
   clear of it during file operations.
+- `vdp_type` -- the detected VDP identity: `VDP_F18A`, `VDP_PICO9918`,
+  `VDP_9938`, `VDP_9958`, or `VDP_9918`. PICO9918 reports its own type but is
+  F18A-compatible; test for both. See
+  [Graphics](gfx.md#vdp-device-identifiers-gfxinformationvdp_type).
 
 ---
 

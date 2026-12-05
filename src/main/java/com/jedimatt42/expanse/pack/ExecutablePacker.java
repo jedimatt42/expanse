@@ -12,6 +12,8 @@ public final class ExecutablePacker {
   private static final int BANK_SIZE = 0x2000;
   private static final int PAGE_SIZE = 0x1000;
   private static final int HEADER_SIZE = 8;
+  private static final int MAGIC = 0xFCFD;
+  private static final int SCREEN_SAFE = 0xFCFC;
 
   public ExecutableImage pack(Tms9900Module module) {
     return pack(module, false);
@@ -21,9 +23,9 @@ public final class ExecutablePacker {
     byte[] payload = buildSamsPayload(module);
 
     ByteArrayOutputStream out = new ByteArrayOutputStream();
-    writeWord(out, 0xFCFC);
+    writeWord(out, MAGIC);
     writeWord(out, module.samsPageCount() & 0xFFFF);
-    writeWord(out, notScreenSafe ? 0x0000 : 0xFCFC);
+    writeWord(out, notScreenSafe ? 0x0000 : SCREEN_SAFE);
     writeWord(out, LOAD_BASE + HEADER_SIZE + module.entryOffset());
     out.writeBytes(payload);
     return new ExecutableImage(out.toByteArray());

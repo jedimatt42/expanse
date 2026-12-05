@@ -1,0 +1,380 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ * I28 - paint and vector draw (AUTO + OBSERVE).
+ *
+ * Covers gfx_paint (flood fill bounded by a border color) and gfx_draw
+ * (MSX-style relative vector commands), plus their error codes.
+ *
+ * Each mode is shown interactively: in TEXT40 the test says what to look for
+ * and waits for a key; then it enters the mode and draws; a second key returns
+ * to TEXT40, where the AUTO checks for that mode are printed.
+ *
+ * Modes:
+ *   GRAPHICS2   - always available; paint and the full command grammar
+ *   MULTICOLOR  - always available; paint (per-dot colors) and a line
+ *   GRAPHICS4   - V9938/V9958 only; paint with a preserved border and a diagonal
+ *
+ * Note: in GRAPHICS2 the color is selected per 8x8 group, so filling the
+ * interior also sets the border pixels' group color; the border is only
+ * asserted to keep its color in the per-pixel modes (MULTICOLOR/GRAPHICS4).
+ */
+
+void to_text() {
+    gfx_screen(GFX_MODE_TEXT40, GFX_SPRITE_8X8, 0);
+    gfx_color(COLOR_WHITE, COLOR_BLACK, COLOR_BLACK);
+    term_cls();
+}
+
+void announce(char* mode, char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(mode);
+    term_puts(": ");
+    term_puts(what);
+    term_putc('\n');
+    fc_wait("press a key to draw, then a key again to continue");
+}
+
+int sample(int x, int y) {
+    int c = -1;
+    gfx_point(x, y, &c);
+    return c;
+}
+
+void test_graphics2() {
+    struct GfxInformation info;
+    int rc_paint, rc_repeat, rc_draw;
+    int p_in1, p_in2, p_out;
+    int d_on, d_off, d_vert, d_diag, d_move, d_after, d_def_a, d_def_b;
+    int rc_bad_cmd, rc_missing, rc_null, rc_bad_color;
+    int rc_paint_color, rc_paint_border, rc_full;
+    int p_full;
+
+    announce("GRAPHICS2",
+             "a hollow box filled with color, then lines drawn by vector commands (M/R/D/E/B)");
+
+    gfx_screen(GFX_MODE_GRAPHICS2, GFX_SPRITE_8X8, 0);
+    gfx_color(1, 0, 0);
+    gfx_get_info(&info);
+
+    /* Flood fill: border 7, fill 5. */
+    gfx_clear(GFX_COLOR_DEFAULT);
+    gfx_line(20, 20, 26, 26, 7, GFX_LINE_BOX, GFX_OP_PSET);
+    rc_paint = gfx_paint(23, 23, 5, 7, GFX_OP_PSET);
+    p_in1 = sample(23, 23);
+    p_in2 = sample(22, 22);
+    p_out = sample(10, 10);
+    rc_repeat = gfx_paint(23, 23, 5, 7, GFX_OP_PSET);
+
+    /* Vector commands. */
+    gfx_clear(GFX_COLOR_DEFAULT);
+    rc_draw = gfx_draw("M10,10 R40", 5, GFX_OP_PSET);
+    d_on = sample(30, 10);
+    d_off = sample(30, 15);
+
+    gfx_draw("M10,30 D20", 5, GFX_OP_PSET);
+    d_vert = sample(10, 40);
+
+    gfx_draw("M10,70 E20", 5, GFX_OP_PSET);
+    d_diag = sample(20, 60);
+
+    gfx_draw("M80,80 BR20 R20", 5, GFX_OP_PSET);
+    d_move = sample(90, 80);
+    d_after = sample(110, 80);
+
+    gfx_draw("M10,100 R", 5, GFX_OP_PSET);
+    d_def_a = sample(10, 100);
+    d_def_b = sample(11, 100);
+
+    rc_bad_cmd = gfx_draw("Z10", 5, GFX_OP_PSET);
+    rc_missing = gfx_draw("M", 5, GFX_OP_PSET);
+    rc_null = gfx_draw((char*)0, 5, GFX_OP_PSET);
+    rc_bad_color = gfx_draw("R10", 99, GFX_OP_PSET);
+    rc_paint_color = gfx_paint(0, 0, 99, 7, GFX_OP_PSET);
+    rc_paint_border = gfx_paint(0, 0, 5, 99, GFX_OP_PSET);
+
+    /* A full-screen fill is supported by the scanline algorithm. */
+    gfx_clear(GFX_COLOR_DEFAULT);
+    rc_full = gfx_paint(128, 96, 5, 6, GFX_OP_PSET);
+    p_full = sample(0, 0);
+
+    fc_wait("press a key to return to TEXT40");
+    to_text();
+
+    fc_check_eq(rc_paint, GFX_OK);
+    fc_check_eq(p_in1, 5);
+    fc_check_eq(p_in2, 5);
+    fc_check_eq(p_out, 0);
+    fc_check_eq(rc_repeat, GFX_OK);
+    fc_check_eq(rc_draw, GFX_OK);
+    fc_check_eq(d_on, 5);
+    fc_check_eq(d_off, 0);
+    fc_check_eq(d_vert, 5);
+    fc_check_eq(d_diag, 5);
+    fc_check_eq(d_move, 0);
+    fc_check_eq(d_after, 5);
+    fc_check_eq(d_def_a, 5);
+    fc_check_eq(d_def_b, 5);
+    fc_check_eq(rc_bad_cmd, GFX_ERR_INVALID);
+    fc_check_eq(rc_missing, GFX_ERR_INVALID);
+    fc_check_eq(rc_null, GFX_ERR_INVALID);
+    fc_check_eq(rc_bad_color, GFX_ERR_RANGE);
+    fc_check_eq(rc_paint_color, GFX_ERR_RANGE);
+    fc_check_eq(rc_paint_border, GFX_ERR_RANGE);
+    fc_check_eq(rc_full, GFX_OK);
+    fc_check_eq(p_full, 5);
+
+}
+
+void test_multicolor() {
+    int rc_paint, rc_draw;
+    int p_in, p_border, p_out, d_on;
+
+    announce("MULTICOLOR",
+             "a hollow box filled with color (border keeps its color) and a vector line");
+
+    gfx_screen(GFX_MODE_MULTICOLOR, GFX_SPRITE_8X8, 0);
+    gfx_color(1, 0, 0);
+    gfx_clear(GFX_COLOR_DEFAULT);
+
+    gfx_line(10, 10, 16, 16, 7, GFX_LINE_BOX, GFX_OP_PSET);
+    rc_paint = gfx_paint(13, 13, 5, 7, GFX_OP_PSET);
+    p_in = sample(13, 13);
+    p_border = sample(10, 13);
+    p_out = sample(5, 5);
+
+    rc_draw = gfx_draw("M5,30 R10", 5, GFX_OP_PSET);
+    d_on = sample(10, 30);
+
+    fc_wait("press a key to return to TEXT40");
+    to_text();
+
+    fc_check_eq(rc_paint, GFX_OK);
+    fc_check_eq(p_in, 5);
+    fc_check_eq(p_border, 7);
+    fc_check_eq(p_out, 0);
+    fc_check_eq(rc_draw, GFX_OK);
+    fc_check_eq(d_on, 5);
+}
+
+void test_graphics4() {
+    int rc_paint, rc_draw;
+    int p_in, p_border, p_out, d_on;
+
+    announce("GRAPHICS4",
+             "a hollow box filled with color (border keeps its color) and a diagonal vector line");
+
+    gfx_screen(GFX_MODE_GRAPHICS4, GFX_SPRITE_8X8, 0);
+    gfx_color(1, 0, 0);
+    gfx_clear(GFX_COLOR_DEFAULT);
+
+    gfx_line(20, 20, 26, 26, 7, GFX_LINE_BOX, GFX_OP_PSET);
+    rc_paint = gfx_paint(23, 23, 5, 7, GFX_OP_PSET);
+    p_in = sample(23, 23);
+    p_border = sample(20, 23);
+    p_out = sample(10, 10);
+
+    rc_draw = gfx_draw("M100,160 E30", 5, GFX_OP_PSET);
+    d_on = sample(115, 145);
+
+    fc_wait("press a key to return to TEXT40");
+    to_text();
+
+    fc_check_eq(rc_paint, GFX_OK);
+    fc_check_eq(p_in, 5);
+    fc_check_eq(p_border, 7);
+    fc_check_eq(p_out, 0);
+    fc_check_eq(rc_draw, GFX_OK);
+    fc_check_eq(d_on, 5);
+}
+
+int main(char* args) {
+    struct GfxInformation info;
+    int vdp;
+    int wrong_paint, wrong_draw;
+    int result;
+
+    to_text();
+    term_puts("GFXPAINT test\n");
+    fc_check_eq(gfx_get_info(&info), GFX_OK);
+    vdp = info.vdp_type;
+
+    wrong_paint = gfx_paint(0, 0, 1, 2, GFX_OP_PSET);
+    wrong_draw = gfx_draw("R10", 1, GFX_OP_PSET);
+
+    test_graphics2();
+    test_multicolor();
+    if (vdp == VDP_9938 || vdp == VDP_9958) {
+        test_graphics4();
+    } else {
+        fc_skip("GRAPHICS4 requires V9938/V9958");
+    }
+
+    fc_check_eq(wrong_paint, GFX_ERR_WRONG_MODE);
+    fc_check_eq(wrong_draw, GFX_ERR_WRONG_MODE);
+
+    to_text();
+    term_puts("[OBSERVE] paint fills and vector lines drawn as described\n");
+    result = fc_summary();
+    fc_wait("press a key to return to ForceCommand");
+    return result;
+}

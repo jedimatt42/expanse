@@ -1507,6 +1507,13 @@ public final class Tms9900CodeGenerator {
         scanExpressionForLiterals(forIr.update(), literals, currentFunction);
       }
       scanStatementForLiterals(forIr.body(), literals, currentFunction);
+    } else if (statement instanceof SwitchIr switchIr) {
+      scanExpressionForLiterals(switchIr.expression(), literals, currentFunction);
+      scanStatementForLiterals(switchIr.body(), literals, currentFunction);
+    } else if (statement instanceof CaseIr caseIr) {
+      scanStatementForLiterals(caseIr.statement(), literals, currentFunction);
+    } else if (statement instanceof DefaultIr defaultIr) {
+      scanStatementForLiterals(defaultIr.statement(), literals, currentFunction);
     } else if (statement instanceof ReturnIr returnIr) {
       if (returnIr.expression() != null) {
         scanExpressionForLiterals(returnIr.expression(), literals, currentFunction);
@@ -6012,8 +6019,7 @@ public final class Tms9900CodeGenerator {
             emitExpression(call.arguments().get(2));
             pushRegister(12);
             builder.emit(
-                Asm.mov(Asm.idx(2, REG_STACK), Asm.r(12)),
-                "load CRU bit address into R12");
+                Asm.mov(Asm.idx(2, REG_STACK), Asm.r(12)), "load CRU bit address into R12");
             builder.emit(Asm.sla(12, 1), "shift left for CRU hardware");
             builder.emit(Asm.ldcr(Asm.r(REG_RESULT), count), "cru_write (runtime) count=" + count);
             popInto(12);

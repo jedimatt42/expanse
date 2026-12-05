@@ -129,6 +129,7 @@ FC-CC heap changes.
 - [ ] `examples/mouse.xfc` — FC mouse API tests (`mouse_read`, `mouse_move`, `mouse_show`, `mouse_hide`). Requires mouse hardware.
 - [ ] `examples/lvl2.xfc` — FC level-2 device I/O API tests (`lvl2_input`, `lvl2_output`, `lvl2_protect`, `lvl2_rename`, `lvl2_setdir`, `lvl2_mkdir`, `lvl2_rmdir`, `lvl2_sector_read`, `lvl2_sector_write`, `lvl2_format`).
 - [ ] `examples/list.xfc` — FC linked-list API tests (`list_init`, `list_push`, `list_pop`, `list_get`).
+- [x] Port the `../fcmd/example/gcc` SDK examples into `examples/fcapi/`, covering every supported FC API. `FcApiCoverageTest` enforces full coverage in the normal test run. See `examples/fcapi/README.md`.
 
 ### Phase 8: Possible Future Work
 
@@ -499,6 +500,69 @@ The compiler should also be able to run as a Language Server Protocol server for
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-12-04
+
+  - **Force Command API re-synced with `../fcmd`.** Added `f18a_gpu_call`
+    (ordinal 208) and the `GpuCall` pre-defined struct
+    (`func`, `status`, `arg[6]`, `result[6]`). The compiler now accepts
+    `struct GpuCall*` arguments and the `arg`/`result` arrays in semantic
+    analysis and IR lowering.
+
+    **API changes matched:**
+    - Added `VDP_PICO9918` (`0xF198`). PICO9918 is F18A-compatible but reports
+      its own type; examples now test both identities.
+    - Added `VDP_SCREENMODE_TEXT80X48` (4) and `VDP_SCREENMODE_TEXT80X60` (5).
+    - Added report-only `GFX_MODE_F18A_TEXT80X24` (14),
+      `GFX_MODE_F18A_TEXT80X48` (15), and `GFX_MODE_F18A_TEXT80X60` (16).
+    - Reduced `F18A_GPU_VECTOR` to `F18A_GPU_BLKCPY`; the catalog vectors
+      (`FONTLD`, `GETINF`, `GETIDX`, `BLOBLD`) are no longer part of the FC
+      GPU base.
+    - Added `SystemInformation.vdp_type`.
+    - Documented the new `>FC01` base magic, the `>4006` host BLKCPY entry,
+      and the compiled-routine mailbox used by `f18a_gpu_call`.
+    - Restored `void*` for `list_init` (`addr`, `ceiling`) and `tui_init`
+      (`pool`) instead of the earlier `char*` workaround. Expanse accepts
+      `void*` for object pointers, so `char` buffers and SAMS handles can be
+      passed without inventing `int*` or function-pointer mappings. Fixed
+      casts to `void*` (e.g. `(void*)0`) while keeping plain `(void)` casts an
+      error.
+
+    **Behavior notes synced:** documented `term_gets`' new `limit` semantics
+    (maximum content length; buffer needs `limit + 1` bytes), and updated the
+    mouse/TUI notes for PICO9918 40/80-column text rendering and the 48/60-row
+    character-cell height.
+
+    **Docs/examples/tests:** rewrote `docs/fc-api/f18a-gpu.md`, updated the
+    graphics, terminal, mouse, TUI, VDP, system-info, data-type, and API index
+    pages, extended `examples/fcapi/f18agpu.xfc` and `examples/fcapi/sysinfo.xfc`,
+    and adjusted API/sema tests. The example suite now references all 209
+    supported API names.
+
+### 2026-11-07
+
+  - **Force Command example suite ported to Expanse.** Added `examples/fcapi/`,
+    one self-contained Expanse program per SDK example under
+    `../fcmd/example/gcc` (47 ports plus an `f18agpu` companion). Together they
+    reference all 208 supported FC API names. `FcApiCoverageTest` reads
+    `fc_api_signatures.txt` and fails the normal test run if coverage regresses.
+
+    **Compiler fixes found while porting:**
+    - `looksLikeCast()` now accepts `(struct Name*)` / `(union Name*)` casts
+      (the old offset handling rejected them).
+    - String literals used in `case`/`default` bodies and in `switch`
+      expressions are now collected by the literal scanner, so
+      `case 1: return "text";` no longer fails with `Unknown symbol $lit$...`.
+    - Pointer-vs-integer comparisons are accepted, allowing the common
+      `if (ptr == 0)` null check.
+    - The predefined `struct ListEntry` now has its flexible `data` member, so
+      `list_get()` results can be inspected.
+    - `list_init` and `tui_init` take `char*` instead of `void*` (temporary;
+      restored to `void*` on 2026-12-04).
+
+    **Build/docs:** recursive example discovery, `FCAPI_*` output names,
+    `examples/fcapi/README.md`, coverage notes in `docs/force-command-api.md`,
+    and parser/sema/backend regression tests.
 
 ### 2026-11-06
 
@@ -1160,7 +1224,7 @@ Reason: this work validated parts of the pipeline and target constraints, but it
 
 Force Command executable images begin at `0xA000` with a 4-word header:
 
-- `0xA000`: `0xFCFC` magic
+- `0xA000`: `0xFCFD` magic
 - `0xA002`: SAMS page count
 - `0xA004`: screen-safe flag
 - `0xA006`: entry address
@@ -1396,7 +1460,7 @@ The compiler should emit one TIFILES PROGRAM file containing:
 
 ### FC Header
 
-- magic = `0xFCFC`
+- magic = `0xFCFD`
 - SAMS page count = `0` for flat bring-up or the banked-text page count for SAMS-native output
 - screen-safe flag = `0xFCFC` by default (screen-safe). Pass `--not-screen-safe` to write `0x0000` (FCMD will reset screen on return).
 - entry = compiler-emitted startup entry address in bank 0

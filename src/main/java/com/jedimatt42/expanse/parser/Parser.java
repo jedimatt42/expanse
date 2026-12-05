@@ -1014,10 +1014,9 @@ public final class Parser {
     }
     offset++;
     if (token.type() == TokenType.IDENTIFIER) {
-      return isSymbol(peek(offset), ")");
+      return isSymbol(peek(offset), ")") || isSymbol(peek(offset), "*");
     }
     if (token.lexeme().equals("struct") || token.lexeme().equals("union")) {
-      offset++;
       if (peek(offset).type() != TokenType.IDENTIFIER) {
         return false;
       }

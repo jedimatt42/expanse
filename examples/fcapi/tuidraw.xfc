@@ -1,0 +1,313 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ * I33 - TUI drawing primitives (AUTO + OBSERVE).
+ *
+ * Covers tui_init, tui_done, tui_screen_width, tui_screen_height,
+ * tui_has_color, tui_gotoxy, tui_putc, tui_puts, tui_set_color, tui_hline,
+ * tui_vline, tui_box, tui_box_title, tui_fill.
+ *
+ * Each mode is shown interactively: announce what to look for, wait, draw,
+ * wait, then return to TEXT40 for the checks.
+ *
+ * Modes:
+ *   TEXT40          - always available
+ *   TEXT80          - V9938/V9958/F18A only
+ *   F18A_TEXT80X30  - F18A only; per-character colors via tui_set_color
+ */
+
+char tui_pool[512];
+
+
+void to_text() {
+    gfx_screen(GFX_MODE_TEXT40, GFX_SPRITE_8X8, 0);
+    gfx_color(COLOR_WHITE, COLOR_BLACK, COLOR_BLACK);
+    term_cls();
+}
+
+void announce(char* mode, char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(mode);
+    term_puts(": ");
+    term_puts(what);
+    term_putc('\n');
+    fc_wait("press a key to draw, then a key again to continue");
+}
+
+void test_text40() {
+    announce("TEXT40",
+             "a text string, single character, horizontal/vertical lines, a box, a titled box, and a filled area");
+
+    term_cls();
+    tui_gotoxy(2, 1);
+    tui_puts("TUIDRAW TEXT40");
+    tui_gotoxy(2, 3);
+    tui_putc('X');
+    tui_hline(2, 5, 10);
+    tui_vline(2, 6, 5);
+    tui_box(4, 7, 20, 6);
+    tui_box_title(26, 7, 12, 6, "TITLE");
+    tui_fill(4, 15, 10, 3, '*');
+
+    fc_wait("press a key to return to TEXT40");
+    to_text();
+
+    fc_check_eq(tui_screen_width(), 40);
+    fc_check_eq(tui_screen_height(), 24);
+    fc_check_eq(tui_has_color(), 0);
+}
+
+void test_text80() {
+    int rc, w, h, color;
+
+    announce("TEXT80", "a text string, a wide box, a titled box, and a fill");
+
+    rc = gfx_screen(GFX_MODE_TEXT80, GFX_SPRITE_8X8, 0);
+    gfx_color(COLOR_WHITE, COLOR_BLACK, COLOR_BLACK);
+    w = tui_screen_width();
+    h = tui_screen_height();
+    color = tui_has_color();
+
+    term_cls();
+    tui_gotoxy(2, 1);
+    tui_puts("TUIDRAW TEXT80");
+    tui_box(2, 3, 40, 8);
+    tui_box_title(44, 3, 30, 8, "WIDE");
+    tui_fill(2, 13, 20, 3, '#');
+
+    fc_wait("press a key to return to TEXT40");
+    to_text();
+
+    fc_check_eq(rc, GFX_OK);
+    fc_check_eq(w, 80);
+    fc_check_expr(h >= 24 && h <= 26);
+    fc_check_eq(color, 0);
+}
+
+void test_f18a_text() {
+    int rc, w, h, color;
+
+    announce("F18A_TEXT80X30",
+             "text and a box in different per-character colors");
+
+    rc = gfx_screen(GFX_MODE_F18A_TEXT80X30, GFX_SPRITE_16X16, 0);
+    gfx_color(COLOR_WHITE, COLOR_BLACK, COLOR_BLACK);
+    w = tui_screen_width();
+    h = tui_screen_height();
+    color = tui_has_color();
+
+    term_cls();
+    tui_set_color(COLOR_LTRED, COLOR_BLACK);
+    tui_gotoxy(2, 1);
+    tui_puts("RED TEXT");
+    tui_set_color(COLOR_CYAN, COLOR_BLACK);
+    tui_gotoxy(2, 2);
+    tui_puts("CYAN TEXT");
+    tui_set_color(COLOR_LTYELLOW, COLOR_BLACK);
+    tui_gotoxy(2, 3);
+    tui_puts("YELLOW TEXT");
+    tui_set_color(COLOR_LTGREEN, COLOR_BLACK);
+    tui_box(2, 5, 36, 8);
+    tui_fill(4, 14, 20, 3, '=');
+
+    fc_wait("press a key to return to TEXT40");
+    to_text();
+
+    fc_check_eq(rc, GFX_OK);
+    fc_check_eq(w, 80);
+    fc_check_eq(h, 30);
+    fc_check_eq(color, 1);
+}
+
+int main(char* args) {
+    struct GfxInformation info;
+    int vdp;
+    int result;
+
+    to_text();
+    term_puts("TUIDRAW test\n");
+    fc_check_eq(gfx_get_info(&info), GFX_OK);
+    vdp = info.vdp_type;
+
+    fc_check_eq(tui_init(tui_pool, 1), -1);
+    fc_check_eq(tui_init(tui_pool, 512), 0);
+
+    test_text40();
+    if (vdp == VDP_9938 || vdp == VDP_9958 || (vdp == VDP_F18A || vdp == VDP_PICO9918)) {
+        test_text80();
+    } else {
+        fc_skip("TEXT80 requires V9938/V9958/F18A");
+    }
+    if ((vdp == VDP_F18A || vdp == VDP_PICO9918)) {
+        test_f18a_text();
+    } else {
+        fc_skip("F18A_TEXT80X30 requires F18A");
+    }
+
+    tui_done();
+
+    to_text();
+    term_puts("[OBSERVE] TUI drawing shown as described\n");
+    result = fc_summary();
+    fc_wait("press a key to return to ForceCommand");
+    return result;
+}

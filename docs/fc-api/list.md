@@ -149,9 +149,10 @@ int main() {
 }
 ```
 
-*(Expanse does not model the flexible `data[]` array; to read the payload,
-copy from the list's own buffer using the length you obtained from
-`entry->length`, or prefer `list_pop` which copies it out for you.)*
+Expanse models the flexible member as `char data[1]`, which decays to a
+`char*` to the payload; index it as `entry->data[i]` for `i` less than
+`entry->length`. `list_pop` still copies the payload out for you when a bounded
+copy is more convenient.
 
 ## See Also
 

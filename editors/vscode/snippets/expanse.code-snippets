@@ -1039,6 +1039,11 @@
     "body": "f18a_gpu_info(${1:struct F18aGpuInfo*});",
     "description": "int f18a_gpu_info(struct F18aGpuInfo*)"
   },
+  "f18a_gpu_call": {
+    "prefix": "f18a_gpu_call",
+    "body": "f18a_gpu_call(${1:struct GpuCall*});",
+    "description": "int f18a_gpu_call(struct GpuCall*)"
+  },
   "eight_args": {
     "prefix": "eight_args",
     "body": "eight_args(${1:int}, ${2:int}, ${3:int}, ${4:int}, ${5:int}, ${6:int}, ${7:int}, ${8:int});",

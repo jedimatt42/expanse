@@ -112,6 +112,10 @@ Notes:
 - `char` is 8-bit unsigned for storage, promoted to `int` in expressions
 - `bool` is represented as `0` or `1`
 - pointers are native 16-bit CPU addresses in version 1
+- `void*` is a generic object pointer. Any object pointer, array, or handle is
+  assignable to it; cast it to a typed pointer before dereferencing or indexing.
+  Arithmetic on `void*` is byte-wise. It is not a function pointer; use
+  `funcptr<...>` for callbacks.
 - `handle` is a 32-bit SAMS heap descriptor `{offset:12, pad:4} + {page_id:16}` (2 words). Dereferencing a handle (`*h`) calls `__deref_handle` to map the handle's page into a 4K heap window and returns the resident 16-bit address. Handle-to-handle assignment copies 4 bytes. Handles are pointer-like (returns address, not value) and scalar.
 - typed heap handles use `handle<struct Name>` or `handle<union Name>`, allowing `->` member access through heap handles
 - `funcptr` is a 32-bit function pointer `{bank, address}` (2 words). A function pointer stores the SAMS bank ID and CPU address of a function. Calling through a function pointer uses the SAMS trampoline for cross-bank calls.
@@ -504,6 +508,8 @@ primary-expression =
 - pointer subtraction is not included in version 1
 - dereference requires a pointer-typed operand
 - address-of requires an lvalue
+- pointers may be compared with integer values (commonly `ptr == 0` for a null check); the comparison treats the integer as a raw 16-bit address
+- casts to `struct Name*` and `union Name*` are accepted
 
 ### Aggregates
 
@@ -569,5 +575,4 @@ primary-expression =
 - variadic functions
 - ternary (`? :`) operator
 - pointer subtraction
-- generic `void*` pointer type
 - bitfields

@@ -215,6 +215,7 @@
 205 int f18a_gpu_exec(int, int, int, int, int)
 206 int f18a_gpu_fill(int, int, int)
 207 int f18a_gpu_info(struct F18aGpuInfo*)
+208 int f18a_gpu_call(struct GpuCall*)
 
 # Test-only entry for compiler backend validation.
 # This is not a real FC API but is used to test code generation of the

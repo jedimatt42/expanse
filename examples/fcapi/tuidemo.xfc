@@ -1,0 +1,300 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+
+char tui_pool[4096];
+
+void demo_widgets() {
+    int sw = tui_screen_width();
+    int sh = tui_screen_height();
+
+    struct tui_window* win = tui_win_open(0, 0, sw, sh);
+    tui_win_set_colors(win, COLOR_CYAN, COLOR_BLACK);
+    tui_set_color(COLOR_CYAN, COLOR_BLACK);
+    tui_fill(0, 0, sw, sh, ' ');
+    tui_win_set_title(win, " Widget Demo ");
+
+    struct tui_widget* list = tui_list_create(win, 1, 1, 28, 5);
+    tui_list_add(list, "Apples");
+    tui_list_add(list, "Bananas");
+    tui_list_add(list, "Cherries");
+    tui_list_add(list, "Dates");
+    tui_list_set_selected(list, 0);
+
+    struct tui_widget* cb_log = tui_checkbox_create(win, 1, 7, "Logging");
+    struct tui_widget* cb_opt = tui_checkbox_create(win, 1, 8, "Verbose");
+    tui_checkbox_set(cb_log, 1);
+
+    struct tui_widget* tf = tui_textfield_create(win, 1, 10, 46);
+    tui_textfield_set(tf, "Hello TI-99/4A!");
+
+    struct tui_widget* pb = tui_progressbar_create(win, 1, 12, 46);
+
+    struct tui_widget* ok = tui_button_create(win, 20, 13, 10, "OK");
+    tui_widget_focus(list);
+
+    int running = 1;
+    int prog = 0;
+    struct tui_event ev;
+
+    while (running) {
+        prog = (prog + 1) % 101;
+        tui_progressbar_set(pb, prog);
+
+        if (tui_get_event(&ev)) {
+            if (ev.type == TUI_EV_WIDGET_ACTIVATED && ev.widget == ok) {
+                running = 0;
+            }
+            if (ev.type == TUI_EV_KEY && ev.key == 2) {
+                running = 0;
+            }
+        }
+    }
+
+    tui_win_close(win);
+}
+
+int demo_message() {
+    tipi_log("DM: enter msg");
+    int r = tui_message_box(" Notice ", "This is a message box.");
+    tipi_log("DM: msg returned");
+    return r;
+}
+
+int demo_confirm() {
+    return tui_confirm_box(" Question ", "Do you like the TUI library?");
+}
+
+int demo_input() {
+    char buf[80];
+    buf[0] = 0;
+    int ok = tui_input_box(" Input ", "Enter your name:", buf, 80);
+    if (ok) {
+        tui_message_box(" Hello ", buf);
+    }
+    return ok;
+}
+
+int main(char* args) {
+
+    term_cls();
+    if (tui_init(tui_pool, 4096) != 0) return 1;
+    tui_mouse_enable();
+
+    int sw = tui_screen_width();
+    int sh = tui_screen_height();
+
+    struct tui_window* menu = tui_win_open(0, 0, sw, sh);
+    tui_win_set_colors(menu, COLOR_CYAN, COLOR_BLACK);
+    tui_set_color(COLOR_CYAN, COLOR_BLACK);
+    tui_fill(0, 0, sw, sh, ' ');
+    tui_win_set_title(menu, " Main Menu ");
+
+    struct tui_widget* demo_list = tui_list_create(menu, 1, 1, 28, 6);
+    tui_list_add(demo_list, "1. Widget Controls");
+    tui_list_add(demo_list, "2. Message Box");
+    tui_list_add(demo_list, "3. Confirm Dialog");
+    tui_list_add(demo_list, "4. Input Dialog");
+    tui_list_add(demo_list, "5. Quit");
+    tui_list_set_selected(demo_list, 0);
+
+    struct tui_widget* run_btn = tui_button_create(menu, 30, 1, 8, "Run");
+    struct tui_widget* quit_btn = tui_button_create(menu, 30, 3, 8, "Quit");
+
+    struct tui_widget* auto_cb = tui_checkbox_create(menu, 1, 8, "Run after selection");
+    tui_checkbox_set(auto_cb, 1);
+
+    tui_widget_focus(demo_list);
+
+    struct tui_event ev;
+    int running = 1;
+
+    while (running) {
+        if (tui_get_event(&ev)) {
+            if (ev.type == TUI_EV_WIDGET_ACTIVATED) {
+                int sel = tui_list_get_selected(demo_list);
+                if (ev.widget == quit_btn) {
+                    running = 0;
+                } else if (ev.widget == run_btn || ev.widget == demo_list) {
+                    switch (sel) {
+                        case 0: demo_widgets(); break;
+                        case 1: demo_message(); break;
+                        case 2: demo_confirm(); break;
+                        case 3: demo_input(); break;
+                        case 4: running = 0; break;
+                    }
+                    if (tui_checkbox_get(auto_cb) && sel + 1 < 5) {
+                        tui_list_set_selected(demo_list, sel + 1);
+                    }
+                }
+            }
+            if (ev.type == TUI_EV_KEY && ev.key == 2) {
+                running = 0;
+            }
+        }
+    }
+
+    tui_win_close(menu);
+    tui_mouse_disable();
+    tui_done();
+    term_cls();
+    term_puts("TUI Demo finished.\n");
+    return 0;
+}

@@ -1,0 +1,338 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+// I2 - string utility functions.
+// Covers: str_len, str_cmp, str_cmp_icase, str_copy, str_ncopy, str_cat,
+//         str_set, str_index_of, str_last_index_of, str_startswith,
+//         str_endswith, str_to_int, str_token, str_token_next,
+//         str_token_peek.
+
+void test_len_cmp() {
+    fc_check_eq_int("str_len empty", str_len(""), 0);
+    fc_check_eq_int("str_len a", str_len("a"), 1);
+    fc_check_eq_int("str_len hello", str_len("hello"), 5);
+
+    fc_check_eq_int("str_cmp eq", str_cmp("abc", "abc"), 0);
+    fc_check("str_cmp abd", str_cmp("abc", "abd") != 0);
+    fc_check("str_cmp ab", str_cmp("abc", "ab") != 0);
+    fc_check("str_cmp ab/abc", str_cmp("ab", "abc") != 0);
+    fc_check("str_cmp xbc", str_cmp("abc", "xbc") != 0);
+    fc_check("str_cmp xbc/abc", str_cmp("xbc", "abc") != 0);
+    fc_check("str_cmp a/b", str_cmp("a", "b") != 0);
+    fc_check("str_cmp empty/a", str_cmp("", "a") != 0);
+    fc_check("str_cmp a/empty", str_cmp("a", "") != 0);
+    fc_check_eq_int("str_cmp empty/empty", str_cmp("", ""), 0);
+
+    fc_check_eq_int("str_cmp_icase eq", str_cmp_icase("Hello", "hELLo"), 0);
+    fc_check("str_cmp_icase abd", str_cmp_icase("abc", "abd") != 0);
+    fc_check("str_cmp_icase ab", str_cmp_icase("abc", "ab") != 0);
+    fc_check("str_cmp_icase xbc", str_cmp_icase("abc", "xbc") != 0);
+    fc_check_eq_int("str_cmp_icase empty", str_cmp_icase("", ""), 0);
+}
+
+void test_copy_cat() {
+    char buf[16];
+    char src[7] = "abcdef";
+    char* r;
+
+    r = str_copy(buf, "hi");
+    fc_check("str_copy returns buf", r == buf);
+    fc_check_eq_int("str_copy value", str_cmp(buf, "hi"), 0);
+
+    r = str_cat(buf, " there");
+    fc_check("str_cat returns buf", r == buf);
+    fc_check_eq_int("str_cat value", str_cmp(buf, "hi there"), 0);
+
+    str_set(buf, 'x', 4);
+    fc_check_eq_int("str_set buf[0]", buf[0], 'x');
+    fc_check_eq_int("str_set buf[3]", buf[3], 'x');
+    buf[4] = 'z';
+    str_set(buf, 'y', 4);
+    fc_check_eq_int("str_set sentinel", buf[4], 'z');
+
+    r = str_ncopy(buf, src, 3);
+    fc_check("str_ncopy returns buf", r == buf);
+    fc_check_eq_int("str_ncopy len", str_len(buf), 3);
+    fc_check_eq_int("str_ncopy value", str_cmp(buf, "abc"), 0);
+
+    str_ncopy(buf, src, 0);
+    fc_check_eq_int("str_ncopy zero len", str_len(buf), 0);
+    fc_check_eq_int("str_ncopy zero buf[0]", buf[0], 0);
+
+    str_ncopy(buf, src, 16);
+    fc_check_eq_int("str_ncopy full", str_cmp(buf, "abcdef"), 0);
+}
+
+void test_search() {
+    fc_check_eq_int("index_of b", str_index_of("banana", 'b'), 0);
+    fc_check_eq_int("index_of a", str_index_of("banana", 'a'), 1);
+    fc_check_eq_int("index_of z", str_index_of("banana", 'z'), -1);
+    fc_check_eq_int("index_of empty", str_index_of("", 'a'), -1);
+
+    fc_check_eq_int("last_index_of 5", str_last_index_of("banana", 'a', 5), 5);
+    fc_check_eq_int("last_index_of 3", str_last_index_of("banana", 'a', 3), 3);
+    fc_check_eq_int("last_index_of z", str_last_index_of("banana", 'z', 5), -1);
+}
+
+void test_affix() {
+    fc_check_eq_int("startswith hello", str_startswith("hello world", "hello"), 1);
+    fc_check_eq_int("startswith longer", str_startswith("hello", "hello world"), 0);
+    fc_check_eq_int("startswith empty", str_startswith("hello", ""), 1);
+    fc_check_eq_int("startswith x", str_startswith("hello", "x"), 0);
+
+    fc_check_eq_int("endswith world", str_endswith("hello world", "world"), 1);
+    fc_check_eq_int("endswith longer", str_endswith("hello", "hello world"), 0);
+    fc_check_eq_int("endswith empty", str_endswith("hello", ""), 1);
+    fc_check_eq_int("endswith x", str_endswith("hello", "x"), 0);
+}
+
+void test_to_int() {
+    fc_check_eq_int("to_int 0", str_to_int("0"), 0);
+    fc_check_eq_int("to_int 42", str_to_int("42"), 42);
+    fc_check_eq_int("to_int space 42", str_to_int(" 42"), 42);
+    fc_check_eq_int("to_int -7", str_to_int("-7"), -7);
+    fc_check_eq_int("to_int +9", str_to_int("+9"), 9);
+    fc_check_eq_int("to_int 12abc", str_to_int("12abc"), 12);
+    fc_check_eq_int("to_int abc", str_to_int("abc"), 0);
+    fc_check_eq_int("to_int empty", str_to_int(""), 0);
+}
+
+void test_token() {
+    char text[17] = "alpha,beta,,gamma";
+    char trailing[6] = "only,";
+    char* t;
+
+    t = str_token(text, ',');
+    fc_check("token not null", (int)t != 0);
+    fc_check_eq_int("token alpha", str_cmp(t, "alpha"), 0);
+
+    t = str_token((char*)0, ',');
+    fc_check_eq_int("token beta", str_cmp(t, "beta"), 0);
+
+    t = str_token((char*)0, ',');
+    fc_check_eq_int("token gamma", str_cmp(t, "gamma"), 0);
+
+    t = str_token((char*)0, ',');
+    fc_check("token end", (int)t == 0);
+
+    t = str_token(trailing, ',');
+    fc_check_eq_int("token trailing", str_cmp(t, "only"), 0);
+    t = str_token((char*)0, ',');
+    fc_check("token trailing end", (int)t == 0);
+}
+
+void test_token_peek() {
+    char text[14] = "one two three";
+    char* t;
+    char* p;
+
+    t = str_token(text, ' ');
+    fc_check_eq_int("peek first", str_cmp(t, "one"), 0);
+
+    p = str_token_peek((char*)0, ' ');
+    fc_check_eq_int("peek two", str_cmp(p, "two"), 0);
+
+    p = str_token_peek((char*)0, ' ');
+    fc_check_eq_int("peek two again", str_cmp(p, "two"), 0);
+
+    t = str_token((char*)0, ' ');
+    fc_check_eq_int("peek take two", str_cmp(t, "two"), 0);
+    t = str_token((char*)0, ' ');
+    fc_check_eq_int("peek take three", str_cmp(t, "three"), 0);
+    t = str_token((char*)0, ' ');
+    fc_check("peek end", (int)t == 0);
+}
+
+void test_token_next() {
+    char src[9] = "a;bb;ccc";
+    char dst[16];
+    char* next;
+
+    next = str_token_next(dst, src, ';');
+    fc_check_eq_int("token_next a", str_cmp(dst, "a"), 0);
+    fc_check("token_next more", (int)next != 0);
+
+    next = str_token_next(dst, next, ';');
+    fc_check_eq_int("token_next bb", str_cmp(dst, "bb"), 0);
+
+    next = str_token_next(dst, next, ';');
+    fc_check_eq_int("token_next ccc", str_cmp(dst, "ccc"), 0);
+    fc_check("token_next end", (int)next == 0);
+
+    dst[0] = 'x';
+    next = str_token_next(dst, (char*)0, ';');
+    fc_check_eq_int("token_next null clears", dst[0], 0);
+    fc_check("token_next null returns null", (int)next == 0);
+}
+
+int main(char* args) {
+    term_puts("STRTEST test\n");
+
+    test_len_cmp();
+    test_copy_cat();
+    test_search();
+    test_affix();
+    test_to_int();
+    test_token();
+    test_token_peek();
+    test_token_next();
+
+    return fc_summary();
+}

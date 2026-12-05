@@ -1,0 +1,239 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+// Scratch file demo, ported from example/gcc/scratch.
+// /c creates SCRATCH/FD with 10 records; /s <n> scratches record n.
+
+void createFile() {
+    char file[11] = "SCRATCH/FD";
+    char destination[256];
+    char data[42];
+    char tmp[8];
+    struct PAB pab;
+    struct DeviceServiceRoutine* dest_dsr;
+    int ferr;
+    int i;
+
+    term_puts("create fixed file SCRATCH/FD with 10 records\n");
+    path_parse(file, &dest_dsr, destination, PR_REQUIRED);
+    ferr = dsr_open(dest_dsr, &pab, destination, DSR_TYPE_OUTPUT | DSR_TYPE_RELATIVE, 42);
+    if (ferr) {
+        term_puts("error\n");
+        return;
+    }
+
+    str_set(data, ' ', 42);
+    for (i = 0; i < 10; i++) {
+        pab.RecordNumber = i;
+        str_copy(tmp, str_from_uint(i));
+        str_copy(data, tmp);
+        dsr_write(dest_dsr, &pab, data, 42);
+    }
+
+    dsr_close(dest_dsr, &pab);
+}
+
+void scratchRecord(int recno) {
+    char file[11] = "SCRATCH/FD";
+    char destination[256];
+    struct PAB pab;
+    struct DeviceServiceRoutine* dest_dsr;
+    int ferr;
+
+    term_puts("scratching record ");
+    term_puts(str_from_uint(recno));
+    term_puts("\n");
+
+    path_parse(file, &dest_dsr, destination, PR_REQUIRED);
+    ferr = dsr_open(dest_dsr, &pab, destination, DSR_TYPE_RELATIVE, 42);
+    if (ferr) {
+        term_puts("error\n");
+        return;
+    }
+
+    ferr = dsr_scratch(dest_dsr, &pab, recno);
+    if (ferr) {
+        term_puts("error ");
+        term_puts(str_from_uint(ferr));
+        term_puts("\n");
+    }
+
+    dsr_close(dest_dsr, &pab);
+}
+
+int main(char* args) {
+    char tmp[256];
+    char* cursor;
+    int recno;
+
+    cursor = str_token_next(tmp, args, ' ');
+
+    if (str_cmp_icase(tmp, "/c") == 0) {
+        createFile();
+    } else if (str_cmp_icase(tmp, "/s") == 0) {
+        recno = str_to_int(cursor);
+        scratchRecord(recno);
+    } else {
+        term_puts("/c to create test file\n");
+        term_puts("/s <recno> to scratch given record\n");
+    }
+
+    return 0;
+}

@@ -1,47 +1,49 @@
 # F18A GPU API (`f18a_gpu_`)
 
-The F18A firmware ships a small set of routines in the GPU's private 2 KB
-GRAM at `>4000`. Force Command wraps the block-copy and dispatcher calls in a
-public API so programs can move and fill VRAM on the GPU without programming
-it directly.
+Force Command owns the F18A GPU's private 2 KB GRAM. It uploads its own small
+base image at `>4000` and does not depend on the F18A's resident preload: 1.C
+does not provide one, and 1.9's catalog routines are not used.
 
-All four functions return `GFX_OK` (0) on success or a negative `GFX_ERR_*`
+The base image provides one built-in routine, `BLKCPY`, plus a mailbox for
+calling executables' own compiled GPU routines. The public API exposes block
+copy/fill, base information, and the compiled-routine dispatcher.
+
+All five functions return `GFX_OK` (0) on success or a negative `GFX_ERR_*`
 status code. They report `GFX_ERR_UNSUPPORTED` when the active VDP is not an
-F18A and `GFX_ERR_WRONG_MODE` unless the current mode is Force Command's
-managed 80x30 text mode (`GFX_MODE_F18A_TEXT80X30`) -- the mode that leaves the
-F18A unlocked and initialized.
+F18A-compatible device and `GFX_ERR_WRONG_MODE` unless the current mode is an
+F18A/PICO9918 text layout that leaves the GPU base installed -- the shell's
+40x30 default and the 80x24/30/48/60 attribute text modes.
 
-`gfx_get_info()` reports `GFX_CAP_F18A_GPU` in that mode, which is the
-supported way to detect the public GPU block-copy API before calling it.
+`gfx_get_info()` reports `GFX_CAP_F18A_GPU` in those modes, which is the
+supported way to detect the public GPU API before calling it.
 
 ## GPU Routine Vectors
 
-The built-in vectors live in a table in GPU GRAM:
+Only one built-in vector is defined:
 
 | Constant | Value | Routine | Purpose |
 | -------- | ----- | ------- | ------- |
 | `F18A_GPU_BLKCPY` | 0 | `BLKCPY` | Block copy or block fill. |
-| `F18A_GPU_FONTLD` | 1 | `FONTLD` | Load a font from the F18A flash catalog. |
-| `F18A_GPU_GETINF` | 2 | `GETINF` | Return catalog version, free memory, and vector addresses. |
-| `F18A_GPU_GETIDX` | 3 | `GETIDX` | Return a catalog index entry. |
-| `F18A_GPU_BLOBLD` | 4 | `BLOBLD` | Load a catalog data blob. |
 
-`f18a_gpu_exec()` accepts only these vector indices through the public API.
-The catalog operations still need extra parameter-block fields and a 10-byte
-name buffer that the public interface does not expose.
+The former catalog vectors (`FONTLD`, `GETINF`, `GETIDX`, `BLOBLD`) are not
+part of Force Command's GPU base and are no longer defined.
 
-## The GPU-Routine Parameter Block
+`f18a_gpu_exec()` accepts only `F18A_GPU_BLKCPY`; every other vector returns
+`GFX_ERR_UNSUPPORTED`.
 
-Force Command stages a parameter block in normal VRAM at `>3F00`:
+## The `BLKCPY` Parameter Block
+
+Force Command stages `BLKCPY` arguments in normal VRAM at `>3F00`:
 
 | Address | Contents |
 | ------- | -------- |
-| `>3F00` | vector index (high byte) |
-| `>3F01` | routine-specific flags |
+| `>3F01` | flags; 0 = copy, nonzero = fill |
 | `>3F02-03` | source address |
 | `>3F04-05` | destination address |
 | `>3F06-07` | byte count |
-| `>3F10` | scratch byte used by the block-fill helper |
+| `>3F0E` | done: `0` busy, `>FF` done |
+| `>3F0F` | status: `0` OK |
+| `>3F10` | fill byte / scratch |
 
 `BLKCPY` copies `len` bytes from `src` to `dst`. When `flags` is zero the
 source address increments and the data is copied. When `flags` is nonzero the
@@ -56,10 +58,10 @@ struct yourself:
 
 ```c
 struct F18aGpuInfo {
-  int version;              // catalog format version
+  int version;              // base magic, >FC01
   int free_addr;            // (unsigned) first free GPU GRAM address
-  int vector_table;         // (unsigned) built-in vector table address
-  int user_vector_table;    // (unsigned) user vector table address
+  int vector_table;         // (unsigned) host BLKCPY entry
+  int user_vector_table;    // (unsigned) active app entry, or 0
 };
 ```
 
@@ -67,6 +69,27 @@ struct F18aGpuInfo {
 
 The `unsigned int` fields are stored as 16-bit Expanse `int` values. Use them
 where a GPU/VRAM address is expected; values live in the 16-bit address space.
+`free_addr` starts at `>403C`. `user_vector_table` is nonzero only while an
+executable with a compiled GPU blob is active; an Expanse executable has no GPU
+blob, so it reads as 0.
+
+## The `GpuCall` Structure
+
+`struct GpuCall` is the argument/result block for `f18a_gpu_call`:
+
+```c
+struct GpuCall {
+  char func;                // function ID written to >3F01
+  char status;              // GPU status byte read from >3F0F
+  int  arg[6];              // arguments written to >3F02-0D
+  int  result[6];           // results read from >3F20-2F
+};
+```
+
+**Size:** 26 bytes, **Alignment:** 2
+
+The `unsigned char` fields are Expanse `char`; the `unsigned int` arrays are
+16-bit `int` arrays.
 
 ## Function Reference
 
@@ -88,7 +111,7 @@ routine.
 | `len` | `int` | (unsigned) byte count; must be > 0. |
 
 **Returns:** `GFX_OK`, `GFX_ERR_UNSUPPORTED` (no F18A),
-`GFX_ERR_WRONG_MODE` (not the managed 80x30 text mode), or `GFX_ERR_RANGE`.
+`GFX_ERR_WRONG_MODE` (not a GPU-capable text mode), or `GFX_ERR_RANGE`.
 
 **Details:** both ranges must lie entirely inside the normal 16 KB VRAM range
 (`>0000`..`>3FFF`); zero-length and ranges that cross `>3FFF` are rejected.
@@ -124,27 +147,23 @@ Fills `len` bytes of VRAM with one byte value using `BLKCPY` fill mode.
 int f18a_gpu_exec(int vector, int flags, int src, int dst, int len)
 ```
 
-Stages the standard parameter block and runs a built-in GPU vector.
+Stages the standard `BLKCPY` parameter block and runs it.
 
 **Parameters:**
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `vector` | `int` | One of the `F18A_GPU_*` vector constants (0..4). |
-| `flags` | `int` | Routine-specific flags; for `BLKCPY`, 0 = copy and nonzero = fill. |
+| `vector` | `int` | Must be `F18A_GPU_BLKCPY` (0). |
+| `flags` | `int` | 0 = copy, nonzero = fill. |
 | `src` | `int` | (unsigned) source VRAM address. |
 | `dst` | `int` | (unsigned) destination VRAM address. |
 | `len` | `int` | (unsigned) byte count. |
 
-**Returns:** `GFX_OK`, `GFX_ERR_INVALID` (vector outside 0..4),
-`GFX_ERR_UNSUPPORTED`, `GFX_ERR_WRONG_MODE`, or `GFX_ERR_RANGE`.
+**Returns:** `GFX_OK`, `GFX_ERR_UNSUPPORTED` (vector other than
+`F18A_GPU_BLKCPY`, or no F18A), `GFX_ERR_WRONG_MODE`, or `GFX_ERR_RANGE`.
 
-**Details:** for `F18A_GPU_BLKCPY` the source and destination ranges are
-validated exactly as in `f18a_gpu_copy()`; other vectors are passed through.
-This call is primarily useful for `BLKCPY` and the by-index forms of `FONTLD`,
-`GETINF`, and `GETIDX`. The simple interface does not provide the extra
-parameter-block fields or the 10-byte name buffer needed by some catalog
-operations -- use `f18a_gpu_info()` for the common `GETINF` case.
+**Details:** the source and destination ranges are validated exactly as in
+`f18a_gpu_copy()`.
 
 ---
 
@@ -154,9 +173,8 @@ operations -- use `f18a_gpu_info()` for the common `GETINF` case.
 int f18a_gpu_info(struct F18aGpuInfo* info)
 ```
 
-Runs `GETINF` and fills the caller's structure with the catalog version, first
-free GPU GRAM address, built-in vector table address, and user vector table
-address.
+Fills the caller's structure with the GPU base magic, first free GPU GRAM
+address, host `BLKCPY` entry, and current executable's app entry.
 
 **Parameters:**
 
@@ -167,18 +185,50 @@ address.
 **Returns:** `GFX_OK`, `GFX_ERR_INVALID` (null `info`), `GFX_ERR_UNSUPPORTED`,
 or `GFX_ERR_WRONG_MODE`.
 
+---
+
+### `f18a_gpu_call`
+
+```c
+int f18a_gpu_call(struct GpuCall* call)
+```
+
+Runs the current executable's compiled GPU routine.
+
+**Parameters:**
+
+| Parameter | Type | Description |
+| --------- | ---- | ----------- |
+| `call` | `struct GpuCall*` | Function ID, arguments, and result buffer. |
+
+**Returns:** `GFX_OK`, `GFX_ERR_INVALID` (null `call`), `GFX_ERR_UNSUPPORTED`
+(no active app entry, or no F18A), `GFX_ERR_WRONG_MODE`, or `GFX_ERR_BUSY`
+(the GPU did not report completion before the timeout). If the GPU routine
+writes a nonzero status byte, that status is returned instead of `GFX_OK`.
+
+**Details:** writes `func` to `>3F01`, `arg[0..5]` to `>3F02-0D`, the blob base
+to `>3F1E`, clears done/status, unlocks the F18A, triggers the current app
+entry, polls `>3F0E`, then reads `>3F0F` into `status` and the return block
+into `result[0..5]`.
+
 ## Gotchas
 
-- The public GPU calls work only in Force Command's managed 80x30 text mode.
-  Other modes -- including F18A-enhanced graphics modes -- return
-  `GFX_ERR_WRONG_MODE` even though the chip has the built-in routines.
+- The public GPU calls work only in Force Command's F18A/PICO9918 text
+  layouts that install the GPU base (the 40x30 default and the 80x24/30/48/60
+  attribute modes). Other modes -- including F18A-enhanced graphics modes --
+  return `GFX_ERR_WRONG_MODE` even though the chip retains the base image.
 - GPU routines address only the normal 16 KB of VRAM. `>4000` and above is
   GPU GRAM, not accessible through `f18a_gpu_copy()`/`f18a_gpu_fill()`.
-- The calls are synchronous: Force Command triggers the dispatcher and polls
-  for GPU idle before returning, so they consume CPU time proportional to the
+- The calls are synchronous: Force Command triggers the GPU and polls for
+  completion before returning, so they consume CPU time proportional to the
   byte count.
 - There is no clipping or wrap-around: a copy/fill range that would run past
   `>3FFF` is rejected rather than truncated.
+- `f18a_gpu_call` needs an executable with a compiled GPU blob. Expanse does
+  not emit GPU blobs, so from an Expanse program `user_vector_table` is 0 and
+  `f18a_gpu_call` returns `GFX_ERR_UNSUPPORTED`.
+- PICO9918 reports `VDP_PICO9918` but is F18A-compatible; test for either
+  `VDP_F18A` or `VDP_PICO9918` before using the GPU API.
 
 ## See Also
 

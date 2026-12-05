@@ -1,0 +1,355 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+// I16 - level-2 direct file I/O.
+// Covers: path_to_iocode, lvl2_setdir, lvl2_input, lvl2_input_cpu,
+//         lvl2_output, lvl2_output_cpu, and the AddInfo fields.
+
+struct AddInfo* addInfo;
+
+void vdp_memread(int addr, char* buf, int len) {
+    vdp_set_address(addr);
+    vdp_read_bytes(len, buf);
+}
+
+void test_iocode() {
+    fc_check_eq_int("iocode TIPI", path_to_iocode("TIPI."), 0x0010);
+    fc_check_eq_int("iocode DSK", path_to_iocode("DSK."), 0x0010);
+    fc_check_eq_int("iocode DSK1", path_to_iocode("DSK1."), 0x0110);
+    fc_check_eq_int("iocode DSK2", path_to_iocode("DSK2."), 0x0210);
+    fc_check_eq_int("iocode RD", path_to_iocode("RD."), 0x0710);
+    fc_check_eq_int("iocode WDS1", path_to_iocode("WDS1."), 0x0120);
+    fc_check_eq_int("iocode SCS1", path_to_iocode("SCS1."), 0x0120);
+    fc_check_eq_int("iocode IDE1", path_to_iocode("IDE1."), 0x0180);
+    fc_check_eq_int("iocode HDX1", path_to_iocode("HDX1."), 0x0190);
+}
+
+void delete_file(struct DeviceServiceRoutine* dsr, char* fullpath) {
+    struct PAB pab;
+    str_set((char*)&pab, 0, sizeof(struct PAB));
+    pab.pName = fullpath;
+    dsr_delete(dsr, &pab);
+}
+
+void fill_record(char* rec, char c) {
+    str_set(rec, c, 128);
+}
+
+int bytes_equal(char* a, char* b, int n) {
+    int i;
+    for (i = 0; i < n; i++) {
+        if (a[i] != b[i]) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+int check_sector(char* buf, char first, char second) {
+    int i;
+    for (i = 0; i < 128; i++) {
+        if (buf[i] != first) {
+            return 0;
+        }
+    }
+    for (i = 128; i < 256; i++) {
+        if (buf[i] != second) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+void test_direct_io() {
+    struct SystemInformation si;
+    struct DeviceServiceRoutine* dsr;
+    struct PAB pab;
+    char empty[1] = "";
+    char path[256];
+    char fsrc[256];
+    char fdst[256];
+    char srcname[16];
+    char dstname[16];
+    char rec[128];
+    char expect[128];
+    char cpu_buf[256];
+    char vbuf[256];
+    int iocode;
+    int crubase;
+    int r;
+    int i;
+    int opened;
+
+    sys_info(&si);
+    dsr = si.currentDsr;
+    if ((int)dsr == 0) {
+        fc_skip("no current device");
+        return;
+    }
+
+    path_parse(empty, &dsr, path, PR_OPTIONAL);
+    if ((int)dsr == 0) {
+        fc_skip("no usable current device");
+        return;
+    }
+    if (str_len(path) == 0 || path[str_len(path) - 1] != '.') {
+        str_cat(path, ".");
+    }
+
+    iocode = path_to_iocode(path);
+    crubase = dsr->crubase;
+
+    fc_check_eq_int("setdir", lvl2_setdir(crubase, iocode, path), 0);
+
+    str_copy(fsrc, path);
+    str_cat(fsrc, "ZZLVL2S");
+    str_copy(fdst, path);
+    str_cat(fdst, "ZZLVL2D");
+    str_copy(srcname, "ZZLVL2S");
+    str_copy(dstname, "ZZLVL2D");
+
+    delete_file(dsr, fsrc);
+    delete_file(dsr, fdst);
+
+    r = dsr_open(dsr, &pab, fsrc, DSR_TYPE_OUTPUT, 128);
+    if (r != 0) {
+        fc_skip("could not create scratch file (device not writable?)");
+        return;
+    }
+    fc_check_eq_int("create source", r, 0);
+    for (i = 0; i < 4; i++) {
+        fill_record(rec, 'A' + i);
+        fc_check_eq_int("fill source", dsr_write(dsr, &pab, rec, 128), 0);
+    }
+    fc_check_eq_int("close source", dsr_close(dsr, &pab), 0);
+
+    r = lvl2_input(crubase, iocode, srcname, 0, addInfo);
+    if (r != 0) {
+        fc_skip("device does not support level-2 direct I/O");
+        delete_file(dsr, fsrc);
+        return;
+    }
+    fc_check_eq_int("lvl2_input info", r, 0);
+    fc_check("rec_length positive", addInfo->rec_length > 0);
+    fc_check("records positive", addInfo->records > 0);
+
+    term_puts("AddInfo rec_length=");
+    term_puts(str_from_uint(addInfo->rec_length));
+    term_puts(" records=");
+    term_puts(str_from_uint(addInfo->records));
+    term_putc('\n');
+
+    r = lvl2_output(crubase, iocode, dstname, 0, addInfo);
+    fc_check_eq_int("lvl2_output create", r, 0);
+    if (r != 0) {
+        delete_file(dsr, fsrc);
+        return;
+    }
+
+    addInfo->first_sector = 0;
+    r = lvl2_input(crubase, iocode, srcname, 1, addInfo);
+    fc_check_eq_int("lvl2_input sector 0", r, 0);
+    if (r == 0) {
+        vdp_memread(si.vdp_io_buf, vbuf, 256);
+        fc_check("sector 0 VDP content", check_sector(vbuf, 'A', 'B'));
+        addInfo->first_sector = 0;
+        fc_check_eq_int("lvl2_output sector 0", lvl2_output(crubase, iocode, dstname, 1, addInfo), 0);
+    }
+
+    addInfo->first_sector = 1;
+    addInfo->buffer = (int)cpu_buf;
+    r = lvl2_input_cpu(crubase, iocode, srcname, 1, addInfo);
+    fc_check_eq_int("lvl2_input_cpu sector 1", r, 0);
+    if (r == 0) {
+        fc_check("sector 1 CPU content", check_sector(cpu_buf, 'C', 'D'));
+        addInfo->first_sector = 1;
+        addInfo->buffer = (int)cpu_buf;
+        fc_check_eq_int("lvl2_output_cpu sector 1", lvl2_output_cpu(crubase, iocode, dstname, 1, addInfo), 0);
+    }
+
+    r = dsr_open(dsr, &pab, fdst, DSR_TYPE_INPUT, 128);
+    fc_check_eq_int("open destination", r, 0);
+    opened = (r == 0);
+    if (opened) {
+        for (i = 0; i < 4; i++) {
+            fill_record(expect, 'A' + i);
+            r = dsr_read_cpu(dsr, &pab, 0, rec);
+            fc_check_eq_int("read destination", r, 0);
+            if (r == 0) {
+                fc_check("destination record content", bytes_equal(rec, expect, 128));
+            }
+        }
+        dsr_close(dsr, &pab);
+    }
+
+    delete_file(dsr, fsrc);
+    delete_file(dsr, fdst);
+}
+
+int main(char* args) {
+    term_puts("LVL2FILE test\n");
+
+    addInfo = (struct AddInfo*)0x8320;
+
+    test_iocode();
+    test_direct_io();
+
+    return fc_summary();
+}

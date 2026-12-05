@@ -42,10 +42,11 @@ struct SystemInformation {
     struct DeviceServiceRoutine* currentDsr;   // currently selected DSR
     char*                        currentPath;  // current file path string
     int                          vdp_io_buf;   // (unsigned) VDP I/O buffer address
+    int                          vdp_type;     // VDP_F18A, VDP_PICO9918, etc.
 };
 ```
 
-**Size:** 8 bytes, **Alignment:** 2
+**Size:** 10 bytes, **Alignment:** 2
 
 **Used by:** `sys_info`
 
@@ -294,7 +295,7 @@ Current display state returned by `gfx_get_info()`.
 ```c
 struct GfxInformation {
     int isPal;               // 1 = PAL (50Hz) console
-    int vdp_type;            // VDP_F18A | VDP_9938 | VDP_9958 | VDP_9918
+    int vdp_type;            // VDP_F18A | VDP_PICO9918 | VDP_9938 | VDP_9958 | VDP_9918
     int mode;                // active GFX_MODE_*
     int width;               // logical drawing width (0..width-1 valid x)
     int height;              // logical drawing height (0..height-1 valid y)
@@ -364,14 +365,14 @@ struct GfxCopy {
 
 ## 17. `struct F18aGpuInfo`
 
-F18A built-in GPU routine information returned by `f18a_gpu_info()`.
+ForceCommand GPU base information returned by `f18a_gpu_info()`.
 
 ```c
 struct F18aGpuInfo {
-    int version;              // catalog format version
+    int version;              // base magic, >FC01
     int free_addr;            // (unsigned) first free GPU GRAM address
-    int vector_table;         // (unsigned) built-in vector table address
-    int user_vector_table;    // (unsigned) user vector table address
+    int vector_table;         // (unsigned) host BLKCPY entry
+    int user_vector_table;    // (unsigned) active app entry, or 0
 };
 ```
 
@@ -383,7 +384,30 @@ The `unsigned int` fields are represented as 16-bit Expanse `int` values.
 
 ---
 
-## 18. `struct tui_widget`
+## 18. `struct GpuCall`
+
+Argument and result block for `f18a_gpu_call()`.
+
+```c
+struct GpuCall {
+    char func;                // function ID written to >3F01
+    char status;              // GPU status byte read from >3F0F
+    int  arg[6];              // arguments written to >3F02-0D
+    int  result[6];           // results read from >3F20-2F
+};
+```
+
+**Size:** 26 bytes, **Alignment:** 2
+
+The original C definition uses `unsigned char` for `func`/`status` and
+`unsigned int` for the arrays; both are represented by their 16-bit/8-bit
+Expanse equivalents.
+
+**Used by:** `f18a_gpu_call`
+
+---
+
+## 19. `struct tui_widget`
 
 Base record for all TUI widgets (buttons, labels, lists, text fields,
 checkboxes, progress bars).
@@ -404,7 +428,7 @@ struct tui_widget {
 
 ---
 
-## 19. `struct tui_window`
+## 20. `struct tui_window`
 
 A TUI window (also used for pop-up menus).
 
@@ -427,7 +451,7 @@ struct tui_window {
 
 ---
 
-## 20. `struct tui_event`
+## 21. `struct tui_event`
 
 A queued mouse/keyboard event.
 

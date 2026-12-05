@@ -88,7 +88,7 @@ position and collects one line of text into `buf`.
 | Parameter   | Type    | Description                                                                                                                                                             |
 | ----------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `buf`       | `char*` | In/out CPU buffer. Must contain a valid **NUL-terminated string** on entry -- its current contents are displayed and become editable. The edited text is written back in place. |
-| `maxlen`    | `int`   | Total size of `buf` in bytes. The editable length is `maxlen - 1`; the cursor is clamped and the program honks if you push past the end.                                 |
+| `maxlen`    | `int`   | Maximum content length; must be positive. `buf` must have room for `maxlen + 1` bytes. The cursor is clamped and the program honks if you push past the end.             |
 | `backspace` | `int`   | Non-zero: LEFT arrow *deletes* the character to the left of the cursor (backspace behavior). Zero: LEFT arrow only moves the cursor. Only meaningful in insert mode.      |
 
 **Returns:** nothing; the result is in `buf`.
@@ -109,9 +109,13 @@ position and collects one line of text into `buf`.
 Important behaviors:
 
 - The existing contents of `buf` are echoed starting at the current cursor
-  position; editing resumes at the **end** of the existing text.
+  position; editing resumes at the **end** of the existing text, clamped to
+  `maxlen - 1`. Initial text beyond `maxlen` is truncated.
+- `buf[maxlen]` is set to NUL on entry, so the buffer must have room for
+  `maxlen + 1` bytes.
+- A non-positive `maxlen` returns immediately without reading input.
 - Only characters in the range 32..126 are accepted; anything else is ignored.
-- `term_gets` does **not** write a trailing NUL on the ENTER-exit path; it
+- `term_gets` does **not** write a new trailing NUL on the ENTER-exit path; it
   relies on the terminator already present in the buffer. Initialize `buf`
   before calling (e.g. `str_set(buf, 0, size)` or a pre-terminated string).
 - No newline is echoed after ENTER -- the caller normally emits its own

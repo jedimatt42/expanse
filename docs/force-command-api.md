@@ -57,7 +57,7 @@ fc-api/list
 | ---- | ------ |-----------| -------- |
 | [Terminal](fc-api/terminal.md) | `term_` | 11 | Text screen output with ANSI/VT52 emulation, keyboard scan, colors, line input. |
 | [Graphics](fc-api/gfx.md) | `gfx_` | 24 | Unified display modes, pixel/shape drawing, tiles, sprites, palette. |
-| [F18A GPU](fc-api/f18a-gpu.md) | `f18a_gpu_` | 4 | Built-in F18A GPU block copy/fill and routine dispatch. |
+| [F18A GPU](fc-api/f18a-gpu.md) | `f18a_gpu_` | 5 | F18A GPU block copy/fill, base information, and compiled-routine dispatch. |
 | [Text User Interface](fc-api/tui.md) | `tui_` | 61 | Windows, widgets, events, dialogs, menus over the text screen. |
 | [Video / VDP](fc-api/vdp.md) | `vdp_` | 10 | VDP registers, VRAM read/write, status, cursor address. |
 | [SAMS Memory](fc-api/sams.md) | `sams_` | 7 | Page mapping, page allocator, and the SAMS heap (`handle`s). |
@@ -82,6 +82,14 @@ The `hex_` helpers are documented with the string utilities they belong to,
 and `exec_cmd`/`fc_exit`, `dsr_*`/`path_*` likewise share a page with their
 domain partners.
 
+## Example Coverage
+
+`examples/fcapi/` contains Expanse ports of the Force Command SDK example
+programs. Together they reference every supported API in the table above, and
+`FcApiCoverageTest` enforces that in `./gradlew test`. See
+`examples/fcapi/README.md` for the port list and the mapping from SDK idioms to
+Expanse equivalents.
+
 ## Predefined Constants
 
 The compiler injects the constant groups below into every program; they need
@@ -94,8 +102,9 @@ values:
 | Graphics modes | `GFX_MODE_*`, `GFX_SCREEN_INTERLACED`, `GFX_SCREEN_LOAD_FONT`, `GFX_SPRITE_*` | [Graphics](fc-api/gfx.md#predefined-constants) |
 | Graphics results | `GFX_OK`, `GFX_ERR_INVALID` .. `GFX_ERR_NO_VRAM` | [Graphics](fc-api/gfx.md#predefined-constants) |
 | Graphics features | `GFX_CAP_*`, `GFX_COLOR_*` models, `GFX_OP_*`, `GFX_LINE_*`, `GFX_COLOR_DEFAULT` | [Graphics](fc-api/gfx.md#predefined-constants) |
-| F18A GPU vectors | `F18A_GPU_BLKCPY`, `F18A_GPU_FONTLD`, `F18A_GPU_GETINF`, `F18A_GPU_GETIDX`, `F18A_GPU_BLOBLD` | [F18A GPU](fc-api/f18a-gpu.md#gpu-routine-vectors) |
-| VDP identity | `VDP_F18A`, `VDP_9938`, `VDP_9958`, `VDP_9918` | [Graphics](fc-api/gfx.md#predefined-constants) |
+| F18A GPU vectors | `F18A_GPU_BLKCPY` | [F18A GPU](fc-api/f18a-gpu.md#gpu-routine-vectors) |
+| VDP identity | `VDP_F18A`, `VDP_PICO9918`, `VDP_9938`, `VDP_9958`, `VDP_9918` | [Graphics](fc-api/gfx.md#predefined-constants) |
+| VDP screen modes | `VDP_SCREENMODE_*` | [Video / VDP](fc-api/vdp.md) |
 | VDP status | `VDP_ST_INT`, `VDP_ST_5SP`, `VDP_ST_COINC`, `VDP_ST_MASK` | [Video / VDP](fc-api/vdp.md) |
 | Keyboard | `KSCAN_MODE_*`, `KSCAN_CODE` keys (below) | [Terminal](fc-api/terminal.md) |
 | File modes | `DSR_TYPE_*` | [DSR](fc-api/dsr.md) |
@@ -190,5 +199,5 @@ declared and used directly, with no definition needed in your source:
 | `struct SocketBuffer` | the `sockbuf_` family | [Socket Buffer](fc-api/sockbuf.md) |
 | `struct List`, `struct ListEntry` | the `list_` family | [List](fc-api/list.md) |
 | `struct GfxInformation`, `struct GfxSpriteStatus`, `struct GfxCopy` | `gfx_get_info`/`gfx_sprite_status`/`gfx_copy` | [Graphics](fc-api/gfx.md#the-graphics-structures) |
-| `struct F18aGpuInfo` | `f18a_gpu_info` | [F18A GPU](fc-api/f18a-gpu.md#the-f18agpuinfo-structure) |
+| `struct F18aGpuInfo`, `struct GpuCall` | `f18a_gpu_info`/`f18a_gpu_call` | [F18A GPU](fc-api/f18a-gpu.md#the-f18agpuinfo-structure) |
 | `struct tui_widget`, `struct tui_window`, `struct tui_event` | the `tui_` family | [Text UI](fc-api/tui.md#predefined-structures) |

@@ -3,6 +3,7 @@ struct SystemInformation {
     int* currentDsr;
     char* currentPath;
     int vdp_io_buf;
+    int vdp_type;
 };
 
 struct SamsInformation {
@@ -77,6 +78,7 @@ int main(char* args) {
 
     check_neq("currentPath non-null", (int)sysinfo.currentPath, 0);
     check_neq("vdp_io_buf non-zero", sysinfo.vdp_io_buf, 0);
+    check_neq("vdp_type non-zero", sysinfo.vdp_type, 0);
 
     gfx_get_info(&dispinfo);
     check_true("gfx_get_info ok", 1);

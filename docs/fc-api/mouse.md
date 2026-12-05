@@ -2,12 +2,13 @@
 
 Support for the TIPI-attached USB mouse. Position arrives as **relative pixel
 deltas**; Force Command (and your program) maintain the **absolute pointer
-position**, and on F18A hardware in 80x30 mode FC renders the pointer as two
-hardware sprites.
+position**, and on F18A/PICO9918 hardware in a supported text mode FC renders
+the pointer as two hardware sprites.
 
 Reading works wherever TIPI is present. Rendering is available **only** on an
-F18A in 80x30 text mode -- elsewhere `mouse_show`/`hide`/`move`/
-`set_pointer` are no-ops while `mouse_read` still delivers data.
+F18A/PICO9918 in a 40- or 80-column text mode -- elsewhere
+`mouse_show`/`hide`/`move`/`set_pointer` are no-ops while `mouse_read` still
+delivers data.
 
 ## Predefined Constants
 
@@ -53,8 +54,8 @@ bookkeeping -- `mouse_read` leaves them alone, `mouse_move` updates them.
 void mouse_hide()
 ```
 
-Removes the pointer sprites from the display. No-op on non-F18A/80x30
-configurations. **Parameters / returns:** none.
+Removes the pointer sprites from the display. No-op on non-F18A/PICO9918 and
+outside the supported text modes. **Parameters / returns:** none.
 
 ---
 
@@ -118,7 +119,8 @@ pattern pair to the sprite pattern table (shared region at VRAM `>300`+).
 `MP_PAGE_DOWN`/`MP_PAGE_UP`, or `MP_BUSY`; unknown values fall back to the
 arrow.
 
-**Returns:** nothing; no-op for rendering outside F18A 80x30. Call before or
+**Returns:** nothing; no-op for rendering outside F18A/PICO9918 text modes.
+Call before or
 after `mouse_show`; the change takes effect on the next frame.
 
 ---
@@ -130,8 +132,9 @@ void mouse_show(struct MouseData* md)
 ```
 
 Enables pointer rendering: loads the normal arrow art, positions the two
-cursor sprites (black outline + white fill) at the center of the screen
-(128, 96), and switches the F18A sprite extension on.
+cursor sprites (black outline + white fill) at `x = 128` and the vertical
+center of the active text mode (`y = 96` in 24/48-row modes, `y = 120`
+otherwise), and switches the F18A sprite extension on.
 
 **Parameters:** `md` the record whose `pointerx`/`pointery` should be used as
 the starting position (they are overwritten with the centered values).

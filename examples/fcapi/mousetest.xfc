@@ -1,0 +1,267 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+// I19 - TIPI mouse.
+// Covers: mouse_read, mouse_show, mouse_move, mouse_set_pointer, mouse_hide.
+
+int bounds_ok;
+int seen_buttons;
+
+void test_mouse() {
+    struct GfxInformation info;
+    struct MouseData md;
+    struct MouseData rd;
+    int last_buttons;
+    int key;
+
+    if (gfx_get_info(&info) != GFX_OK) {
+        fc_skip("no display information");
+        return;
+    }
+    if (!((info.vdp_type == VDP_F18A || info.vdp_type == VDP_PICO9918) && info.height == 30)) {
+        fc_skip("mouse requires F18A 80x30");
+        return;
+    }
+
+    str_set((char*)&rd, 0, sizeof(struct MouseData));
+    mouse_read(&rd);
+    fc_check("button high bits clear", (rd.buttons & 0xF8) == 0);
+
+    str_set((char*)&md, 0, sizeof(struct MouseData));
+    mouse_show(&md);
+    fc_check_eq_int("show center x", md.pointerx, 128);
+    fc_check_eq_int("show center y", md.pointery, 96);
+
+    term_puts("[OBSERVE] a pointer should appear in the middle of the screen\n");
+    term_puts("move the mouse and click the buttons; press a key to stop\n");
+
+    bounds_ok = 1;
+    seen_buttons = 0;
+    last_buttons = 0;
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(5);
+        mouse_move(&md);
+        if (md.pointerx < 8 || md.pointerx > 247) {
+            bounds_ok = 0;
+        }
+        if (md.pointery < 0 || md.pointery > 238) {
+            bounds_ok = 0;
+        }
+        if (md.buttons != last_buttons) {
+            term_puts("[OBSERVE] buttons = ");
+            term_puts(str_from_uint(md.buttons));
+            if (md.buttons & MB_LEFT) {
+                term_puts(" LEFT");
+            }
+            if (md.buttons & MB_RIGHT) {
+                term_puts(" RIGHT");
+            }
+            if (md.buttons & MB_MID) {
+                term_puts(" MID");
+            }
+            term_putc('\n');
+            last_buttons = md.buttons;
+        }
+        if (md.buttons) {
+            seen_buttons = seen_buttons | md.buttons;
+        }
+    }
+    fc_check("pointer stayed in bounds", bounds_ok);
+
+    fc_check("button mask valid", (seen_buttons & ~(MB_LEFT | MB_RIGHT | MB_MID)) == 0);
+
+    term_puts("final pointer: ");
+    term_puts(str_from_uint(md.pointerx));
+    term_putc(',');
+    term_puts(str_from_uint(md.pointery));
+    term_putc('\n');
+
+    term_puts("[OBSERVE] buttons observed:");
+    if (seen_buttons & MB_LEFT) {
+        term_puts(" LEFT");
+    }
+    if (seen_buttons & MB_RIGHT) {
+        term_puts(" RIGHT");
+    }
+    if (seen_buttons & MB_MID) {
+        term_puts(" MID");
+    }
+    if (seen_buttons == 0) {
+        term_puts(" (none)");
+    }
+    term_putc('\n');
+
+    mouse_set_pointer(MP_BUSY);
+    fc_observe("the pointer should change to the busy style");
+    fc_wait("press a key to continue");
+    mouse_set_pointer(MP_NORMAL);
+
+    mouse_hide();
+    fc_observe("the pointer should now be hidden");
+}
+
+int main(char* args) {
+    term_puts("MOUSETEST test\n");
+
+    test_mouse();
+
+    return fc_summary();
+}

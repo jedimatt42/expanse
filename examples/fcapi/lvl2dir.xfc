@@ -1,0 +1,295 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+// I17 - level-2 directory operations.
+// Covers: lvl2_mkdir, lvl2_rmdir, lvl2_rename, lvl2_rendir, lvl2_protect.
+
+void delete_file(struct DeviceServiceRoutine* dsr, char* fullpath) {
+    struct PAB pab;
+    str_set((char*)&pab, 0, sizeof(struct PAB));
+    pab.pName = fullpath;
+    dsr_delete(dsr, &pab);
+}
+
+void test_dirs(int crubase, int iocode) {
+    char dir1[16];
+    char dir2[16];
+    int r;
+
+    str_copy(dir1, "ZZLVL2A");
+    str_copy(dir2, "ZZLVL2B");
+
+    lvl2_rmdir(crubase, iocode, dir1);
+    lvl2_rmdir(crubase, iocode, dir2);
+
+    r = lvl2_mkdir(crubase, iocode, dir1);
+    if (r != 0) {
+        fc_skip("device does not support level-2 directory ops");
+        return;
+    }
+    fc_check_eq_int("mkdir", r, 0);
+
+    fc_check_eq_int("rendir", lvl2_rendir(crubase, iocode, dir1, dir2), 0);
+    fc_check_eq_int("mkdir again", lvl2_mkdir(crubase, iocode, dir1), 0);
+
+    fc_check_eq_int("rmdir dir1", lvl2_rmdir(crubase, iocode, dir1), 0);
+    fc_check_eq_int("rmdir dir2", lvl2_rmdir(crubase, iocode, dir2), 0);
+}
+
+void test_file_rename(int crubase, int iocode, struct DeviceServiceRoutine* dsr, char* path) {
+    struct PAB pab;
+    char file1[16];
+    char file2[16];
+    char fpath1[256];
+    char fpath2[256];
+    char rec[128];
+    int r;
+
+    str_copy(file1, "ZZLVL2F");
+    str_copy(file2, "ZZLVL2G");
+
+    str_copy(fpath1, path);
+    str_cat(fpath1, "ZZLVL2F");
+    str_copy(fpath2, path);
+    str_cat(fpath2, "ZZLVL2G");
+
+    delete_file(dsr, fpath1);
+    delete_file(dsr, fpath2);
+
+    r = dsr_open(dsr, &pab, fpath1, DSR_TYPE_OUTPUT, 128);
+    if (r != 0) {
+        fc_skip("could not create scratch file");
+        return;
+    }
+    fc_check_eq_int("create rename source", r, 0);
+    str_set(rec, 'R', 128);
+    fc_check_eq_int("write rename source", dsr_write(dsr, &pab, rec, 128), 0);
+    fc_check_eq_int("close rename source", dsr_close(dsr, &pab), 0);
+
+    r = lvl2_rename(crubase, iocode, file1, file2);
+    if (r != 0) {
+        fc_skip("device does not support level-2 file rename");
+        delete_file(dsr, fpath1);
+        return;
+    }
+    fc_check_eq_int("rename file", r, 0);
+
+    r = dsr_open(dsr, &pab, fpath2, DSR_TYPE_INPUT, 128);
+    fc_check_eq_int("renamed file opens", r, 0);
+    if (r == 0) {
+        dsr_close(dsr, &pab);
+    }
+    r = dsr_open(dsr, &pab, fpath1, DSR_TYPE_INPUT, 128);
+    fc_check("old name gone", r != 0);
+    if (r == 0) {
+        dsr_close(dsr, &pab);
+    }
+
+    r = lvl2_protect(crubase, iocode, file2, 1);
+    if (r != 0) {
+        fc_skip("device does not support level-2 protect");
+    } else {
+        fc_check_eq_int("protect", r, 0);
+        fc_check_eq_int("unprotect", lvl2_protect(crubase, iocode, file2, 0), 0);
+    }
+
+    delete_file(dsr, fpath2);
+}
+
+void test_lvl2dir() {
+    struct SystemInformation si;
+    struct DeviceServiceRoutine* dsr;
+    char empty[1] = "";
+    char path[256];
+    int iocode;
+    int crubase;
+
+    sys_info(&si);
+    dsr = si.currentDsr;
+    if ((int)dsr == 0) {
+        fc_skip("no current device");
+        return;
+    }
+
+    path_parse(empty, &dsr, path, PR_OPTIONAL);
+    if ((int)dsr == 0) {
+        fc_skip("no usable current device");
+        return;
+    }
+    if (str_len(path) == 0 || path[str_len(path) - 1] != '.') {
+        str_cat(path, ".");
+    }
+
+    iocode = path_to_iocode(path);
+    crubase = dsr->crubase;
+
+    fc_check_eq_int("setdir", lvl2_setdir(crubase, iocode, path), 0);
+
+    test_dirs(crubase, iocode);
+    test_file_rename(crubase, iocode, dsr, path);
+}
+
+int main(char* args) {
+    term_puts("LVL2DIR test\n");
+
+    test_lvl2dir();
+
+    return fc_summary();
+}

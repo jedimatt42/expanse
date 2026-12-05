@@ -1,0 +1,260 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+// I13 - SAMS page allocation and mapping.
+// Covers: sys_sams_info, sams_alloc_pages, sams_free_pages, sams_map_page,
+//         sams_read_page.
+
+int slot = 0xF000;
+
+void test_info_alloc_free() {
+    struct SamsInformation before;
+    struct SamsInformation mid;
+    struct SamsInformation after;
+    int p;
+    int top;
+
+    sys_sams_info(&before);
+    fc_check("before total >= 0", before.total_pages >= 0);
+    fc_check("before next >= 0", before.next_page >= 0);
+
+    p = sams_alloc_pages(1);
+    fc_check_eq_int("alloc next page", p, before.next_page);
+
+    sys_sams_info(&mid);
+    fc_check_eq_int("next advanced", mid.next_page, before.next_page + 1);
+
+    top = sams_free_pages(1);
+    fc_check_eq_int("free returns top", top, before.next_page);
+
+    sys_sams_info(&after);
+    fc_check_eq_int("next restored", after.next_page, before.next_page);
+}
+
+void test_read_page_invalid() {
+    fc_check_eq_int("read 0x8000 invalid", sams_read_page(0x8000), -1);
+    fc_check_eq_int("read 0x0000 invalid", sams_read_page(0x0000), -1);
+    fc_check_eq_int("read 0xF001 invalid", sams_read_page(0xF001), -1);
+}
+
+void test_map_pages() {
+    struct SamsInformation info;
+    char* mem;
+    int original;
+    int p1;
+    int p2;
+
+    mem = (char*)slot;
+    sys_sams_info(&info);
+    if (info.total_pages - info.next_page < 2) {
+        fc_skip("fewer than two free SAMS pages");
+        return;
+    }
+
+    original = sams_read_page(slot);
+    p1 = sams_alloc_pages(1);
+    p2 = sams_alloc_pages(1);
+
+    sams_map_page(p1, slot);
+    fc_check_eq_int("map p1", sams_read_page(slot), p1);
+    mem[0] = 0x11;
+    mem[1] = 0x22;
+
+    sams_map_page(p2, slot);
+    fc_check_eq_int("map p2", sams_read_page(slot), p2);
+    mem[0] = 0x33;
+    mem[1] = 0x44;
+
+    sams_map_page(p1, slot);
+    fc_check_eq_int("p1 byte 0", mem[0], 0x11);
+    fc_check_eq_int("p1 byte 1", mem[1], 0x22);
+
+    sams_map_page(p2, slot);
+    fc_check_eq_int("p2 byte 0", mem[0], 0x33);
+    fc_check_eq_int("p2 byte 1", mem[1], 0x44);
+
+    sams_map_page(original, slot);
+    fc_check_eq_int("restore mapping", sams_read_page(slot), original);
+    sams_free_pages(2);
+}
+
+int main(char* args) {
+    struct SamsInformation info;
+
+    term_puts("SAMSTEST test\n");
+
+    sys_sams_info(&info);
+    if (info.total_pages == 0) {
+        fc_skip("no SAMS detected");
+        return fc_summary();
+    }
+
+    term_puts("SAMS total=");
+    term_puts(str_from_uint(info.total_pages));
+    term_puts(" next=");
+    term_puts(str_from_uint(info.next_page));
+    term_putc('\n');
+
+    test_info_alloc_free();
+    test_read_page_invalid();
+    test_map_pages();
+
+    return fc_summary();
+}

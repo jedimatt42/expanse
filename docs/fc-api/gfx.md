@@ -32,7 +32,10 @@ The compiler pre-defines these constants (they need no declaration).
 | `GFX_MODE_YJK_YAE` | 10 | 256x212 YJK color (9958). |
 | `GFX_MODE_YJK_RGB` | 11 | 256x212 YJK color (9958). |
 | `GFX_MODE_YJK` | 12 | 256x212 YJK color (9958). |
-| `GFX_MODE_F18A_TEXT80X30` | 13 | 80x30 text with per-cell attributes and sprites. **F18A only.** |
+| `GFX_MODE_F18A_TEXT80X30` | 13 | 80x30 text with per-cell attributes and sprites. **F18A/PICO9918.** |
+| `GFX_MODE_F18A_TEXT80X24` | 14 | 80x24 text with per-cell attributes. **F18A report-only:** selected with the shell `height` command; `gfx_screen` rejects it. |
+| `GFX_MODE_F18A_TEXT80X48` | 15 | 80x48 text with per-cell attributes. **PICO9918 report-only:** selected with the shell `height` command; `gfx_screen` rejects it. |
+| `GFX_MODE_F18A_TEXT80X60` | 16 | 80x60 text with per-cell attributes. **PICO9918 report-only:** selected with the shell `height` command; `gfx_screen` rejects it. |
 
 ### Sprite mode — `gfx_screen` `sprite_mode` argument
 
@@ -69,7 +72,7 @@ The compiler pre-defines these constants (they need no declaration).
 | `GFX_COLOR_INDEXED` | 0 | TI palette index 0..15 (or 0..3 in GRAPHICS5). |
 | `GFX_COLOR_DIRECT` | 1 | Raw 8-bit value (GRAPHICS7). |
 | `GFX_COLOR_YJK` | 2 | 12-bit packed RGB via `GFX_RGB(r,g,b)`; each component 0..15. |
-| `GFX_COLOR_ATTRIBUTES` | 3 | Per-cell attribute byte (F18A TEXT80X30). |
+| `GFX_COLOR_ATTRIBUTES` | 3 | Per-cell attribute byte (F18A/PICO9918 attribute text modes). |
 
 ### Drawing operations (`op` arguments)
 
@@ -108,7 +111,7 @@ AND/OR/XOR are not supported in YJK modes (`GFX_ERR_UNSUPPORTED`).
 | `GFX_CAP_SPRITE_STATUS` | 0x0400 | Collision/overflow reporting. |
 | `GFX_CAP_YJK` | 0x0800 | YJK color space. |
 | `GFX_CAP_ATTRIBUTES` | 0x1000 | Per-cell color attributes. |
-| `GFX_CAP_F18A_GPU` | 0x2000 | Built-in F18A GPU block-copy/catalog API (see [F18A GPU API](f18a-gpu.md)); reported only in the managed 80x30 text mode. |
+| `GFX_CAP_F18A_GPU` | 0x2000 | Public F18A GPU API (see [F18A GPU API](f18a-gpu.md)); reported in the F18A 40x30 default layout and the F18A/PICO9918 80x24/30/48/60 attribute text modes. |
 
 ### Colors and helpers
 
@@ -142,9 +145,17 @@ Expanse has no function-like macros, so pack colors manually:
 | Constant | Value |
 | -------- | ----- |
 | `VDP_F18A` | 0xF18A |
+| `VDP_PICO9918` | 0xF198 |
 | `VDP_9938` | 0x9938 |
 | `VDP_9958` | 0x9958 |
 | `VDP_9918` | 0x9918 |
+
+PICO9918 is F18A-compatible but reports its own type. Test for both when using
+F18A-only features (Expanse has no `VDP_IS_F18A` macro):
+
+```c
+int is_f18a = info.vdp_type == VDP_F18A || info.vdp_type == VDP_PICO9918;
+```
 
 ## The Graphics Structures
 
@@ -156,7 +167,7 @@ instances and use the results without defining them yourself:
 ```c
 struct GfxInformation {
   int isPal;               // 1 = PAL (50Hz) console
-  int vdp_type;            // VDP_F18A | VDP_9938 | VDP_9958 | VDP_9918
+  int vdp_type;            // VDP_F18A | VDP_PICO9918 | VDP_9938 | VDP_9958 | VDP_9918
   int mode;                // active GFX_MODE_*
   int width;               // logical drawing width  (0..width-1 valid x)
   int height;              // logical drawing height  (0..height-1 valid y)
@@ -608,14 +619,19 @@ buffers.
 
 **Returns:** `GFX_OK`, `GFX_ERR_INVALID` (bad `sprite_mode`), or
 `GFX_ERR_UNSUPPORTED` (mode not available on the detected VDP;
-`GFX_MODE_F18A_TEXT80X30` without 16x16 sprites; any flags set).
+`GFX_MODE_F18A_TEXT80X30` without 16x16 sprites; a report-only
+`GFX_MODE_F18A_TEXT80X24/48/60` value; any flags set).
 
 **Details:**
 
 - Runs with interrupts masked; clears the screen, resets the graphics cursor to
   (0,0), and updates what `gfx_get_info` reports.
-- On an F18A, non-TEXT80X30 modes run the chip in 9938-compatibility mode;
-  `GFX_CAP_PALETTE` is advertised in every mode when an F18A is present.
+- On an F18A/PICO9918, non-TEXT80X30 modes run the chip in 9938-compatibility
+  mode; `GFX_CAP_PALETTE` is advertised in every mode when an F18A-compatible
+  device is present.
+- The report-only `GFX_MODE_F18A_TEXT80X24/48/60` values are returned by
+  `gfx_get_info` after the shell's `height` command selects those layouts;
+  `gfx_screen` does not accept them.
 - Mode/VDP support matrix: see the mode table above.
 - Switching modes changes all VDP table addresses and the location of the
   file-system VDP staging buffers -- re-query `gfx_get_info` and avoid caching

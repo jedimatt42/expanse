@@ -4,20 +4,32 @@ set -euo pipefail
 
 example_dir="build/examples"
 target_dir="$HOME/tipi_disk/EXPANSE"
-mkdir -p $target_dir
+fcapi_target_dir="$target_dir/FCAPI"
+mkdir -p "$target_dir" "$fcapi_target_dir"
 files=()
+fcapi_files=()
 
 for file in "$example_dir"/*; do
     [ -f "$file" ] || continue
     case "$file" in
         *.bin|*.dump) continue ;;
+        */FCAPI_*) fcapi_files+=("$file") ;;
+        *) files+=("$file") ;;
     esac
-    files+=("$file")
 done
 
-if [ ${#files[@]} -eq 0 ]; then
+if [ ${#files[@]} -eq 0 ] && [ ${#fcapi_files[@]} -eq 0 ]; then
     echo "No TIFILES files found in $example_dir" >&2
     exit 1
 fi
 
-cp "${files[@]}" "$target_dir"/
+if [ ${#files[@]} -gt 0 ]; then
+    cp "${files[@]}" "$target_dir"/
+fi
+
+if [ ${#fcapi_files[@]} -gt 0 ]; then
+    for file in "${fcapi_files[@]}"; do
+        name=$(basename "$file")
+        cp "$file" "$fcapi_target_dir/${name#FCAPI_}"
+    done
+fi

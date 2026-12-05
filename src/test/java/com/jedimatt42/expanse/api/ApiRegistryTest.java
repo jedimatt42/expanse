@@ -118,6 +118,11 @@ class ApiRegistryTest {
     assertEquals(207, info.ordinal());
     assertEquals("int", info.returnType());
     assertEquals(List.of("struct F18aGpuInfo*"), info.parameterTypes());
+
+    ApiSymbol call = registry.lookup("f18a_gpu_call");
+    assertEquals(208, call.ordinal());
+    assertEquals("int", call.returnType());
+    assertEquals(List.of("struct GpuCall*"), call.parameterTypes());
   }
 
   @Test

@@ -1,0 +1,572 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ * I24 - graphics modes and capability reporting (interactive).
+ *
+ * Covers: gfx_screen, gfx_get_info, gfx_color, gfx_clear.
+ *
+ * The test starts in the safe 40-column text mode, reports which VDP was
+ * detected and which modes it supports, then walks each mode one at a time:
+ * it announces the next mode, waits for a key, enters the mode, draws something
+ * representative, and returns to TEXT40 before checking and reporting.
+ *
+ * The console keyboard scan (term_kscan) is only ever called while in a text
+ * mode; while a graphics mode is active the demonstration is shown for a fixed
+ * number of frames instead. The console KSCAN touches VDP registers and the
+ * sound-list buffers, which is not safe mid-graphics-mode.
+ */
+
+int modes[14] = {
+    GFX_MODE_GRAPHICS1,
+    GFX_MODE_TEXT40,
+    GFX_MODE_GRAPHICS2,
+    GFX_MODE_MULTICOLOR,
+    GFX_MODE_GRAPHICS3,
+    GFX_MODE_GRAPHICS4,
+    GFX_MODE_GRAPHICS5,
+    GFX_MODE_GRAPHICS6,
+    GFX_MODE_GRAPHICS7,
+    GFX_MODE_TEXT80,
+    GFX_MODE_YJK_YAE,
+    GFX_MODE_YJK_RGB,
+    GFX_MODE_YJK,
+    GFX_MODE_F18A_TEXT80X30
+};
+
+
+/* Return to the safe text mode and reset text colors so results are readable. */
+void to_text40() {
+    gfx_screen(GFX_MODE_TEXT40, GFX_SPRITE_8X8, 0);
+    gfx_color(COLOR_WHITE, COLOR_BLACK, COLOR_BLACK);
+    term_cls();
+}
+
+/* Hold a graphics-mode picture without calling the console keyboard scan. */
+void wait_frames(int frames) {
+    while (frames-- > 0) {
+        while ((vdp_status() & 0x80) == 0) {
+            /* wait for the VDP interrupt flag */
+        }
+    }
+}
+
+int is_f18a(int vdp) {
+    return vdp == VDP_F18A || vdp == VDP_PICO9918;
+}
+
+int is_yjk(int mode) {
+    return mode == GFX_MODE_YJK_YAE || mode == GFX_MODE_YJK_RGB ||
+           mode == GFX_MODE_YJK;
+}
+
+int is_text(int mode) {
+    return mode == GFX_MODE_TEXT40 || mode == GFX_MODE_TEXT80 ||
+           mode == GFX_MODE_F18A_TEXT80X30;
+}
+
+int expected_supported(int mode, int vdp) {
+    if (mode == GFX_MODE_GRAPHICS1 || mode == GFX_MODE_TEXT40 ||
+        mode == GFX_MODE_GRAPHICS2 || mode == GFX_MODE_MULTICOLOR) {
+        return vdp == VDP_9918 || vdp == VDP_9938 || vdp == VDP_9958 ||
+               is_f18a(vdp);
+    }
+    if (mode == GFX_MODE_TEXT80) {
+        return vdp == VDP_9938 || vdp == VDP_9958 || is_f18a(vdp);
+    }
+    if (mode >= GFX_MODE_GRAPHICS3 && mode <= GFX_MODE_GRAPHICS7) {
+        return vdp == VDP_9938 || vdp == VDP_9958;
+    }
+    if (is_yjk(mode)) {
+        return vdp == VDP_9958;
+    }
+    return mode == GFX_MODE_F18A_TEXT80X30 && is_f18a(vdp);
+}
+
+int expected_caps(int mode) {
+    switch (mode) {
+    case GFX_MODE_GRAPHICS1:
+        return GFX_CAP_TILES;
+    case GFX_MODE_TEXT40:
+    case GFX_MODE_TEXT80:
+        return GFX_CAP_TEXT;
+    case GFX_MODE_GRAPHICS2:
+    case GFX_MODE_MULTICOLOR:
+    case GFX_MODE_GRAPHICS3:
+        return GFX_CAP_PIXELS | GFX_CAP_LINES | GFX_CAP_CIRCLES | GFX_CAP_PAINT;
+    case GFX_MODE_GRAPHICS4:
+    case GFX_MODE_GRAPHICS5:
+        return GFX_CAP_PIXELS | GFX_CAP_LINES | GFX_CAP_CIRCLES |
+               GFX_CAP_PAINT | GFX_CAP_COPY | GFX_CAP_PAGES;
+    case GFX_MODE_GRAPHICS6:
+    case GFX_MODE_GRAPHICS7:
+        return GFX_CAP_PIXELS | GFX_CAP_LINES | GFX_CAP_CIRCLES |
+               GFX_CAP_PAINT | GFX_CAP_COPY;
+    case GFX_MODE_YJK_YAE:
+    case GFX_MODE_YJK_RGB:
+    case GFX_MODE_YJK:
+        return GFX_CAP_PIXELS | GFX_CAP_LINES | GFX_CAP_CIRCLES |
+               GFX_CAP_PAINT | GFX_CAP_COPY | GFX_CAP_YJK;
+    case GFX_MODE_F18A_TEXT80X30:
+        return GFX_CAP_TEXT | GFX_CAP_ATTRIBUTES | GFX_CAP_TILES;
+    default:
+        return 0;
+    }
+}
+
+char* mode_name(int mode) {
+    switch (mode) {
+    case GFX_MODE_GRAPHICS1:      return "GRAPHICS1";
+    case GFX_MODE_TEXT40:         return "TEXT40";
+    case GFX_MODE_GRAPHICS2:      return "GRAPHICS2";
+    case GFX_MODE_MULTICOLOR:     return "MULTICOLOR";
+    case GFX_MODE_GRAPHICS3:      return "GRAPHICS3";
+    case GFX_MODE_GRAPHICS4:      return "GRAPHICS4";
+    case GFX_MODE_GRAPHICS5:      return "GRAPHICS5";
+    case GFX_MODE_GRAPHICS6:      return "GRAPHICS6";
+    case GFX_MODE_GRAPHICS7:      return "GRAPHICS7";
+    case GFX_MODE_TEXT80:         return "TEXT80";
+    case GFX_MODE_YJK_YAE:        return "YJK_YAE";
+    case GFX_MODE_YJK_RGB:        return "YJK_RGB";
+    case GFX_MODE_YJK:            return "YJK";
+    case GFX_MODE_F18A_TEXT80X30: return "F18A_TEXT80X30";
+    default:                      return "?";
+    }
+}
+
+int sprite_for(int mode) {
+    if (mode == GFX_MODE_F18A_TEXT80X30) {
+        return GFX_SPRITE_16X16;
+    }
+    return GFX_SPRITE_8X8;
+}
+
+int pick_color(int mode, struct GfxInformation* info) {
+    if (is_yjk(mode)) {
+        return 0x0F60;
+    }
+    if (info->colors >= 16) {
+        return COLOR_LTYELLOW;
+    }
+    if (info->colors >= 4) {
+        return 2;
+    }
+    if (info->colors > 1) {
+        return info->colors - 1;
+    }
+    return 0;
+}
+
+void show_demo(int mode, struct GfxInformation* info) {
+    int color = pick_color(mode, info);
+
+    if (is_text(mode)) {
+        term_puts("This is ");
+        term_puts(mode_name(mode));
+        term_puts(" mode.\n");
+        term_puts("Pack my box with five dozen liquor jugs.\n");
+        return;
+    }
+
+    if (mode == GFX_MODE_GRAPHICS1) {
+        char tile[8];
+        tile[0] = 0xff;
+        tile[1] = 0x81;
+        tile[2] = 0xbd;
+        tile[3] = 0xa5;
+        tile[4] = 0xa5;
+        tile[5] = 0xbd;
+        tile[6] = 0x81;
+        tile[7] = 0xff;
+
+        int i;
+        gfx_color(COLOR_CYAN, COLOR_BLACK, COLOR_BLACK);
+        gfx_pattern_define(1, tile, 8);
+        for (i = 0; i < 6; i++) {
+            gfx_tile(13 + i, 10, 1, COLOR_CYAN);
+            gfx_tile(13 + i, 11, 1, COLOR_LTYELLOW);
+        }
+        /* FU2: GFX_SCREEN_LOAD_FONT loaded the ROM font into the pattern
+           table, so term_puts() can write text using the character tiles. */
+        term_gotoxy(0, 0);
+        term_puts("GRAPHICS1 TILE TEXT");
+        return;
+    }
+
+    if (info->capabilities & GFX_CAP_PIXELS) {
+        int r;
+        /* A second color that is valid for the active mode's palette. */
+        int color2 = color;
+        if (!is_yjk(mode)) {
+            if (info->colors >= 16) {
+                color2 = COLOR_CYAN;
+            } else if (info->colors > 1) {
+                color2 = info->colors - 1;
+            } else {
+                color2 = 0;
+            }
+            if (color2 == color) {
+                if (color == 0) {
+                    color2 = 1;
+                } else {
+                    color2 = 0;
+                }
+            }
+        }
+        if (!is_yjk(mode)) {
+            gfx_clear(GFX_COLOR_DEFAULT);
+        }
+        /* Border box and a centered circle in the same color, so the Graphics
+           II color-group constraint cannot make the shapes ambiguous. */
+        gfx_line(2, 2, info->width - 3, info->height - 3,
+                 color, GFX_LINE_BOX, GFX_OP_PSET);
+        if (info->width < info->height) {
+            r = info->width;
+        } else {
+            r = info->height;
+        }
+        r = r / 4;
+        gfx_circle(info->width / 2, info->height / 2, r,
+                   color, GFX_OP_PSET);
+        /* An ellipse in the opposite corner shows the rx/ry form. */
+        gfx_ellipse(info->width * 3 / 4, info->height * 3 / 4, r, r / 2,
+                    color2, GFX_OP_PSET);
+        /* A filled rectangle in a corner shows a second color and fill. */
+        gfx_line(info->width / 16, info->height / 16,
+                 info->width * 3 / 8, info->height / 4,
+                 color2, GFX_LINE_BOX | GFX_LINE_FILL, GFX_OP_PSET);
+    }
+}
+
+void run_mode(int mode, int vdp, int supported) {
+    struct GfxInformation mi;
+    int caps = 0;
+    int got_mode = -1;
+    int color_ok = 0;
+    int clear_result = 0;
+    int fu2_before = -1;
+    int fu2_after = -1;
+    int fu2_mode = -1;
+    int fu2_key = 0;
+    int r;
+
+    /* in TEXT40 here */
+    term_puts("Next: ");
+    term_puts(mode_name(mode));
+    if (supported) {
+        term_puts(" (supported)\n");
+    } else {
+        term_puts(" (unsupported on this VDP)\n");
+    }
+    if (is_text(mode)) {
+        term_puts("Press a key to enter, then a key again to return.\n");
+    } else {
+        term_puts("Press a key to enter; it will return after a short look.\n");
+    }
+    fc_wait("press a key to enter");
+
+    {
+        /* GRAPHICS1: load the ROM font so term_puts() writes tile text. */
+        int flags;
+        if (mode == GFX_MODE_GRAPHICS1) {
+            flags = GFX_SCREEN_LOAD_FONT;
+        } else {
+            flags = 0;
+        }
+        r = gfx_screen(mode, sprite_for(mode), flags);
+    }
+
+    if (supported && r == GFX_OK) {
+        gfx_get_info(&mi);
+        got_mode = mi.mode;
+        caps = mi.capabilities;
+        {
+            int fg;
+            if (mi.colors > 15) {
+                fg = COLOR_WHITE;
+            } else if (mi.colors > 1) {
+                fg = mi.colors - 1;
+            } else {
+                fg = GFX_COLOR_DEFAULT;
+            }
+            color_ok = (gfx_color(fg, GFX_COLOR_DEFAULT, 0) == GFX_OK);
+        }
+        clear_result = gfx_clear(GFX_COLOR_DEFAULT);
+        show_demo(mode, &mi);
+        if (mode == GFX_MODE_GRAPHICS2) {
+            /* FU2: terminal output is inert in bitmap modes and KSCAN is safe
+               (no console ISR). Verify neither disturbs the mode or the image. */
+            struct GfxInformation after;
+            gfx_point(2, 2, &fu2_before);
+            term_puts("this text is ignored in bitmap mode");
+            fu2_key = term_kscan(KSCAN_MODE_BASIC);
+            gfx_get_info(&after);
+            fu2_mode = after.mode;
+            gfx_point(2, 2, &fu2_after);
+        }
+        if (is_text(mode)) {
+            term_puts("[OBSERVE] press a key to return to TEXT40\n");
+            fc_wait("press a key");
+        } else {
+            /* FU2: KSCAN is safe in graphics modes (interrupts disabled); the
+               console ISR (screen timeout/sound/sprites) never runs. */
+            wait_frames(180);
+        }
+    }
+
+    /* back to the safe text mode before printing anything else */
+    to_text40();
+
+    if (supported) {
+        fc_check_eq(r, GFX_OK);
+        if (r == GFX_OK) {
+            fc_check_eq(got_mode, mode);
+            fc_check_expr(caps & expected_caps(mode));
+            fc_check_expr(color_ok);
+            if (is_yjk(mode)) {
+                fc_check_eq(clear_result, GFX_ERR_UNSUPPORTED);
+            } else {
+                fc_check_eq(clear_result, GFX_OK);
+            }
+            if (mode == GFX_MODE_GRAPHICS2) {
+                /* FU2: terminal output ignored and KSCAN safe in a bitmap mode */
+                fc_check_eq(fu2_mode, mode);
+                fc_check_eq(fu2_after, fu2_before);
+                fc_check_expr(fu2_key <= 255);
+                fc_observe("bitmap term_puts ignored; KSCAN did not disturb it");
+            }
+            if (mode == GFX_MODE_GRAPHICS1) {
+                fc_observe("GRAPHICS1 shows 'GRAPHICS1 TILE TEXT' at the top-left");
+            }
+        }
+    } else {
+        fc_check_eq(r, GFX_ERR_UNSUPPORTED);
+    }
+}
+
+void announce_availability(int vdp) {
+    int i;
+
+    term_puts("VDP type: 0x");
+    term_puts(hex_from_uint((int)vdp));
+    term_putc('\n');
+    fc_check_expr(vdp == VDP_9918 || vdp == VDP_9938 || vdp == VDP_9958 ||
+             is_f18a(vdp));
+
+    term_puts("Mode availability:\n");
+    for (i = 0; i < 14; i++) {
+        term_puts("  ");
+        term_puts(mode_name(modes[i]));
+        if (expected_supported(modes[i], vdp)) {
+            term_puts(" supported\n");
+        } else {
+            term_puts(" unsupported\n");
+        }
+    }
+}
+
+void test_errors(int vdp) {
+    struct GfxInformation info;
+
+    fc_check_eq(gfx_color(16, COLOR_BLACK, COLOR_BLACK), GFX_ERR_RANGE);
+    fc_check_eq(gfx_color(COLOR_WHITE, COLOR_BLACK, 16), GFX_ERR_RANGE);
+    fc_check_eq(gfx_color(GFX_COLOR_DEFAULT, GFX_COLOR_DEFAULT, COLOR_BLACK),
+                GFX_OK);
+    fc_check_eq(gfx_clear(99), GFX_ERR_RANGE);
+
+    fc_check_eq(gfx_screen(GFX_MODE_GRAPHICS2, 0x7f, 0), GFX_ERR_INVALID);
+    fc_check_eq(gfx_screen(99, GFX_SPRITE_8X8, 0), GFX_ERR_UNSUPPORTED);
+    fc_check_eq(gfx_screen(GFX_MODE_GRAPHICS2, GFX_SPRITE_8X8, 0x8000),
+                GFX_ERR_UNSUPPORTED);
+
+    if (is_f18a(vdp)) {
+        fc_check_eq(gfx_screen(GFX_MODE_F18A_TEXT80X30, GFX_SPRITE_8X8, 0),
+                    GFX_ERR_UNSUPPORTED);
+    }
+
+    fc_check_eq(gfx_get_info(&info), GFX_OK);
+}
+
+int main(char* args) {
+    struct GfxInformation info;
+    int vdp;
+    int i;
+
+    /* start in the common-safe mode before anything else */
+    to_text40();
+    term_puts("GFXMODES test\n");
+
+    fc_check_eq(gfx_get_info((struct GfxInformation*)0), GFX_ERR_INVALID);
+    fc_check_eq(gfx_get_info(&info), GFX_OK);
+    vdp = info.vdp_type;
+
+    announce_availability(vdp);
+    fc_wait("press a key to begin the mode walk");
+
+    for (i = 0; i < 14; i++) {
+        run_mode(modes[i], vdp, expected_supported(modes[i], vdp));
+    }
+
+    test_errors(vdp);
+    fc_observe("the display should be back in 40-column text mode");
+
+    return fc_summary();
+}

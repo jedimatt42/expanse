@@ -17,8 +17,10 @@ for the state block plus every window (~64 bytes), widget (20-96 bytes by
 type), and list item (~44 bytes) you will create. There is no garbage
 collection: destroying widgets and closing windows unlinks them but never
 reclaims bytes; `tui_done()` resets the whole system. The demo default of 4096
-bytes is a starting point. Pass the pool address as `void*`; widgets and
-windows are referenced through `struct tui_widget*` and `struct tui_window*`.
+bytes is a starting point. The pool address is a generic `void*`, so you can
+pass a `char` buffer or a SAMS heap handle; it must be 2-byte aligned because
+the TUI overlays structs containing 16-bit fields. Widgets and windows are
+referenced through `struct tui_widget*` and `struct tui_window*`.
 
 **Windows.** `tui_win_open` pushes a new window on top of the window stack.
 Each window owns a title (up to 40 chars), colors, and border flags. Closing a
@@ -373,7 +375,7 @@ int tui_has_color()
 ```
 
 **Returns:** 1 if the current screen mode has a per-cell color attribute table
-(F18A 80-column color text), 0 if colors are global (VDP register 7).
+(F18A/PICO9918 80-column color text), 0 if colors are global (VDP register 7).
 
 **Details:** when 0, the attribute writes of `tui_box`/`tui_fill`/`tui_puts`
 degrade gracefully to character-only updates; the global register-7 pair still
@@ -407,7 +409,7 @@ any other `tui_` function.
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `pool` | `void*` | Address of the memory block the TUI allocates from (e.g. a `sams_calloc`-ed buffer; see [SAMS API](sams.md)). |
+| `pool` | `void*` | Address of the memory block the TUI allocates from (a 2-byte-aligned `char` buffer, or a SAMS heap handle; see [SAMS API](sams.md)). |
 | `size` | `int` | Pool size in bytes. 4096 is a practical minimum for demos; budget ~64 bytes per window, 20-96 per widget, 44 per list item. |
 
 **Returns:** `0` on success, `-1` if the pool is too small to hold the TUI

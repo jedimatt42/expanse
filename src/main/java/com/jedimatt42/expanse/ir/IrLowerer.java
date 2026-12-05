@@ -276,7 +276,8 @@ public final class IrLowerer {
             new ModuleIr.AggregateMemberIr("dsrList", DSRP),
             new ModuleIr.AggregateMemberIr("currentDsr", DSRP),
             new ModuleIr.AggregateMemberIr("currentPath", CP),
-            new ModuleIr.AggregateMemberIr("vdp_io_buf", I));
+            new ModuleIr.AggregateMemberIr("vdp_io_buf", I),
+            new ModuleIr.AggregateMemberIr("vdp_type", I));
     addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "SystemInformation", mem));
 
     // struct SamsInformation
@@ -387,7 +388,10 @@ public final class IrLowerer {
     addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "List", mem));
 
     // struct ListEntry
-    mem = List.of(new ModuleIr.AggregateMemberIr("length", I));
+    mem =
+        List.of(
+            new ModuleIr.AggregateMemberIr("length", I),
+            new ModuleIr.AggregateMemberIr("data", new ModuleIr.IrType("char", 0, List.of(1))));
     addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "ListEntry", mem));
 
     // struct GfxInformation
@@ -444,6 +448,15 @@ public final class IrLowerer {
             new ModuleIr.AggregateMemberIr("vector_table", I),
             new ModuleIr.AggregateMemberIr("user_vector_table", I));
     addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "F18aGpuInfo", mem));
+
+    // struct GpuCall
+    mem =
+        List.of(
+            new ModuleIr.AggregateMemberIr("func", C),
+            new ModuleIr.AggregateMemberIr("status", C),
+            new ModuleIr.AggregateMemberIr("arg", new ModuleIr.IrType("int", 0, List.of(6))),
+            new ModuleIr.AggregateMemberIr("result", new ModuleIr.IrType("int", 0, List.of(6))));
+    addAgg(loweredAggregates, new ModuleIr.AggregateTypeIr(AK, "GpuCall", mem));
 
     var tuiWindowPtr = new ModuleIr.IrType("tui_window", AggregateKind.STRUCT, 1, List.of(), null);
     var tuiWidgetPtr = new ModuleIr.IrType("tui_widget", AggregateKind.STRUCT, 1, List.of(), null);

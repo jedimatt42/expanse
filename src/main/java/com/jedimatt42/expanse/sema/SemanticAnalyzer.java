@@ -135,7 +135,7 @@ public final class SemanticAnalyzer {
             new AggregateKey(AggregateKind.STRUCT, "DeviceServiceRoutine"), Map.copyOf(m)));
 
     // struct SystemInformation { struct DeviceServiceRoutine* dsrList; struct DeviceServiceRoutine*
-    // currentDsr; const char* currentPath; unsigned int vdp_io_buf; }
+    // currentDsr; const char* currentPath; unsigned int vdp_io_buf; int vdp_type; }
     m = new LinkedHashMap<>();
     m.put(
         "dsrList",
@@ -145,6 +145,7 @@ public final class SemanticAnalyzer {
         new SemanticType("DeviceServiceRoutine", AggregateKind.STRUCT, 1, List.of(), null));
     m.put("currentPath", charPtr);
     m.put("vdp_io_buf", uintTy);
+    m.put("vdp_type", intTy);
     aggregates.putIfAbsent(
         new AggregateKey(AggregateKind.STRUCT, "SystemInformation"),
         new AggregateSymbol(
@@ -279,9 +280,10 @@ public final class SemanticAnalyzer {
         new AggregateKey(AggregateKind.STRUCT, "List"),
         new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "List"), Map.copyOf(m)));
 
-    // struct ListEntry { int length; }
+    // struct ListEntry { int length; char data[]; }
     m = new LinkedHashMap<>();
     m.put("length", intTy);
+    m.put("data", new SemanticType("char", null, 0, List.of(1), null));
     aggregates.putIfAbsent(
         new AggregateKey(AggregateKind.STRUCT, "ListEntry"),
         new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "ListEntry"), Map.copyOf(m)));
@@ -352,6 +354,17 @@ public final class SemanticAnalyzer {
     aggregates.putIfAbsent(
         new AggregateKey(AggregateKind.STRUCT, "F18aGpuInfo"),
         new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "F18aGpuInfo"), Map.copyOf(m)));
+
+    // struct GpuCall { unsigned char func; unsigned char status;
+    //     unsigned int arg[6]; unsigned int result[6]; }
+    m = new LinkedHashMap<>();
+    m.put("func", charTy);
+    m.put("status", charTy);
+    m.put("arg", new SemanticType("int", null, 0, List.of(6), null));
+    m.put("result", new SemanticType("int", null, 0, List.of(6), null));
+    aggregates.putIfAbsent(
+        new AggregateKey(AggregateKind.STRUCT, "GpuCall"),
+        new AggregateSymbol(new AggregateKey(AggregateKind.STRUCT, "GpuCall"), Map.copyOf(m)));
 
     // struct tui_widget { int type; int x; int y; int w; int h; char flags;
     //     struct tui_window* parent; struct tui_widget* next; }
@@ -1479,7 +1492,7 @@ public final class SemanticAnalyzer {
 
     if (expression instanceof CastExpression castExpression) {
       SemanticType targetType = resolveTypeName(castExpression.targetType(), new HashSet<>());
-      if (targetType.name().equals("void")) {
+      if (targetType.isPlainVoid()) {
         throw error("cannot cast to void");
       }
       if (!targetType.arrayLengths().isEmpty()) {
@@ -2453,6 +2466,11 @@ public final class SemanticAnalyzer {
       SemanticType left = decayIfNeeded(true);
       SemanticType right = other.decayIfNeeded(true);
       if (left.isNumeric() && right.isNumeric()) {
+        return true;
+      }
+      // Permit null/address comparisons between a pointer and an integer.
+      if ((left.isPointerLike() && right.isNumeric())
+          || (right.isPointerLike() && left.isNumeric())) {
         return true;
       }
       return left.samePointerShape(right);

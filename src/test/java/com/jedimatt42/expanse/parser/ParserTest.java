@@ -14,6 +14,7 @@ import com.jedimatt42.expanse.ast.BinaryExpression;
 import com.jedimatt42.expanse.ast.BooleanLiteralExpression;
 import com.jedimatt42.expanse.ast.CallExpression;
 import com.jedimatt42.expanse.ast.CaseStatement;
+import com.jedimatt42.expanse.ast.CastExpression;
 import com.jedimatt42.expanse.ast.CompoundStatement;
 import com.jedimatt42.expanse.ast.DefaultStatement;
 import com.jedimatt42.expanse.ast.EnumConstant;
@@ -590,6 +591,22 @@ class ParserTest {
   @Test
   void rejectsUnknownAnnotation() {
     assertThrows(ParserException.class, () -> parse("@bond(1) void f() { }"));
+  }
+
+  @Test
+  void parsesCastToStructPointer() {
+    TranslationUnit unit =
+        parse(
+            "struct Foo { int a; }; struct Foo* p; "
+                + "int main() { p = (struct Foo*)0x8320; return 0; }");
+
+    FunctionDefinition function =
+        assertInstanceOf(FunctionDefinition.class, unit.declarations().get(2));
+    ExpressionStatement statement =
+        assertInstanceOf(ExpressionStatement.class, function.body().statements().get(0));
+    AssignmentExpression assignment =
+        assertInstanceOf(AssignmentExpression.class, statement.expression());
+    assertInstanceOf(CastExpression.class, assignment.value());
   }
 
   private TranslationUnit parse(String source) {

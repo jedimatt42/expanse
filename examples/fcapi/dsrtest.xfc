@@ -1,0 +1,333 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+// I14 - DSR file operations.
+// Covers: dsr_find, dsr_open, dsr_close, dsr_write, dsr_read, dsr_read_cpu,
+//         dsr_status, dsr_reset, dsr_delete.
+
+void delete_scratch(struct DeviceServiceRoutine* dsr, char* fname) {
+    struct PAB pab;
+    str_set((char*)&pab, 0, sizeof(struct PAB));
+    pab.pName = fname;
+    dsr_delete(dsr, &pab);
+}
+
+void test_find() {
+    struct SystemInformation si;
+    struct DeviceServiceRoutine* dsr;
+    char bogus[5] = "ZZZZ";
+
+    sys_info(&si);
+    fc_check("currentDsr present", (int)si.currentDsr != 0);
+    if ((int)si.currentDsr != 0) {
+        dsr = dsr_find(si.currentDsr->name, si.currentDsr->crubase);
+        fc_check("dsr_find finds current", dsr == si.currentDsr);
+    }
+    fc_check("dsr_find bogus null", (int)dsr_find(bogus, 0) == 0);
+}
+
+void test_files() {
+    char file[9] = "ZZDSRTST";
+    char fname[256];
+    char r1[6] = "alpha";
+    char r2[5] = "beta";
+    char r3[6] = "gamma";
+    char buf[64];
+    struct DeviceServiceRoutine* dsr;
+    struct PAB pab;
+    int e;
+    int st;
+
+    path_parse(file, &dsr, fname, PR_REQUIRED);
+    if ((int)dsr == 0) {
+        fc_skip("no usable current device");
+        return;
+    }
+
+    delete_scratch(dsr, fname);
+
+    e = dsr_open(dsr, &pab, fname, DSR_TYPE_OUTPUT | DSR_TYPE_VARIABLE, 0);
+    if (e != 0) {
+        fc_skip("could not create scratch file (device not writable?)");
+        return;
+    }
+    fc_check_eq_int("open output", e, 0);
+
+    fc_check_eq_int("write alpha", dsr_write(dsr, &pab, r1, 5), 0);
+    fc_check_eq_int("write beta", dsr_write(dsr, &pab, r2, 4), 0);
+    fc_check_eq_int("write gamma", dsr_write(dsr, &pab, r3, 5), 0);
+    fc_check_eq_int("close output", dsr_close(dsr, &pab), 0);
+
+    e = dsr_open(dsr, &pab, fname, DSR_TYPE_INPUT | DSR_TYPE_VARIABLE, 0);
+    if (e != 0) {
+        fc_skip("could not reopen scratch file");
+        delete_scratch(dsr, fname);
+        return;
+    }
+    fc_check_eq_int("open input", e, 0);
+
+    st = dsr_status(dsr, &pab);
+    fc_check("status no error", st <= 0xff);
+
+    fc_check_eq_int("read alpha", dsr_read_cpu(dsr, &pab, 0, buf), 0);
+    buf[pab.CharCount] = 0;
+    fc_check_eq_int("alpha text", str_cmp(buf, "alpha"), 0);
+
+    fc_check_eq_int("read beta", dsr_read_cpu(dsr, &pab, 0, buf), 0);
+    buf[pab.CharCount] = 0;
+    fc_check_eq_int("beta text", str_cmp(buf, "beta"), 0);
+
+    fc_check_eq_int("read gamma", dsr_read_cpu(dsr, &pab, 0, buf), 0);
+    buf[pab.CharCount] = 0;
+    fc_check_eq_int("gamma text", str_cmp(buf, "gamma"), 0);
+
+    fc_check_eq_int("rewind", dsr_reset(dsr, &pab, 0), 0);
+    fc_check_eq_int("read after rewind", dsr_read_cpu(dsr, &pab, 0, buf), 0);
+    buf[pab.CharCount] = 0;
+    fc_check_eq_int("rewind alpha", str_cmp(buf, "alpha"), 0);
+
+    fc_check_eq_int("close input", dsr_close(dsr, &pab), 0);
+
+    pab.pName = fname;
+    fc_check_eq_int("delete scratch", dsr_delete(dsr, &pab), 0);
+
+    e = dsr_open(dsr, &pab, fname, DSR_TYPE_INPUT | DSR_TYPE_VARIABLE, 0);
+    fc_check("deleted open fails", e != 0);
+    if (e == 0) {
+        dsr_close(dsr, &pab);
+    }
+}
+
+
+void test_program_roundtrip() {
+    struct SystemInformation si;
+    struct DeviceServiceRoutine* dsr;
+    struct PAB pab;
+    char file[11] = "ZZDSRPRG";
+    char fname[256];
+    char out[16];
+    char in[16];
+    int e;
+    int i;
+    int ok;
+
+    sys_info(&si);
+    dsr = si.currentDsr;
+    if ((int)dsr == 0) {
+        fc_skip("no current device for program I/O");
+        return;
+    }
+    path_parse(file, &dsr, fname, PR_REQUIRED);
+    if ((int)dsr == 0) {
+        fc_skip("no usable device for program I/O");
+        return;
+    }
+
+    str_set((char*)&pab, 0, sizeof(struct PAB));
+    pab.pName = fname;
+    dsr_delete(dsr, &pab);
+
+    for (i = 0; i < 16; i++) {
+        out[i] = 'A' + i;
+        in[i] = 0;
+    }
+    vdp_set_address_write(si.vdp_io_buf);
+    vdp_write_bytes(16, out);
+
+    str_set((char*)&pab, 0, sizeof(struct PAB));
+    e = dsr_prg_save(dsr, &pab, fname, si.vdp_io_buf, 16);
+    if (e != 0) {
+        fc_skip("device does not support program save");
+        return;
+    }
+    fc_check_eq_int("prg_save", e, 0);
+
+    vdp_set_address_write(si.vdp_io_buf);
+    vdp_write_bytes(16, in);
+
+    str_set((char*)&pab, 0, sizeof(struct PAB));
+    e = dsr_prg_load(dsr, &pab, fname, si.vdp_io_buf, 16);
+    fc_check_eq_int("prg_load", e, 0);
+    if (e == 0) {
+        vdp_set_address(si.vdp_io_buf);
+        vdp_read_bytes(16, in);
+        ok = 1;
+        for (i = 0; i < 16; i++) {
+            if (in[i] != out[i]) {
+                ok = 0;
+            }
+        }
+        fc_check("program round trip", ok);
+    }
+
+    str_set((char*)&pab, 0, sizeof(struct PAB));
+    pab.pName = fname;
+    dsr_delete(dsr, &pab);
+}
+
+int main(char* args) {
+    term_puts("DSRTEST test\n");
+
+    test_find();
+    test_files();
+    test_program_roundtrip();
+
+    return fc_summary();
+}

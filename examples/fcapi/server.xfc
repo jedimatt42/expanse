@@ -1,0 +1,340 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+// TIPI server demo, ported from example/gcc/server.
+// Binds TCP port 9640 through TIPI messaging and echoes each client's id.
+
+int vol_x;
+
+int bind_server_port() {
+    int tries;
+    char bind_request[15];
+    int len;
+    char bind_response;
+    int w;
+
+    tries = 500;
+    term_puts("binding port");
+    while (tries) {
+        bind_request[0] = 0x22;
+        bind_request[1] = 0x00;
+        bind_request[2] = 0x05;
+        str_copy(bind_request + 3, "0.0.0.0:9640");
+        len = 15;
+
+        tipi_on();
+        tipi_sendmsg(len, bind_request);
+
+        tipi_recvmsg(&len, &bind_response);
+        tipi_off();
+
+        if (bind_response == 0) {
+            term_puts(".");
+            tries = tries - 1;
+        } else {
+            term_puts(" - complete\n");
+            return 0;
+        }
+        for (w = 0; w < 0xA000; w++) {
+            vol_x = vol_x + 1;
+        }
+    }
+    return 1;
+}
+
+char server_accept() {
+    char accept_request[3];
+    char client_id;
+    int len;
+
+    accept_request[0] = 0x22;
+    accept_request[1] = 0x00;
+    accept_request[2] = 0x07;
+
+    tipi_on();
+    tipi_sendmsg(3, accept_request);
+    client_id = 0;
+    len = 0;
+    tipi_recvmsg(&len, &client_id);
+    tipi_off();
+    return client_id;
+}
+
+void close_client(char client_id) {
+    char close_request[3];
+    int dummy;
+
+    close_request[0] = 0x22;
+    close_request[1] = client_id;
+    close_request[2] = 0x02;
+    tipi_on();
+    tipi_sendmsg(3, close_request);
+    dummy = 0;
+    tipi_recvmsg(&dummy, (char*)&dummy);
+    tipi_off();
+}
+
+void remove_client(char* client_ids, int idx) {
+    close_client(client_ids[idx]);
+
+    while (idx < 9) {
+        client_ids[idx] = client_ids[idx + 1];
+        idx = idx + 1;
+    }
+    client_ids[9] = 0;
+}
+
+int handle_client(char client_id) {
+    char line[80];
+    char read_request[5];
+    int len;
+
+    str_set(line, 0, 80);
+
+    read_request[0] = 0x22;
+    read_request[1] = client_id;
+    read_request[2] = 0x04;
+    read_request[3] = 0;
+    read_request[4] = 80;
+
+    tipi_on();
+    tipi_sendmsg(5, read_request);
+
+    len = 0;
+    tipi_recvmsg(&len, line);
+    tipi_off();
+
+    if (len) {
+        term_puts("client ");
+        term_puts(hex_from_uint(client_id));
+        term_puts(": ");
+        term_puts(line);
+
+        line[0] = 0x22;
+        line[1] = client_id;
+        line[2] = 0x03;
+
+        str_copy(line + 3, "your id is ");
+        str_copy(line + 14, hex_from_uint(client_id));
+
+        tipi_on();
+        tipi_sendmsg(str_len(line), line);
+        tipi_recvmsg(&len, line);
+        tipi_off();
+        if (line[0] == 0) {
+            return 1;
+        }
+        return 0;
+    } else {
+        line[0] = 0x22;
+        line[1] = client_id;
+        line[2] = 0x03;
+        line[3] = 0;
+        tipi_on();
+        tipi_sendmsg(4, line);
+        tipi_recvmsg(&len, line);
+        tipi_off();
+        if (len == 1 && line[0] == 0) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+int main(char* args) {
+    int err;
+    int client_count;
+    char client_ids[10];
+    int c;
+    int client_id;
+
+    vol_x = 0;
+    err = bind_server_port();
+    if (err) {
+        return err;
+    }
+
+    client_count = 0;
+    str_set(client_ids, 0, 10);
+
+    while (1) {
+        if (client_count < 10) {
+            client_id = server_accept();
+            if (client_id == 0xff) {
+                term_puts("server socket error\n");
+                return 1;
+            }
+            if (client_id != 0) {
+                client_ids[client_count] = client_id;
+                client_count = client_count + 1;
+            }
+        }
+
+        for (c = 0; c < client_count; c++) {
+            char cid;
+            cid = client_ids[c];
+            if (cid != 0 && handle_client(cid)) {
+                remove_client(client_ids, c);
+            }
+        }
+    }
+
+    return 0;
+}

@@ -971,10 +971,7 @@ class Tms9900CodeGeneratorTest {
         "STCR has no displacement field, so R12 must hold the full bit address");
     assertTrue(
         main.instructions().stream()
-            .anyMatch(
-                i ->
-                    i.mnemonic().equals("CLR")
-                        && i.operands().get(0).equals("R1")),
+            .anyMatch(i -> i.mnemonic().equals("CLR") && i.operands().get(0).equals("R1")),
         "Should clear the result before STCR so bits outside the field are zero");
     assertTrue(
         main.instructions().stream().anyMatch(i -> i.mnemonic().equals("STCR")),
@@ -1305,6 +1302,18 @@ class Tms9900CodeGeneratorTest {
     // Should NOT have MOV R4,R1 before the stack push
     assertDoesNotContainSequence(
         f, List.of(instruction("MOV", "R4", "R1"), instruction("DECT", "R10")));
+  }
+
+  @Test
+  void switchCaseStringLiteralIsEmitted() {
+    Tms9900Module module =
+        generate(
+            "char* f(int x) { switch (x) { case 1: return \"GRAPHICS1\"; "
+                + "default: return \"?\"; } }");
+
+    assertTrue(
+        module.stringLiterals().stream().anyMatch(lit -> lit.decoded().equals("GRAPHICS1")),
+        "string literal returned from a switch case should be emitted");
   }
 
   // --- assertion helpers ---

@@ -1,0 +1,416 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+
+/*
+ * I27 - circle and ellipse primitives (AUTO + OBSERVE).
+ *
+ * Covers gfx_circle, gfx_ellipse and the invalid-argument error codes, with
+ * reads back through gfx_point.
+ *
+ * Each mode is shown interactively: in TEXT40 the test says what to look for
+ * and waits for a key; then it enters the mode and draws; a second key returns
+ * to TEXT40, where the AUTO checks for that mode are printed.
+ *
+ * Modes:
+ *   GRAPHICS2   - always available; circle + ellipse and all error paths
+ *   MULTICOLOR  - always available; small circle
+ *   GRAPHICS4   - V9938/V9958 only; circle + ellipse
+ *   GRAPHICS5   - V9938/V9958 only; 512-wide aspect correction
+ */
+
+void to_text() {
+    gfx_screen(GFX_MODE_TEXT40, GFX_SPRITE_8X8, 0);
+    gfx_color(COLOR_WHITE, COLOR_BLACK, COLOR_BLACK);
+    term_cls();
+}
+
+void announce(char* mode, char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(mode);
+    term_puts(": ");
+    term_puts(what);
+    term_putc('\n');
+    fc_wait("press a key to draw, then a key again to continue");
+}
+
+int sample(int x, int y) {
+    int c = -1;
+    gfx_point(x, y, &c);
+    return c;
+}
+
+int draw_color(struct GfxInformation* info) {
+    if (info->colors > 7) {
+        return 5;
+    }
+    return info->colors - 1;
+}
+
+void test_graphics2() {
+    struct GfxInformation info;
+    int dc;
+    int rc_circle, rc_ellipse, rc_inv_a, rc_inv_b, rc_inv_c, rc_range, rc_color;
+    int c_e, c_w, c_s, c_n, c_in;
+    int e_e, e_w, e_s, e_n, e_in;
+
+    announce("GRAPHICS2", "a circle on the left and an ellipse on the right");
+
+    gfx_screen(GFX_MODE_GRAPHICS2, GFX_SPRITE_8X8, 0);
+    gfx_color(1, 0, 0);
+    gfx_get_info(&info);
+    gfx_clear(GFX_COLOR_DEFAULT);
+    dc = draw_color(&info);
+
+    rc_circle = gfx_circle(64, 64, 40, dc, GFX_OP_PSET);
+    c_e = sample(104, 64);
+    c_w = sample(24, 64);
+    c_s = sample(64, 104);
+    c_n = sample(64, 24);
+    c_in = sample(64, 64);
+
+    rc_ellipse = gfx_ellipse(192, 64, 40, 20, dc, GFX_OP_PSET);
+    e_e = sample(232, 64);
+    e_w = sample(152, 64);
+    e_s = sample(192, 84);
+    e_n = sample(192, 44);
+    e_in = sample(192, 64);
+
+    rc_inv_a = gfx_circle(64, 64, 0, dc, GFX_OP_PSET);
+    rc_inv_b = gfx_ellipse(64, 64, 0, 10, dc, GFX_OP_PSET);
+    rc_inv_c = gfx_ellipse(64, 64, 10, -1, dc, GFX_OP_PSET);
+    rc_range = gfx_circle(-5, 64, 100, dc, GFX_OP_PSET);
+    rc_color = gfx_circle(64, 64, 10, 99, GFX_OP_PSET);
+
+    fc_wait("press a key to return to TEXT40");
+    to_text();
+
+    fc_check_eq(rc_circle, GFX_OK);
+    fc_check_eq(c_e, dc);
+    fc_check_eq(c_w, dc);
+    fc_check_eq(c_s, dc);
+    fc_check_eq(c_n, dc);
+    fc_check_eq(c_in, 0);
+    fc_check_eq(rc_ellipse, GFX_OK);
+    fc_check_eq(e_e, dc);
+    fc_check_eq(e_w, dc);
+    fc_check_eq(e_s, dc);
+    fc_check_eq(e_n, dc);
+    fc_check_eq(e_in, 0);
+    fc_check_eq(rc_inv_a, GFX_ERR_INVALID);
+    fc_check_eq(rc_inv_b, GFX_ERR_INVALID);
+    fc_check_eq(rc_inv_c, GFX_ERR_INVALID);
+    fc_check_eq(rc_range, GFX_ERR_RANGE);
+    fc_check_eq(rc_color, GFX_ERR_RANGE);
+}
+
+void test_multicolor() {
+    struct GfxInformation info;
+    int dc;
+    int rc, e, w, s, n, in;
+
+    announce("MULTICOLOR", "a small circle");
+
+    gfx_screen(GFX_MODE_MULTICOLOR, GFX_SPRITE_8X8, 0);
+    gfx_color(1, 0, 0);
+    gfx_get_info(&info);
+    gfx_clear(GFX_COLOR_DEFAULT);
+    dc = draw_color(&info);
+
+    rc = gfx_circle(32, 24, 8, dc, GFX_OP_PSET);
+    e = sample(40, 24);
+    w = sample(24, 24);
+    s = sample(32, 32);
+    n = sample(32, 16);
+    in = sample(32, 24);
+
+    fc_wait("press a key to return to TEXT40");
+    to_text();
+
+    fc_check_eq(rc, GFX_OK);
+    fc_check_eq(e, dc);
+    fc_check_eq(w, dc);
+    fc_check_eq(s, dc);
+    fc_check_eq(n, dc);
+    fc_check_eq(in, 0);
+}
+
+void test_graphics4() {
+    int rc_circle, rc_ellipse;
+    int c_e, c_w, c_s, c_n, c_in;
+    int e_e, e_w, e_s, e_n, e_in;
+
+    announce("GRAPHICS4", "a circle and an ellipse");
+
+    gfx_screen(GFX_MODE_GRAPHICS4, GFX_SPRITE_8X8, 0);
+    gfx_color(1, 0, 0);
+    gfx_clear(GFX_COLOR_DEFAULT);
+
+    rc_circle = gfx_circle(64, 64, 40, 5, GFX_OP_PSET);
+    c_e = sample(104, 64);
+    c_w = sample(24, 64);
+    c_s = sample(64, 104);
+    c_n = sample(64, 24);
+    c_in = sample(64, 64);
+
+    rc_ellipse = gfx_ellipse(160, 64, 40, 20, 5, GFX_OP_PSET);
+    e_e = sample(200, 64);
+    e_w = sample(120, 64);
+    e_s = sample(160, 84);
+    e_n = sample(160, 44);
+    e_in = sample(160, 64);
+
+    fc_wait("press a key to return to TEXT40");
+    to_text();
+
+    fc_check_eq(rc_circle, GFX_OK);
+    fc_check_eq(c_e, 5);
+    fc_check_eq(c_w, 5);
+    fc_check_eq(c_s, 5);
+    fc_check_eq(c_n, 5);
+    fc_check_eq(c_in, 0);
+    fc_check_eq(rc_ellipse, GFX_OK);
+    fc_check_eq(e_e, 5);
+    fc_check_eq(e_w, 5);
+    fc_check_eq(e_s, 5);
+    fc_check_eq(e_n, 5);
+    fc_check_eq(e_in, 0);
+}
+
+void test_graphics5() {
+    struct GfxInformation info;
+    int dc;
+    int rc_circle, rc_ellipse;
+    int c_e, c_w, c_s, c_n, c_in;
+    int e_e, e_w, e_s, e_n, e_in;
+
+    announce("GRAPHICS5",
+             "a circle (drawn twice as wide in pixels to look round) and an ellipse");
+
+    gfx_screen(GFX_MODE_GRAPHICS5, GFX_SPRITE_8X8, 0);
+    gfx_color(1, 0, 0);
+    gfx_get_info(&info);
+    gfx_clear(GFX_COLOR_DEFAULT);
+    dc = draw_color(&info);
+
+    /* 512-wide: gfx_circle uses radius_x = 2*radius. */
+    rc_circle = gfx_circle(256, 106, 30, dc, GFX_OP_PSET);
+    c_e = sample(316, 106);
+    c_w = sample(196, 106);
+    c_s = sample(256, 136);
+    c_n = sample(256, 76);
+    c_in = sample(256, 106);
+
+    rc_ellipse = gfx_ellipse(400, 106, 40, 20, dc, GFX_OP_PSET);
+    e_e = sample(440, 106);
+    e_w = sample(360, 106);
+    e_s = sample(400, 126);
+    e_n = sample(400, 86);
+    e_in = sample(400, 106);
+
+    fc_wait("press a key to return to TEXT40");
+    to_text();
+
+    fc_check_eq(rc_circle, GFX_OK);
+    fc_check_eq(c_e, dc);
+    fc_check_eq(c_w, dc);
+    fc_check_eq(c_s, dc);
+    fc_check_eq(c_n, dc);
+    fc_check_eq(c_in, 0);
+    fc_check_eq(rc_ellipse, GFX_OK);
+    fc_check_eq(e_e, dc);
+    fc_check_eq(e_w, dc);
+    fc_check_eq(e_s, dc);
+    fc_check_eq(e_n, dc);
+    fc_check_eq(e_in, 0);
+}
+
+int main(char* args) {
+    struct GfxInformation info;
+    int vdp;
+    int wrong_circle, wrong_ellipse;
+    int result;
+
+    to_text();
+    term_puts("GFXCIRCLE test\n");
+    fc_check_eq(gfx_get_info(&info), GFX_OK);
+    vdp = info.vdp_type;
+
+    wrong_circle = gfx_circle(0, 0, 5, 1, GFX_OP_PSET);
+    wrong_ellipse = gfx_ellipse(0, 0, 5, 3, 1, GFX_OP_PSET);
+
+    test_graphics2();
+    test_multicolor();
+    if (vdp == VDP_9938 || vdp == VDP_9958) {
+        test_graphics4();
+        test_graphics5();
+    } else {
+        fc_skip("GRAPHICS4/GRAPHICS5 require V9938/V9958");
+    }
+
+    fc_check_eq(wrong_circle, GFX_ERR_WRONG_MODE);
+    fc_check_eq(wrong_ellipse, GFX_ERR_WRONG_MODE);
+
+    to_text();
+    term_puts("[OBSERVE] circle and ellipse shapes drawn as described\n");
+    result = fc_summary();
+    fc_wait("press a key to return to ForceCommand");
+    return result;
+}

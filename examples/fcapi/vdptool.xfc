@@ -1,0 +1,239 @@
+// ForceCommand API test harness, Expanse port of fctest.h.
+// Kept at the top of each examples/fcapi/*.xfc program.
+
+int fc_pass_count;
+int fc_fail_count;
+int fc_skip_count;
+int fc_fail_recorded;
+char* fc_fail_labels[48];
+
+void fc_record_fail(char* label) {
+    if (fc_fail_recorded < 48) {
+        fc_fail_labels[fc_fail_recorded] = label;
+    }
+    fc_fail_recorded = fc_fail_recorded + 1;
+}
+
+void fc_puts_int(int v) {
+    if (v < 0) {
+        term_putc('-');
+        term_puts(str_from_uint(0 - v));
+    } else {
+        term_puts(str_from_uint(v));
+    }
+}
+
+void fc_pass_line(char* label) {
+    term_puts("[PASS] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_pass_count = fc_pass_count + 1;
+}
+
+void fc_fail_line(char* label) {
+    term_puts("[FAIL] ");
+    term_puts(label);
+    term_putc('\n');
+    fc_record_fail(label);
+    fc_fail_count = fc_fail_count + 1;
+}
+
+void fc_check(char* label, int ok) {
+    if (ok) {
+        fc_pass_line(label);
+    } else {
+        fc_fail_line(label);
+    }
+}
+
+void fc_check_eq_int(char* label, int got, int want) {
+    if (got == want) {
+        fc_pass_line(label);
+    } else {
+        term_puts("[FAIL] ");
+        term_puts(label);
+        term_puts(" got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail(label);
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+// Label-free variants matching fctest.h's FC_CHECK / FC_CHECK_EQ macros.
+void fc_check_expr(int ok) {
+    if (ok) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL]\n");
+        fc_record_fail("(expression)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_check_eq(int got, int want) {
+    if (got == want) {
+        term_puts("[PASS]\n");
+        fc_pass_count = fc_pass_count + 1;
+    } else {
+        term_puts("[FAIL] got=");
+        fc_puts_int(got);
+        term_puts(" want=");
+        fc_puts_int(want);
+        term_putc('\n');
+        fc_record_fail("(equality)");
+        fc_fail_count = fc_fail_count + 1;
+    }
+}
+
+void fc_skip(char* reason) {
+    term_puts("[SKIP] ");
+    term_puts(reason);
+    term_putc('\n');
+    fc_skip_count = fc_skip_count + 1;
+}
+
+void fc_observe(char* what) {
+    term_puts("[OBSERVE] ");
+    term_puts(what);
+    term_putc('\n');
+}
+
+// Block until a fresh key is pressed, then wait for release.
+void fc_wait(char* prompt) {
+    int key;
+    term_puts("[WAIT] ");
+    term_puts(prompt);
+    term_putc('\n');
+    key = 255;
+    while (key == 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+    while (key != 255) {
+        key = term_kscan(KSCAN_MODE_BASIC);
+    }
+}
+
+void fc_wait_bottom(char* prompt) {
+    int y;
+    y = tui_screen_height() - 2;
+    if (y < 0) {
+        y = 0;
+    }
+    tui_gotoxy(0, y);
+    fc_wait(prompt);
+}
+
+int fc_summary() {
+    int i;
+    int n;
+    if (fc_fail_recorded) {
+        if (fc_fail_recorded < 48) {
+            n = fc_fail_recorded;
+        } else {
+            n = 48;
+        }
+        term_puts("failed:\n");
+        for (i = 0; i < n; i++) {
+            term_puts("  ");
+            term_puts(fc_fail_labels[i]);
+            term_putc('\n');
+        }
+        if (fc_fail_recorded > 48) {
+            term_puts("  ...\n");
+        }
+    }
+    term_puts("pass=");
+    term_puts(str_from_uint(fc_pass_count));
+    term_puts(" fail=");
+    term_puts(str_from_uint(fc_fail_count));
+    term_puts(" skip=");
+    term_puts(str_from_uint(fc_skip_count));
+    term_putc('\n');
+    if (fc_fail_count) {
+        return 1;
+    }
+    return 0;
+}
+// I9 - VDP cursor address and character writes.
+// Covers: vdp_cursor_addr, vdp_setchar (with the vdp_* builtins for reads).
+
+int observe_row = 20;
+int masked_row = 22;
+
+int vdp_readchar(int addr) {
+    vdp_set_address(addr);
+    return vdp_read_byte();
+}
+
+void test_cursor_addr() {
+    int a;
+    int b;
+    int c;
+
+    term_gotoxy(1, 1);
+    a = vdp_cursor_addr();
+
+    term_gotoxy(2, 1);
+    b = vdp_cursor_addr();
+    fc_check_eq_int("adjacent columns", b - a, 1);
+
+    term_gotoxy(1, 2);
+    c = vdp_cursor_addr();
+    fc_check("next row stride", c - a > 1);
+}
+
+void test_setchar() {
+    int addr;
+    int old;
+    int got;
+
+    term_gotoxy(1, observe_row);
+    addr = vdp_cursor_addr();
+    old = vdp_readchar(addr);
+
+    vdp_setchar(addr, 'Q');
+    got = vdp_readchar(addr);
+
+    term_gotoxy(1, 5);
+    fc_check_eq_int("setchar Q", got, 'Q');
+    fc_observe("a 'Q' should appear at row 20, column 1");
+    fc_wait("press a key to restore the cell");
+
+    vdp_setchar(addr, old);
+    fc_check_eq_int("restore cell", vdp_readchar(addr), old);
+}
+
+void test_setchar_masked() {
+    int addr;
+    int old;
+    int got;
+
+    term_gotoxy(1, masked_row);
+    addr = vdp_cursor_addr();
+    old = vdp_readchar(addr);
+
+    vdp_setchar(addr, 0x7f);
+    got = vdp_readchar(addr);
+
+    term_gotoxy(1, 10);
+    fc_check_eq_int("full byte round trip", got, 0x7f);
+
+    vdp_setchar(addr, old);
+    fc_check_eq_int("restore masked cell", vdp_readchar(addr), old);
+}
+
+int main(char* args) {
+    term_cls();
+    term_puts("VDPTOOL test\n");
+
+    test_cursor_addr();
+    test_setchar();
+    test_setchar_masked();
+
+    term_gotoxy(1, 12);
+    return fc_summary();
+}

@@ -329,8 +329,8 @@ class SemanticAnalyzerTest {
     assertEquals(true, module.globalNames().contains("ptr"));
     assertEquals(true, module.globalNames().contains("point"));
     assertEquals(true, module.globalNames().contains("ppoint"));
-    // Should have 1 user aggregate plus 20 built-in FC API structs
-    assertEquals(21, module.aggregateNames().size());
+    // Should have 1 user aggregate plus 21 built-in FC API structs
+    assertEquals(22, module.aggregateNames().size());
     assertEquals(true, module.aggregateNames().contains("struct point_t"));
   }
 
@@ -525,10 +525,15 @@ class SemanticAnalyzerTest {
                 + "f18a_gpu_copy(info.free_addr, 0, 16); "
                 + "f18a_gpu_fill(0, 0x20, 16); "
                 + "f18a_gpu_exec(0, 0, 0, 16, 16); "
-                + "return info.version + info.vector_table + info.user_vector_table; "
+                + "struct GpuCall call; "
+                + "call.func = 1; call.arg[0] = info.free_addr; "
+                + "f18a_gpu_call(&call); "
+                + "return info.version + info.vector_table + info.user_vector_table "
+                + "+ call.status + call.result[0]; "
                 + "}");
 
     assertEquals(true, module.aggregateNames().contains("struct F18aGpuInfo"));
+    assertEquals(true, module.aggregateNames().contains("struct GpuCall"));
   }
 
   @Test
@@ -541,17 +546,20 @@ class SemanticAnalyzerTest {
                         "sample.xfc",
                         "int main() { "
                             + "if (F18A_GPU_BLKCPY != 0) { return 1; } "
-                            + "if (F18A_GPU_FONTLD != 1) { return 1; } "
-                            + "if (F18A_GPU_GETINF != 2) { return 1; } "
-                            + "if (F18A_GPU_GETIDX != 3) { return 1; } "
-                            + "if (F18A_GPU_BLOBLD != 4) { return 1; } "
+                            + "if (VDP_PICO9918 != 0xF198) { return 1; } "
+                            + "if (VDP_SCREENMODE_TEXT80X48 != 4) { return 1; } "
+                            + "if (VDP_SCREENMODE_TEXT80X60 != 5) { return 1; } "
+                            + "if (GFX_MODE_F18A_TEXT80X24 != 14) { return 1; } "
+                            + "if (GFX_MODE_F18A_TEXT80X48 != 15) { return 1; } "
+                            + "if (GFX_MODE_F18A_TEXT80X60 != 16) { return 1; } "
                             + "return GFX_CAP_F18A_GPU; "
                             + "}"))));
 
     ModuleIr module = analyzer.analyze(unit);
     assertEquals(true, module.functionNames().contains("main"));
     assertEquals(0x2000, BuiltinEnumDefinitions.getAllConstants().get("GFX_CAP_F18A_GPU"));
-    assertEquals(4, BuiltinEnumDefinitions.getAllConstants().get("F18A_GPU_BLOBLD"));
+    assertEquals(0, BuiltinEnumDefinitions.getAllConstants().get("F18A_GPU_BLKCPY"));
+    assertEquals(0xF198, BuiltinEnumDefinitions.getAllConstants().get("VDP_PICO9918"));
   }
 
   @Test
@@ -591,7 +599,7 @@ class SemanticAnalyzerTest {
   }
 
   @Test
-  void allowsObjectPointersToBePassedAsVoidPointer() {
+  void allowsCharBuffersToBePassedToListInit() {
     ModuleIr module =
         analyze(
             "int main() { "
@@ -602,6 +610,53 @@ class SemanticAnalyzerTest {
                 + "}");
 
     assertEquals(true, module.functionNames().contains("list_init"));
+  }
+
+  @Test
+  void acceptsSamsHandlesForVoidPointerApiParameters() {
+    ModuleIr module =
+        analyze("int main() { " + "handle pool; " + "return tui_init(pool, 64); " + "}");
+
+    assertEquals(true, module.functionNames().contains("tui_init"));
+  }
+
+  @Test
+  void allowsPointerComparisonWithInteger() {
+    ModuleIr module = analyze("int main() { char* p; if (p == 0) { return 1; } return 0; }");
+
+    assertEquals(true, module.functionNames().contains("main"));
+  }
+
+  @Test
+  void allowsCastingToVoidPointer() {
+    ModuleIr module =
+        analyze(
+            "int take(void* p) { return 0; } "
+                + "int main() { "
+                + "void* p = (void*)0; "
+                + "char buf[8]; "
+                + "p = (void*)buf; "
+                + "return take(p); "
+                + "}");
+
+    assertEquals(true, module.functionNames().contains("take"));
+    assertEquals(true, module.functionNames().contains("main"));
+  }
+
+  @Test
+  void rejectsCastingToPlainVoid() {
+    SemanticException exception =
+        assertThrows(
+            SemanticException.class, () -> analyze("int main() { int x = 1; return (void)x; }"));
+
+    assertTrue(exception.getMessage().contains("cannot cast to void"));
+  }
+
+  @Test
+  void exposesListEntryDataMember() {
+    ModuleIr module = analyze("int main() { struct ListEntry* e; return e->data[0]; }");
+
+    assertEquals(true, module.functionNames().contains("main"));
   }
 
   private ModuleIr analyze(String source) {
