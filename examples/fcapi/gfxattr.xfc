@@ -164,7 +164,8 @@ int fc_summary() {
  *
  * Covers gfx_tile / gfx_pattern_define in the text/attribute modes:
  *   - MULTICOLOR: tile functions are wrong-mode.
- *   - TEXT80:     tiles/attributes are not part of the mode.
+ *   - TEXT80:     standard V9938/V9958 80x24; tiles/attributes are not part
+ *                 of the mode.
  *   - F18A_TEXT80X30 (F18A only): per-character color attributes via gfx_tile.
  *
  * Each mode is shown interactively: in TEXT40 the test says what to look for
@@ -225,6 +226,7 @@ void test_text80() {
 
     fc_check_eq(rc_screen, GFX_OK);
     fc_check_eq(info.width, 80);
+    fc_check_eq(info.height, 24);
     fc_check_expr(info.capabilities & GFX_CAP_TEXT);
     fc_check_expr(!(info.capabilities & GFX_CAP_ATTRIBUTES));
     fc_check_expr(!(info.capabilities & GFX_CAP_TILES));
@@ -286,10 +288,10 @@ int main(char* args) {
     text_pat = gfx_pattern_define(0, tile_data, 8);
 
     test_multicolor();
-    if (vdp == VDP_9938 || vdp == VDP_9958 || (vdp == VDP_F18A || vdp == VDP_PICO9918)) {
+    if (vdp == VDP_9938 || vdp == VDP_9958) {
         test_text80();
     } else {
-        fc_skip("TEXT80 requires V9938/V9958/F18A");
+        fc_skip("TEXT80 requires V9938/V9958");
     }
     if ((vdp == VDP_F18A || vdp == VDP_PICO9918)) {
         test_f18a_text();

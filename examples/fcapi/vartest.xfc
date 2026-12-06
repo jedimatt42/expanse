@@ -210,7 +210,7 @@ void test_remove() {
 }
 
 void test_unknown() {
-    char name[10] = "ZZAPITEST9";
+    char name[11] = "ZZAPITEST9";
     char value[82];
 
     var_set(name, "");

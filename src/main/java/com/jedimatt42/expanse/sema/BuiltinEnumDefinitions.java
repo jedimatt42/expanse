@@ -63,7 +63,8 @@ public final class BuiltinEnumDefinitions {
                   c("GFX_MODE_F18A_TEXT80X30", 13),
                   c("GFX_MODE_F18A_TEXT80X24", 14),
                   c("GFX_MODE_F18A_TEXT80X48", 15),
-                  c("GFX_MODE_F18A_TEXT80X60", 16))),
+                  c("GFX_MODE_F18A_TEXT80X60", 16),
+                  c("GFX_MODE_TEXT80X26", 17))),
           new EnumDefinition(
               "GFX_FLAGS",
               List.of(

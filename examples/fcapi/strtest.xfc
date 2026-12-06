@@ -255,7 +255,7 @@ void test_to_int() {
 }
 
 void test_token() {
-    char text[17] = "alpha,beta,,gamma";
+    char text[18] = "alpha,beta,,gamma";
     char trailing[6] = "only,";
     char* t;
 

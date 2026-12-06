@@ -501,6 +501,38 @@ The compiler should also be able to run as a Language Server Protocol server for
 
 ## Change Log
 
+### 2026-12-05
+
+  - **Fixed local char-array initialization from string literals.** A local
+    declaration like `char src[7] = "abcdef";` was lowered through the generic
+    scalar-initializer path, which stored the string literal's *address* in the
+    first word of the array instead of copying its characters. Code that then
+    used the array (for example `str_ncopy(buf, src, 3)` or `str_token(text, ',')`)
+    read address bytes rather than text, producing wrong results and, for the
+    tokenizer functions, out-of-bounds scans that corrupted memory. The code
+    generator now emits byte stores (`LI` + `MOVB`) for each character plus the
+    NUL terminator, zero-filling any remaining array storage. The byte is placed
+    in the high byte of the register because TMS9900 `MOVB` transfers the high
+    byte.
+
+    While validating this, found and fixed a related latent bug: `emitStoreToFrame`
+    stored `char` values with a bare `MOVB` without the `SWPB` pair required to
+    move the low-byte value into the high byte. Char locals and frame-stored char
+    parameters in non-leaf functions therefore stored zeros. It now emits the
+    standard `SWPB`/`MOVB`/`SWPB` store sequence used by `emitStoreToAddress`.
+
+    Added `Tms9900CodeGeneratorTest.localCharArrayInitializedByStringLiteralCopiesBytes`
+    and `localCharAssignmentStoresHighByteInFrame`. This fixes the `STRTEST` FC API
+    test failures.
+
+  - **Fixed undersized string buffers in two ported FC API tests.** `strtest`
+    declared `char text[17] = "alpha,beta,,gamma";`, but the literal is 17
+    characters and needs 18 bytes to include the NUL, so the final `gamma` token
+    ran into the following local array. The original C uses `char text[]`; Expanse
+    does not yet support an unsized array bound, so the port now uses `text[18]`.
+    `vartest` had the same issue with `char name[10] = "ZZAPITEST9";` (now
+    `name[11]`).
+
 ### 2026-12-04
 
   - **Force Command API re-synced with `../fcmd`.** Added `f18a_gpu_call`

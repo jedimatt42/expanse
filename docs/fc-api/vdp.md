@@ -48,7 +48,7 @@ should select modes with [Graphics API](gfx.md) `gfx_screen` instead.
 | -------- | ----- | ------ |
 | `VDP_SCREENMODE_GRAPHICS` | 0 | 32x24 graphics, 2 colors per 8 characters, sprites. |
 | `VDP_SCREENMODE_TEXT` | 1 | 40x24 text, global 2-color pair. |
-| `VDP_SCREENMODE_TEXT80` | 2 | 80x24/26 text. |
+| `VDP_SCREENMODE_TEXT80` | 2 | 80x24 text. |
 | `VDP_SCREENMODE_TEXT80X30` | 3 | 80x30 text with per-cell attributes (F18A). |
 | `VDP_SCREENMODE_TEXT80X48` | 4 | 80x48 text with per-cell attributes (PICO9918). |
 | `VDP_SCREENMODE_TEXT80X60` | 5 | 80x60 text with per-cell attributes (PICO9918). |

@@ -552,6 +552,8 @@ class SemanticAnalyzerTest {
                             + "if (GFX_MODE_F18A_TEXT80X24 != 14) { return 1; } "
                             + "if (GFX_MODE_F18A_TEXT80X48 != 15) { return 1; } "
                             + "if (GFX_MODE_F18A_TEXT80X60 != 16) { return 1; } "
+                            + "if (GFX_MODE_TEXT80 != 9) { return 1; } "
+                            + "if (GFX_MODE_TEXT80X26 != 17) { return 1; } "
                             + "return GFX_CAP_F18A_GPU; "
                             + "}"))));
 

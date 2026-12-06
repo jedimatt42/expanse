@@ -172,7 +172,7 @@ int fc_summary() {
  *
  * Modes:
  *   TEXT40          - always available
- *   TEXT80          - V9938/V9958/F18A only
+ *   TEXT80          - V9938/V9958 only (80x24, no F18A ECM)
  *   F18A_TEXT80X30  - F18A only; per-character window colors
  */
 
@@ -328,10 +328,10 @@ int main(char* args) {
     fc_check_eq(oom, 0);
 
     test_text40();
-    if (vdp == VDP_9938 || vdp == VDP_9958 || (vdp == VDP_F18A || vdp == VDP_PICO9918)) {
+    if (vdp == VDP_9938 || vdp == VDP_9958) {
         test_text80();
     } else {
-        fc_skip("TEXT80 requires V9938/V9958/F18A");
+        fc_skip("TEXT80 requires V9938/V9958");
     }
     if ((vdp == VDP_F18A || vdp == VDP_PICO9918)) {
         test_f18a_text();

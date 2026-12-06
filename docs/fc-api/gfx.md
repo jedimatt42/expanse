@@ -28,14 +28,15 @@ The compiler pre-defines these constants (they need no declaration).
 | `GFX_MODE_GRAPHICS5` | 6 | 512x212 pixels, 4 colors, **2 pages**. 9938/9958. |
 | `GFX_MODE_GRAPHICS6` | 7 | 512x212 pixels, 16 colors, copy support, no sprites. 9938/9958. |
 | `GFX_MODE_GRAPHICS7` | 8 | 256x212 pixels, 256 colors (direct), no sprites. 9938/9958. |
-| `GFX_MODE_TEXT80` | 9 | 80x26 text (80x24 on classic 9902 keyboards). 9938/9958/F18A. |
+| `GFX_MODE_TEXT80` | 9 | Standard 80x24 Text80, global colors, no F18A ECM. 9938/9958. |
 | `GFX_MODE_YJK_YAE` | 10 | 256x212 YJK color (9958). |
 | `GFX_MODE_YJK_RGB` | 11 | 256x212 YJK color (9958). |
 | `GFX_MODE_YJK` | 12 | 256x212 YJK color (9958). |
 | `GFX_MODE_F18A_TEXT80X30` | 13 | 80x30 text with per-cell attributes and sprites. **F18A/PICO9918.** |
-| `GFX_MODE_F18A_TEXT80X24` | 14 | 80x24 text with per-cell attributes. **F18A report-only:** selected with the shell `height` command; `gfx_screen` rejects it. |
-| `GFX_MODE_F18A_TEXT80X48` | 15 | 80x48 text with per-cell attributes. **PICO9918 report-only:** selected with the shell `height` command; `gfx_screen` rejects it. |
-| `GFX_MODE_F18A_TEXT80X60` | 16 | 80x60 text with per-cell attributes. **PICO9918 report-only:** selected with the shell `height` command; `gfx_screen` rejects it. |
+| `GFX_MODE_F18A_TEXT80X24` | 14 | 80x24 F18A ECM text with per-cell attributes. **F18A/PICO9918.** |
+| `GFX_MODE_F18A_TEXT80X48` | 15 | 80x48 text with per-cell attributes. **PICO9918:** selectable with `gfx_screen` (16x16 sprites required); also reported after the shell `height 48` command. |
+| `GFX_MODE_F18A_TEXT80X60` | 16 | 80x60 text with per-cell attributes. **PICO9918:** selectable with `gfx_screen` (16x16 sprites required); also reported after the shell `height 60` command. |
+| `GFX_MODE_TEXT80X26` | 17 | Standard 80x26 Text80, global colors, no F18A ECM. 9938/9958. |
 
 ### Sprite mode — `gfx_screen` `sprite_mode` argument
 
@@ -619,19 +620,22 @@ buffers.
 
 **Returns:** `GFX_OK`, `GFX_ERR_INVALID` (bad `sprite_mode`), or
 `GFX_ERR_UNSUPPORTED` (mode not available on the detected VDP;
-`GFX_MODE_F18A_TEXT80X30` without 16x16 sprites; a report-only
-`GFX_MODE_F18A_TEXT80X24/48/60` value; any flags set).
+`GFX_MODE_F18A_TEXT80X24/30/48/60` without 16x16 sprites; any flags set).
 
 **Details:**
 
 - Runs with interrupts masked; clears the screen, resets the graphics cursor to
   (0,0), and updates what `gfx_get_info` reports.
-- On an F18A/PICO9918, non-TEXT80X30 modes run the chip in 9938-compatibility
-  mode; `GFX_CAP_PALETTE` is advertised in every mode when an F18A-compatible
-  device is present.
-- The report-only `GFX_MODE_F18A_TEXT80X24/48/60` values are returned by
-  `gfx_get_info` after the shell's `height` command selects those layouts;
-  `gfx_screen` does not accept them.
+- On an F18A/PICO9918, ordinary Text80 modes use 9938-compatible mode without
+  F18A ECM; `GFX_MODE_F18A_TEXT80X24/30` select the F18A ECM attribute modes.
+  `GFX_CAP_PALETTE` is advertised in every mode when an F18A-compatible device
+  is present.
+- `GFX_MODE_TEXT80` selects standard 80x24 Text80; `GFX_MODE_TEXT80X26`
+  selects standard 80x26 Text80. Neither uses F18A ECM.
+- `GFX_MODE_F18A_TEXT80X24` directly selects F18A ECM 80x24. On a PICO9918,
+  `gfx_screen` also accepts `GFX_MODE_F18A_TEXT80X48` and
+  `GFX_MODE_F18A_TEXT80X60`; all F18A ECM text modes require
+  `GFX_SPRITE_16X16`.
 - Mode/VDP support matrix: see the mode table above.
 - Switching modes changes all VDP table addresses and the location of the
   file-system VDP staging buffers -- re-query `gfx_get_info` and avoid caching

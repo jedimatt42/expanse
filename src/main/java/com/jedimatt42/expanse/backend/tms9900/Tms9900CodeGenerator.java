@@ -3291,6 +3291,9 @@ public final class Tms9900CodeGenerator {
       VariableDeclarationStatementIr declarationStatement =
           (VariableDeclarationStatementIr) statement;
       for (VariableInitIr declaration : declarationStatement.declarations()) {
+        if (tryEmitLocalCharArrayInit(declaration)) {
+          continue;
+        }
         if (declaration.initializer() instanceof ExpressionInitializerIr expressionInitializer) {
           emitExpression(expressionInitializer.expression());
           storeLValue(
@@ -3382,6 +3385,9 @@ public final class Tms9900CodeGenerator {
       } else if (initializer
           instanceof VariableDeclarationForInitializerIr declarationInitializer) {
         for (VariableInitIr declaration : declarationInitializer.declarations()) {
+          if (tryEmitLocalCharArrayInit(declaration)) {
+            continue;
+          }
           if (declaration.initializer() instanceof ExpressionInitializerIr expressionInitializer) {
             emitExpression(expressionInitializer.expression());
             storeLValue(
@@ -3398,6 +3404,37 @@ public final class Tms9900CodeGenerator {
           }
         }
       }
+    }
+
+    /**
+     * Initializes a local char array from a string literal by copying the characters (and trailing
+     * NUL) into the array's frame storage. Without this, the generic scalar-initializer path stores
+     * the literal's address in the first word of the array instead of its contents.
+     */
+    private boolean tryEmitLocalCharArrayInit(VariableInitIr declaration) {
+      if (!isCharArray(declaration.type())
+          || !(declaration.initializer() instanceof ExpressionInitializerIr expressionInitializer)
+          || !(expressionInitializer.expression() instanceof StringLiteralIr stringLiteral)) {
+        return false;
+      }
+      Integer offset = localOffsets.get(declaration.name());
+      if (offset == null || variableRegisters.containsKey(declaration.name())) {
+        return false;
+      }
+      byte[] encoded =
+          decodeStringLiteral(stringLiteral.lexeme())
+              .getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+      int count = storageSize(declaration.type());
+      if (encoded.length > count) {
+        throw new UnsupportedOperationException("String initializer is too large for array");
+      }
+      for (int i = 0; i < count; i++) {
+        int value = i < encoded.length ? encoded[i] & 0xFF : 0;
+        // MOVB stores the high byte of the register, so place the byte there.
+        builder.emit(Asm.li(REG_RESULT, value << 8), null);
+        builder.emit(Asm.movb(Asm.r(REG_RESULT), Asm.idx(offset + i, REG_FRAME)), null);
+      }
+      return true;
     }
 
     private boolean tryEmitInvertedPostDecrementWhile(WhileIr whileIr) {
@@ -5694,7 +5731,10 @@ public final class Tms9900CodeGenerator {
 
     private void emitStoreToFrame(IrType type, int sourceRegister, int frameOffset) {
       if (isByteSized(type)) {
+        // MOVB stores the high byte, so move the low-byte value up before storing.
+        builder.emit(Asm.swpb(Asm.r(sourceRegister)), null);
         builder.emit(Asm.movb(Asm.r(sourceRegister), Asm.idx(frameOffset, REG_FRAME)), null);
+        builder.emit(Asm.swpb(Asm.r(sourceRegister)), null);
         return;
       }
       if (isDouble(type)) {

@@ -772,6 +772,40 @@ class Tms9900CodeGeneratorTest {
     }
   }
 
+  @Test
+  void localCharArrayInitializedByStringLiteralCopiesBytes() {
+    Tms9900Module module = generate("int main() { char s[3] = \"hi\"; return s[0]; }");
+    Tms9900Module.NativeFunction main = function(module, "main");
+    assertContainsSequence(
+        main,
+        List.of(
+            instruction("LI", "R1", ">6800"),
+            instruction("MOVB", "R1", "@>0002(R9)"),
+            instruction("LI", "R1", ">6900"),
+            instruction("MOVB", "R1", "@>0003(R9)")));
+    // The initializer must copy characters, not store the literal's address in the array.
+    assertFalse(
+        main.instructions().stream()
+            .anyMatch(
+                i ->
+                    i.mnemonic().equals("MOV")
+                        && i.operands().size() == 2
+                        && i.operands().get(1).equals("@>0002(R9)")));
+  }
+
+  @Test
+  void localCharAssignmentStoresHighByteInFrame() {
+    Tms9900Module module = generate("int main() { char c = 'a'; term_putc(c); return 0; }");
+    Tms9900Module.NativeFunction main = function(module, "main");
+    assertContainsSequence(
+        main,
+        List.of(
+            instruction("LI", "R1", ">0061"),
+            instruction("SWPB", "R1"),
+            instruction("MOVB", "R1", "@>0004(R9)"),
+            instruction("SWPB", "R1")));
+  }
+
   private Tms9900Module generate(String source) {
     TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.xfc", source)));
     ModuleIr ir = analyzer.analyze(unit);
