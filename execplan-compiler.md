@@ -577,6 +577,18 @@ The compiler should also be able to run as a Language Server Protocol server for
     The original `name_equals()`-based DSRCAT test is restored and passes 7/7 in
     the JS99'er emulator, including the callback API checks.
 
+  - **Fixed expanded-branch target addresses.** A related bug surfaced in
+    `SYSTEST`: when a conditional branch was expanded to `inverted-Jcc` + `B
+    @target`, the `B @` target used the pre-expansion label offset. In
+    `test_hex_from_uint`, `JLT/JEQ L2` targeted `A8C8` instead of the shifted
+    `A8D2`, producing an infinite loop. Expanded branch targets now use the
+    post-expansion label position. Finalized instruction metadata also includes
+    the inserted `B @` words, so dumps/disassemblers show the full expansion.
+
+    Added
+    `Tms9900CodeGeneratorTest.expandedBranchTargetsPointToLabelsAfterExpansion`.
+    `SYSTEST` now passes 36/0 in the JS99'er emulator.
+
 ### 2026-12-04
 
   - **Force Command API re-synced with `../fcmd`.** Added `f18a_gpu_call`

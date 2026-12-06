@@ -30,6 +30,11 @@ fi
 if [ ${#fcapi_files[@]} -gt 0 ]; then
     for file in "${fcapi_files[@]}"; do
         name=$(basename "$file")
-        cp "$file" "$fcapi_target_dir/${name#FCAPI_}"
+        short="${name#FCAPI_}"
+        case "$short" in
+            SYSINFO) short=SYSTEST ;;          # collides with FC built-in SYSINFO
+            GRAPHICSDEMO) short=GDEMO ;;       # TI filenames are limited to 10 chars
+        esac
+        cp "$file" "$fcapi_target_dir/$short"
     done
 fi

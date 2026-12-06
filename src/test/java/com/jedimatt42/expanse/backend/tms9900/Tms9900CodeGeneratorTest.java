@@ -913,6 +913,51 @@ class Tms9900CodeGeneratorTest {
     }
   }
 
+  @Test
+  void expandedBranchTargetsPointToLabelsAfterExpansion() {
+    StringBuilder body = new StringBuilder();
+    for (int i = 0; i < 80; i++) {
+      body.append("term_puts(\"x\");");
+    }
+    Tms9900Module module =
+        generate(
+            "int f(int n) { int i = 0; while (i < n) { "
+                + body
+                + " i = i + 1; } return i; } int main() { return f(3); }");
+
+    int expanded = 0;
+    for (Tms9900Module.NativeFunction function : module.functions()) {
+      int base = Tms9900Module.bankBaseAddress(function.bankId()) + function.entryOffset();
+      for (Tms9900Module.NativeInstruction instruction : function.instructions()) {
+        if (!isRelativeBranch(instruction.mnemonic()) || instruction.words().isEmpty()) {
+          continue;
+        }
+        List<Integer> words = instruction.words();
+        int targetWord = -1;
+        if (words.size() >= 2 && (words.get(0) & 0xFFC0) == 0x0440) {
+          targetWord = words.get(1);
+        } else if (words.size() >= 3 && (words.get(1) & 0xFFC0) == 0x0440) {
+          targetWord = words.get(2);
+        }
+        if (targetWord < 0) {
+          continue;
+        }
+        expanded++;
+        int targetOffset = (targetWord & 0xFFFF) - base;
+        assertTrue(
+            function.labels().containsKey(targetOffset),
+            function.name()
+                + " expanded branch "
+                + instruction.mnemonic()
+                + " at "
+                + Integer.toHexString(instruction.offset())
+                + " targets non-label offset "
+                + Integer.toHexString(targetOffset));
+      }
+    }
+    assertTrue(expanded > 0, "expected at least one expanded long branch");
+  }
+
   private static boolean isRelativeBranch(String mnemonic) {
     return switch (mnemonic) {
       case "JMP",

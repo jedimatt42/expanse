@@ -6404,11 +6404,14 @@ public final class Tms9900CodeGenerator {
         wordCursor++;
         // Insert expanded instruction
         int bOpcode = 0x0460; // B @ (symbolic, register 0)
+        int targetWord = fixup.labelOffset() / 2;
+        int shiftedTargetWord = targetWord + expansionWordsBefore(fixups, targetWord);
+        int targetAddress = baseAddress + shiftedTargetWord * 2;
         switch (fixup.mnemonic) {
           case "JMP" -> {
             // B @target (2 words)
             expandedList.add(bOpcode);
-            expandedList.add((baseAddress + fixup.labelOffset) & 0xFFFF);
+            expandedList.add(targetAddress & 0xFFFF);
           }
           default -> {
             // Inverted conditional +2 then B @target (3 words)
@@ -6426,7 +6429,7 @@ public final class Tms9900CodeGenerator {
                 };
             expandedList.add(invertedOpcode | 2); // skip 1 word (B @ is 2 words)
             expandedList.add(bOpcode);
-            expandedList.add((baseAddress + fixup.labelOffset) & 0xFFFF);
+            expandedList.add(targetAddress & 0xFFFF);
           }
         }
       }
@@ -6455,8 +6458,14 @@ public final class Tms9900CodeGenerator {
           }
         }
         int newStart = oldStart + shift;
+        int newCount = oldCount;
+        for (LongBranchFixup f : fixups) {
+          if (f.wordIndex == oldStart) {
+            newCount += f.mnemonic.equals("JMP") ? 1 : 2;
+          }
+        }
         List<Integer> instrWords = new ArrayList<>();
-        for (int w = 0; w < oldCount; w++) {
+        for (int w = 0; w < newCount; w++) {
           int newIdx = newStart + w;
           if (newIdx < expanded.length) {
             instrWords.add(expanded[newIdx] & 0xFFFF);
