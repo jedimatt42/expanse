@@ -6317,6 +6317,16 @@ public final class Tms9900CodeGenerator {
       return fixups;
     }
 
+    private static int expansionWordsBefore(List<LongBranchFixup> fixups, int wordIndex) {
+      int added = 0;
+      for (LongBranchFixup fixup : fixups) {
+        if (fixup.wordIndex() < wordIndex) {
+          added += fixup.mnemonic().equals("JMP") ? 1 : 2;
+        }
+      }
+      return added;
+    }
+
     private FinalizedFunction finalize(Map<String, Integer> symbolAddresses) {
       optimize();
 
@@ -6334,7 +6344,9 @@ public final class Tms9900CodeGenerator {
         idx++;
       }
 
-      // First pass: resolve absolute patches and apply in-range relative branches.
+      // Resolve absolute patches first. Relative branch displacements are recomputed below,
+      // after long-branch expansion has been planned, because expansions shift both branch
+      // and target positions.
       for (Patch patch : patches) {
         if (patch.kind == Tms9900Assembler.PatchKind.ABSOLUTE) {
           Integer address = symbolAddresses.get(patch.symbol);
@@ -6342,22 +6354,41 @@ public final class Tms9900CodeGenerator {
             throw new IllegalStateException("Unknown symbol " + patch.symbol);
           }
           resolved[patch.wordIndex] = address & 0xFFFF;
-        } else {
-          Integer labelOffset = labels.get(patch.labelId);
-          if (labelOffset == null) {
-            throw new IllegalStateException("Unresolved label L" + patch.labelId + " in " + name);
-          }
-          int instructionAddress = baseAddress + (patch.wordIndex * 2);
-          int targetAddress = baseAddress + labelOffset;
-          int displacement = (targetAddress - (instructionAddress + 2)) / 2;
-          if (displacement >= -128 && displacement <= 127) {
-            resolved[patch.wordIndex] =
-                (resolved[patch.wordIndex] & 0xFF00) | (displacement & 0xFF);
-          }
         }
       }
 
       List<LongBranchFixup> fixups = collectLongBranchFixups();
+      java.util.Set<Integer> expandedWords = new java.util.HashSet<>();
+      for (LongBranchFixup fixup : fixups) {
+        expandedWords.add(fixup.wordIndex());
+      }
+
+      // Recompute every remaining relative branch using positions after expansion. A branch
+      // that crosses an expanded long branch would otherwise point into the inserted words.
+      for (Patch patch : patches) {
+        if (patch.kind == Tms9900Assembler.PatchKind.ABSOLUTE
+            || expandedWords.contains(patch.wordIndex)) {
+          continue;
+        }
+        Integer labelOffset = labels.get(patch.labelId);
+        if (labelOffset == null) {
+          throw new IllegalStateException("Unresolved label L" + patch.labelId + " in " + name);
+        }
+        int branchWord = patch.wordIndex;
+        int targetWord = labelOffset / 2;
+        int shiftedBranchWord = branchWord + expansionWordsBefore(fixups, branchWord);
+        int shiftedTargetWord = targetWord + expansionWordsBefore(fixups, targetWord);
+        int displacement = shiftedTargetWord - shiftedBranchWord - 1;
+        if (displacement < -128 || displacement > 127) {
+          throw new IllegalStateException(
+              "Branch at word "
+                  + branchWord
+                  + " in "
+                  + name
+                  + " is out of range after long-branch expansion");
+        }
+        resolved[patch.wordIndex] = (resolved[patch.wordIndex] & 0xFF00) | (displacement & 0xFF);
+      }
 
       // Second pass: expand out-of-range branches, building a new resolved array
       int[] expanded;

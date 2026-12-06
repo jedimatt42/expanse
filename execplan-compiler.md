@@ -562,25 +562,20 @@ The compiler should also be able to run as a Language Server Protocol server for
     hardware layout. Added
     `Tms9900CodeGeneratorTest.callbackAdaptersPreserveArgumentAndReturn`.
 
-  - **DSRCAT callback test reworked; layout-sensitive char-loop bug tracked.**
-    The port's hand-written `name_equals()` loop returned incorrect results on
-    hardware for some literal lengths (for example `name_equals("A","A")`
-    returned 0 even though the char loads were correct), and a slightly larger
-    variant of the same function hung inside the catalog callback. The same
-    layout-sensitive behavior appeared in the directory-name capture. This looks
-    like a code-generation/peephole bug that depends on instruction layout and
-    remains a follow-up item.
+  - **Fixed relative branch displacements across long-branch expansions.**
+    When `finalize()` expanded an out-of-range branch it inserted extra words
+    and shifted subsequent instructions/labels, but other relative branches that
+    crossed the expansion kept their pre-expansion displacement. In
+    `name_equals()` the loop-exit `JEQ L1` jumped into the middle of an expanded
+    `B @L0`, skipping the compare setup so `name[i]` was read from address `i`
+    (ROM byte `>E0`). This produced the layout-sensitive wrong results and hangs
+    observed in DSRCAT. `finalize()` now recomputes every non-expanded relative
+    branch from the post-expansion positions.
 
-    To keep DSRCAT testing the real callback API path, the test now:
-    - calls `hex_from_uint` in both callbacks,
-    - calls `term_puts` in the directory callback,
-    - calls `str_cmp_icase("Hello", "hello")` in the volume callback,
-    - copies the directory entry name with a fixed 10-byte loop in the callback,
-    - does the final `ZZCATFIL` comparison with `str_cmp_icase` after the
-      catalog returns.
-
-    DSRCAT completes with all 8 checks passing, including the callback API
-    checks.
+    Added
+    `Tms9900CodeGeneratorTest.relativeBranchesCrossingLongBranchExpansionTargetLabels`.
+    The original `name_equals()`-based DSRCAT test is restored and passes 7/7 in
+    the JS99'er emulator, including the callback API checks.
 
 ### 2026-12-04
 

@@ -166,8 +166,6 @@ int vol_calls;
 int dir_calls;
 int found_scratch;
 int cb_api_ok;
-int cb_icase_ok;
-char seen_zz[11];
 
 void check_callback_api(int value, char* want) {
     char* s;
@@ -182,16 +180,34 @@ void check_callback_api(int value, char* want) {
     }
 }
 
+int name_equals(char* name, char* want) {
+    int i;
+    char a;
+    char b;
+    i = 0;
+    while (name[i] != 0 && want[i] != 0) {
+        a = name[i];
+        b = want[i];
+        if (a >= 'a' && a <= 'z') {
+            a = a - 32;
+        }
+        if (b >= 'a' && b <= 'z') {
+            b = b - 32;
+        }
+        if (a != b) {
+            return 0;
+        }
+        i = i + 1;
+    }
+    return name[i] == want[i];
+}
+
 void on_vol(struct VolInfo* v) {
     check_callback_api(0x1234, "1234");
-    if (str_cmp_icase("Hello", "hello") == 0) {
-        cb_icase_ok = 1;
-    }
     vol_calls = vol_calls + 1;
 }
 
 void on_dir(struct DirEntry* d) {
-    int i;
     check_callback_api(0xABCD, "ABCD");
     dir_calls = dir_calls + 1;
     if (dir_calls == 1) {
@@ -199,11 +215,8 @@ void on_dir(struct DirEntry* d) {
         term_puts(d->name);
         term_putc('\n');
     }
-    if (d->name[0] == 'Z') {
-        for (i = 0; i < 10; i = i + 1) {
-            seen_zz[i] = d->name[i];
-        }
-        seen_zz[10] = 0;
+    if (name_equals(d->name, "ZZCATFIL")) {
+        found_scratch = 1;
     }
 }
 
@@ -265,22 +278,16 @@ void test_catalog() {
     dir_calls = 0;
     found_scratch = 0;
     cb_api_ok = 1;
-    cb_icase_ok = 0;
-    seen_zz[0] = 0;
 
     r = dsr_catalog(dsr, path, on_vol, on_dir);
     if (r != 0) {
         fc_skip("catalog not supported on this device");
     } else {
-        if (str_cmp_icase(seen_zz, "ZZCATFIL") == 0) {
-            found_scratch = 1;
-        }
         fc_check_eq_int("catalog result", r, 0);
         fc_check_eq_int("volume callback once", vol_calls, 1);
         fc_check("directory callbacks", dir_calls >= 1);
         fc_check_eq_int("scratch file found", found_scratch, 1);
         fc_check("callbacks can call api", cb_api_ok);
-        fc_check("callback str_cmp_icase", cb_icase_ok);
 
         term_puts("entries listed: ");
         term_puts(str_from_uint(dir_calls));

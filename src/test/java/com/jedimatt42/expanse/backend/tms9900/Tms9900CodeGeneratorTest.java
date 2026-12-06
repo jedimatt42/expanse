@@ -866,6 +866,73 @@ class Tms9900CodeGeneratorTest {
             instruction("SWPB", "R1")));
   }
 
+  @Test
+  void relativeBranchesCrossingLongBranchExpansionTargetLabels() {
+    Tms9900Module module =
+        generate(
+            "int name_equals(char* name, char* want) {"
+                + " int i; char a; char b; i = 0;"
+                + " while (name[i] != 0 && want[i] != 0) {"
+                + "  a = name[i]; b = want[i];"
+                + "  if (a >= 'a' && a <= 'z') { a = a - 32; }"
+                + "  if (b >= 'a' && b <= 'z') { b = b - 32; }"
+                + "  if (a != b) { return 0; }"
+                + "  i = i + 1;"
+                + " }"
+                + " return name[i] == want[i];"
+                + "}"
+                + "int main() { return name_equals(\"A\", \"A\"); }");
+
+    for (Tms9900Module.NativeFunction function : module.functions()) {
+      for (Tms9900Module.NativeInstruction instruction : function.instructions()) {
+        if (!isRelativeBranch(instruction.mnemonic()) || instruction.words().isEmpty()) {
+          continue;
+        }
+        int word = instruction.words().get(0) & 0xFFFF;
+        if ((word & 0xFFC0) == 0x0440) {
+          continue; // expanded long branch: B @target
+        }
+        int displacement = word & 0xFF;
+        if ((displacement & 0x80) != 0) {
+          displacement -= 256;
+        }
+        if (Math.abs(displacement) <= 3) {
+          continue; // long-branch expansion helper (inverted branch over B @)
+        }
+        int target = instruction.offset() + 2 + displacement * 2;
+        assertTrue(
+            function.labels().containsKey(target),
+            function.name()
+                + " branch "
+                + instruction.mnemonic()
+                + " at "
+                + Integer.toHexString(instruction.offset())
+                + " targets non-label offset "
+                + Integer.toHexString(target));
+      }
+    }
+  }
+
+  private static boolean isRelativeBranch(String mnemonic) {
+    return switch (mnemonic) {
+      case "JMP",
+              "JEQ",
+              "JNE",
+              "JLT",
+              "JGT",
+              "JLE",
+              "JHE",
+              "JH",
+              "JL",
+              "JNC",
+              "JNO",
+              "JOC",
+              "JOP" ->
+          true;
+      default -> false;
+    };
+  }
+
   private Tms9900Module generate(String source) {
     TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.xfc", source)));
     ModuleIr ir = analyzer.analyze(unit);

@@ -4,6 +4,20 @@
 
 Expanse for ForceCommand (`expanse`) — a Java cross-compiler that compiles the Expanse language (`.xfc` files) into native TMS9900 machine code for the TI-99/4A Force Command environment. Outputs a TIFILES `PROGRAM` file loadable on the target.
 
+## JS99'er emulator testing
+
+A global OpenCode skill `js99er` documents the local JS99'er agent bridge for running and debugging ForceCommand/Expanse output. Load it with `@js99er` or the `skill` tool before driving the emulator. It covers screen sampling, keystrokes, CPU/VDP state, settings, breakpoints, console ROM/GROM loading, screenshots, and TIPI files.
+
+Quick start:
+
+```sh
+cd /home/matthew/dev/ti994a/js99er-angular && npm run agent-bridge
+# open http://localhost:4200/#/?agentBridge=1
+node /home/matthew/dev/ti994a/js99er-angular/tools/agent.cjs health
+```
+
+Put test files in `~/tipi_disk`; the emulated TIPI sees that tree when the `tipi` setting is `FULL` (or `MOUSE`).
+
 ## Developer Commands
 
 ```sh
