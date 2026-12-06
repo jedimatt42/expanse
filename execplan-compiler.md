@@ -533,6 +533,55 @@ The compiler should also be able to run as a Language Server Protocol server for
     `vartest` had the same issue with `char name[10] = "ZZAPITEST9";` (now
     `name[11]`).
 
+  - **Fixed function entry offsets when long branches are expanded.** Functions
+    containing a branch whose target is out of range for a one-word relative
+    branch are expanded during finalization (a `JMP` grows by one word, a
+    conditional grows by two). Function entry offsets were computed from the
+    pre-expansion size, so every function after an expanded branch in the same
+    bank got an entry address that was too small. `DSRCAT` hit this: the header
+    jumped to the final `B *R11` of the previous function, which returned
+    immediately with garbage in R1 (`error result: 9325`) and never ran `main`.
+    `byteLength()` now accounts for the same expansion that `finalize()`
+    performs, via a shared `collectLongBranchFixups()` helper.
+
+    Added `Tms9900CodeGeneratorTest.longBranchExpansionKeepsSubsequentEntryOffsetsAccurate`.
+
+  - **Fixed FC callback adapters.** Callback adapter stubs (used when passing a
+    function to an FC API `funcptr<...>` parameter, e.g. `dsr_catalog` or
+    `term_set_identify_hook`) reserved only 64 bytes, but the generated stub is
+    102 bytes. The stub was truncated before its mapper-restore/return sequence,
+    so the first callback fell into the next adapter and the program hung. The
+    adapter also clobbered R1 while saving the SAMS page registers, losing the
+    callback's incoming argument (for `dsr_catalog` this passed a page number
+    instead of the `VolInfo*`/`DirEntry*`).
+
+    Adapter slots are now 128 bytes and the generator rejects a stub that does
+    not fit. The incoming R1 argument is saved on the stack and restored just
+    before the callback is invoked. The computed SAMS page is shifted into the
+    high byte (`SWPB`) before writing the mapper, matching `stramp.asm` and the
+    hardware layout. Added
+    `Tms9900CodeGeneratorTest.callbackAdaptersPreserveArgumentAndReturn`.
+
+  - **DSRCAT callback test reworked; layout-sensitive char-loop bug tracked.**
+    The port's hand-written `name_equals()` loop returned incorrect results on
+    hardware for some literal lengths (for example `name_equals("A","A")`
+    returned 0 even though the char loads were correct), and a slightly larger
+    variant of the same function hung inside the catalog callback. The same
+    layout-sensitive behavior appeared in the directory-name capture. This looks
+    like a code-generation/peephole bug that depends on instruction layout and
+    remains a follow-up item.
+
+    To keep DSRCAT testing the real callback API path, the test now:
+    - calls `hex_from_uint` in both callbacks,
+    - calls `term_puts` in the directory callback,
+    - calls `str_cmp_icase("Hello", "hello")` in the volume callback,
+    - copies the directory entry name with a fixed 10-byte loop in the callback,
+    - does the final `ZZCATFIL` comparison with `str_cmp_icase` after the
+      catalog returns.
+
+    DSRCAT completes with all 8 checks passing, including the callback API
+    checks.
+
 ### 2026-12-04
 
   - **Force Command API re-synced with `../fcmd`.** Added `f18a_gpu_call`

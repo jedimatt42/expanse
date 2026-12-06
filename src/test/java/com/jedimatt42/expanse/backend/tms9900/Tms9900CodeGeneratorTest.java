@@ -747,6 +747,66 @@ class Tms9900CodeGeneratorTest {
             "int main(char* args) { term_puts(\"x\"); return helper(); } "
                 + "int helper() { return 7; }");
 
+    assertFunctionEntriesMatchBankBytes(module);
+  }
+
+  @Test
+  void longBranchExpansionKeepsSubsequentEntryOffsetsAccurate() {
+    StringBuilder source = new StringBuilder("int main() { int x = 0; if (x == 0) { ");
+    for (int i = 0; i < 200; i++) {
+      source.append("term_puts(\"x\");");
+    }
+    source.append(" } return helper(); } int helper() { return 7; }");
+
+    Tms9900Module module = generate(source.toString());
+    assertFunctionEntriesMatchBankBytes(module);
+  }
+
+  @Test
+  void callbackAdaptersPreserveArgumentAndReturn() {
+    Tms9900Module module =
+        generate(
+            "void cb1(struct VolInfo* v) { term_putc('a'); } "
+                + "void cb2(struct DirEntry* d) { term_putc('b'); } "
+                + "int main() { return dsr_catalog((struct DeviceServiceRoutine*)0, \"x\", cb1, cb2); }");
+
+    byte[] data = module.dataBytes();
+    List<Integer> starts = new java.util.ArrayList<>();
+    for (int i = 0; i + 3 < data.length; i += 2) {
+      int w0 = ((data[i] & 0xFF) << 8) | (data[i + 1] & 0xFF);
+      int w1 = ((data[i + 2] & 0xFF) << 8) | (data[i + 3] & 0xFF);
+      if (w0 == 0x064A && w1 == 0xC68B) {
+        starts.add(i);
+      }
+    }
+    assertEquals(2, starts.size(), "expected one adapter per callback");
+
+    for (int i = 0; i < starts.size(); i++) {
+      int start = starts.get(i);
+      int limit = i + 1 < starts.size() ? starts.get(i + 1) : data.length;
+      boolean restoresArgument = false;
+      boolean hasReturn = false;
+      boolean shiftsPage = false;
+      for (int off = start; off + 3 < limit; off += 2) {
+        int w0 = ((data[off] & 0xFF) << 8) | (data[off + 1] & 0xFF);
+        int w1 = ((data[off + 2] & 0xFF) << 8) | (data[off + 3] & 0xFF);
+        if (w0 == 0xC06A && w1 == 0x0004) {
+          restoresArgument = true;
+        }
+        if (w0 == 0x045B) {
+          hasReturn = true;
+        }
+        if (w0 == 0x06C1) {
+          shiftsPage = true;
+        }
+      }
+      assertTrue(restoresArgument, "adapter " + i + " should restore the R1 callback argument");
+      assertTrue(shiftsPage, "adapter " + i + " should shift the page into the SAMS high byte");
+      assertTrue(hasReturn, "adapter " + i + " should end with B *R11");
+    }
+  }
+
+  private static void assertFunctionEntriesMatchBankBytes(Tms9900Module module) {
     for (Tms9900Module.NativeFunction function : module.functions()) {
       if (function.instructions().isEmpty()) {
         continue;

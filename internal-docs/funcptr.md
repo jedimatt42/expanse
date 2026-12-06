@@ -247,12 +247,15 @@ therefore be placed in the data section's resident pages 1‑3
    a `ReferenceIr(FUNCTION)` or `FuncPtrLiteralIr` and the API parameter type
    starts with `funcptr<`, mark that function as needing an adapter.
 
-2. **Generation**: For each marked function, generate a 44‑byte adapter at the
-   end of the data section (pages 1‑3). The adapter code:
-   - Saves R11 (FC's return address)
+2. **Generation**: For each marked function, generate an adapter in a 128‑byte
+   slot at the end of the data section (pages 1‑3). The adapter code:
+   - Saves R11 (FC's return address) and the incoming R1 callback argument
    - Reads current code window mapper registers at `0x4014`/`0x4016`
    - Computes SAMS page = `procInfoPtr‑>base_page + callback_bank * 2`
+     and places the page number in the high byte (`SWPB`) before writing the
+     mapper registers
    - Maps pages for the callback's bank
+   - Restores the callback argument into R1
    - BL to the callback function
    - Restores mapper registers
    - Returns to FC
@@ -261,8 +264,9 @@ therefore be placed in the data section's resident pages 1‑3
    reference and the API parameter is `funcptr<...>`, emit the adapter's
    16‑bit data address instead of the funcptr data constant address.
 
-4. **Reservation**: Reserve 256 bytes at data offset 4096+ (page 1,
-   `0xD000+`). Auto‑pad the data section to at least 4K + 256 bytes.
+4. **Reservation**: Reserve 512 bytes at data offset 4096+ (page 1,
+   `0xD000+`), 128 bytes per slot. Auto‑pad the data section to at least
+   4K + 512 bytes.
 
 ### Adapter Code
 
@@ -272,6 +276,8 @@ therefore be placed in the data section's resident pages 1‑3
 
 AI  R10, -2
 MOV R11, *R10                     ; save FC's return address
+AI  R10, -2
+MOV R1, *R10                      ; save callback argument
 
 LI  R12, >1E00                    ; SAMS mapper CRU base
 SBO 0                              ; enable mapper register access
@@ -285,14 +291,15 @@ MOV R2, @2(R10)                   ; save upper page
 MOV @procInfoPtr, R12             ; >2006: ProcInfo pointer
 MOV *R12, R1                      ; R1 = proc_base
 AI  R1, CALLBACK_BANK_MUL2        ; R1 = proc_base + bank*2 (lower page)
-MOV R1, R2
-INC R2                            ; R2 = lower + 1 (upper page)
-
+SWPB R1                           ; page number lives in the SAMS high byte
 LI  R12, >1E00
 SBO 0
 MOV R1, @>4014                    ; map lower page at 0xA000
-MOV R2, @>4016                    ; map upper page at 0xB000
+AI  R1, >0100                     ; upper page = lower + 1
+MOV R1, @>4016                    ; map upper page at 0xB000
 SBZ 0
+
+MOV @4(R10), R1                   ; restore callback argument
 
 BL  @CALLBACK_ADDRESS              ; call actual callback
 
@@ -302,7 +309,8 @@ MOV *R10, @>4014                  ; restore 0xA000 page
 MOV @2(R10), @>4016              ; restore 0xB000 page
 SBZ 0
 
-AI  R10, 4
+AI  R10, 4                        ; drop saved pages
+AI  R10, 2                        ; drop saved argument
 MOV *R10+, R11
 B   *R11
 ```

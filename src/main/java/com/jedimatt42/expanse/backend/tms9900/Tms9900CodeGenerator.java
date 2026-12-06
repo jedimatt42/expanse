@@ -79,7 +79,7 @@ public final class Tms9900CodeGenerator {
   private static final int SAMS_CRU_BASE = 0x1E00;
   private static final int SAMS_MAPPER_BOT = 0x4014;
   private static final int SAMS_MAPPER_TOP = 0x4016;
-  private static final int ADAPTER_STUB_SIZE = 64;
+  private static final int ADAPTER_STUB_SIZE = 128;
   private static final int SAMS_BANK_SIZE = 0x2000;
   private static final int FC_HEADER_SIZE = 8;
   private static final int BANK0_TRAMPOLINE_RESERVE = 96;
@@ -6227,7 +6227,11 @@ public final class Tms9900CodeGenerator {
 
     private int byteLength() {
       optimize();
-      return words.size() * 2;
+      int extraWords = 0;
+      for (LongBranchFixup fixup : collectLongBranchFixups()) {
+        extraWords += fixup.mnemonic.equals("JMP") ? 1 : 2;
+      }
+      return (words.size() + extraWords) * 2;
     }
 
     private Label label() {
@@ -6270,26 +6274,22 @@ public final class Tms9900CodeGenerator {
       }
     }
 
-    private record LongBranchFixup(int wordIndex, int targetAddress, String mnemonic) {}
+    private record LongBranchFixup(int wordIndex, int labelOffset, String mnemonic) {}
 
-    private FinalizedFunction finalize(Map<String, Integer> symbolAddresses) {
+    /**
+     * Finds branches whose target is out of range for a one-word relative branch. Expansion only
+     * depends on offsets within the function, so this is valid before a function's entry address is
+     * known. Used by both size accounting and finalization.
+     */
+    private List<LongBranchFixup> collectLongBranchFixups() {
       optimize();
-
-      int[] resolved = words.stream().mapToInt(Integer::intValue).toArray();
-      int baseAddress = symbolAddresses.getOrDefault(name, 0xA008);
-
-      // Find the mnemonic for each word (for branch expansion decisions)
       int[] wordMnemonicIndex = new int[words.size()];
       java.util.Arrays.fill(wordMnemonicIndex, -1);
       String[] instructionMnemonics = new String[instructions.size()];
-      int[] instructionWordStarts = new int[instructions.size()];
-      int[] instructionWordCounts = new int[instructions.size()];
       int idx = 0;
       for (InstructionSeed seed : instructions) {
         int firstWord = seed.offset / 2;
         instructionMnemonics[idx] = seed.mnemonic;
-        instructionWordStarts[idx] = firstWord;
-        instructionWordCounts[idx] = seed.wordCount;
         for (int w = 0; w < seed.wordCount; w++) {
           if (firstWord + w < wordMnemonicIndex.length) {
             wordMnemonicIndex[firstWord + w] = idx;
@@ -6298,8 +6298,43 @@ public final class Tms9900CodeGenerator {
         idx++;
       }
 
-      // First pass: resolve absolute patches and identify out-of-range branches
       List<LongBranchFixup> fixups = new ArrayList<>();
+      for (Patch patch : patches) {
+        if (patch.kind == Tms9900Assembler.PatchKind.ABSOLUTE) {
+          continue;
+        }
+        Integer labelOffset = labels.get(patch.labelId);
+        if (labelOffset == null) {
+          throw new IllegalStateException("Unresolved label L" + patch.labelId + " in " + name);
+        }
+        int displacement = (labelOffset - ((patch.wordIndex * 2) + 2)) / 2;
+        if (displacement < -128 || displacement > 127) {
+          int mnemIdx = wordMnemonicIndex[patch.wordIndex];
+          String mnem = mnemIdx >= 0 ? instructionMnemonics[mnemIdx] : "JMP";
+          fixups.add(new LongBranchFixup(patch.wordIndex, labelOffset, mnem));
+        }
+      }
+      return fixups;
+    }
+
+    private FinalizedFunction finalize(Map<String, Integer> symbolAddresses) {
+      optimize();
+
+      int[] resolved = words.stream().mapToInt(Integer::intValue).toArray();
+      int baseAddress = symbolAddresses.getOrDefault(name, 0xA008);
+
+      String[] instructionMnemonics = new String[instructions.size()];
+      int[] instructionWordStarts = new int[instructions.size()];
+      int[] instructionWordCounts = new int[instructions.size()];
+      int idx = 0;
+      for (InstructionSeed seed : instructions) {
+        instructionMnemonics[idx] = seed.mnemonic;
+        instructionWordStarts[idx] = seed.offset / 2;
+        instructionWordCounts[idx] = seed.wordCount;
+        idx++;
+      }
+
+      // First pass: resolve absolute patches and apply in-range relative branches.
       for (Patch patch : patches) {
         if (patch.kind == Tms9900Assembler.PatchKind.ABSOLUTE) {
           Integer address = symbolAddresses.get(patch.symbol);
@@ -6315,16 +6350,14 @@ public final class Tms9900CodeGenerator {
           int instructionAddress = baseAddress + (patch.wordIndex * 2);
           int targetAddress = baseAddress + labelOffset;
           int displacement = (targetAddress - (instructionAddress + 2)) / 2;
-          if (displacement < -128 || displacement > 127) {
-            int mnemIdx = wordMnemonicIndex[patch.wordIndex];
-            String mnem = mnemIdx >= 0 ? instructionMnemonics[mnemIdx] : "JMP";
-            fixups.add(new LongBranchFixup(patch.wordIndex, targetAddress, mnem));
-          } else {
+          if (displacement >= -128 && displacement <= 127) {
             resolved[patch.wordIndex] =
                 (resolved[patch.wordIndex] & 0xFF00) | (displacement & 0xFF);
           }
         }
       }
+
+      List<LongBranchFixup> fixups = collectLongBranchFixups();
 
       // Second pass: expand out-of-range branches, building a new resolved array
       int[] expanded;
@@ -6344,7 +6377,7 @@ public final class Tms9900CodeGenerator {
           case "JMP" -> {
             // B @target (2 words)
             expandedList.add(bOpcode);
-            expandedList.add(fixup.targetAddress & 0xFFFF);
+            expandedList.add((baseAddress + fixup.labelOffset) & 0xFFFF);
           }
           default -> {
             // Inverted conditional +2 then B @target (3 words)
@@ -6362,7 +6395,7 @@ public final class Tms9900CodeGenerator {
                 };
             expandedList.add(invertedOpcode | 2); // skip 1 word (B @ is 2 words)
             expandedList.add(bOpcode);
-            expandedList.add(fixup.targetAddress & 0xFFFF);
+            expandedList.add((baseAddress + fixup.labelOffset) & 0xFFFF);
           }
         }
       }
@@ -6675,6 +6708,15 @@ public final class Tms9900CodeGenerator {
         asm.encodeGeneralAddressPair(
             Tms9900Assembler.Mnemonic.MOV, Asm.r(REG_RETURN), Asm.ind(REG_STACK)));
 
+    // Preserve the callback argument (passed in R1) while we use R1/R2 for the
+    // mapper save area and page computation.
+    addEncoded(
+        words, asm.encodeSingleGeneralAddress(Tms9900Assembler.Mnemonic.DECT, Asm.r(REG_STACK)));
+    addEncoded(
+        words,
+        asm.encodeGeneralAddressPair(
+            Tms9900Assembler.Mnemonic.MOV, Asm.r(REG_RESULT), Asm.ind(REG_STACK)));
+
     addEncoded(
         words,
         asm.encodeRegisterImmediate(Tms9900Assembler.Mnemonic.LI, REG_SAMS, SAMS_CRU_BASE, null));
@@ -6711,12 +6753,9 @@ public final class Tms9900CodeGenerator {
     addEncoded(
         words,
         asm.encodeRegisterImmediate(Tms9900Assembler.Mnemonic.AI, REG_RESULT, bankId * 2, null));
+    // The SAMS mapper page number lives in the high byte (see stramp.asm).
     addEncoded(
-        words,
-        asm.encodeGeneralAddressPair(
-            Tms9900Assembler.Mnemonic.MOV, Asm.r(REG_RESULT), Asm.r(REG_WORK)));
-    addEncoded(
-        words, asm.encodeSingleGeneralAddress(Tms9900Assembler.Mnemonic.INC, Asm.r(REG_WORK)));
+        words, asm.encodeSingleGeneralAddress(Tms9900Assembler.Mnemonic.SWPB, Asm.r(REG_RESULT)));
 
     addEncoded(
         words,
@@ -6727,10 +6766,18 @@ public final class Tms9900CodeGenerator {
         asm.encodeGeneralAddressPair(
             Tms9900Assembler.Mnemonic.MOV, Asm.r(REG_RESULT), Asm.absAddr(SAMS_MAPPER_BOT)));
     addEncoded(
+        words, asm.encodeRegisterImmediate(Tms9900Assembler.Mnemonic.AI, REG_RESULT, 0x0100, null));
+    addEncoded(
         words,
         asm.encodeGeneralAddressPair(
-            Tms9900Assembler.Mnemonic.MOV, Asm.r(REG_WORK), Asm.absAddr(SAMS_MAPPER_TOP)));
+            Tms9900Assembler.Mnemonic.MOV, Asm.r(REG_RESULT), Asm.absAddr(SAMS_MAPPER_TOP)));
     addEncoded(words, asm.encodeCruBit(Tms9900Assembler.Mnemonic.SBZ, 0));
+
+    // Restore the saved callback argument before entering the target function.
+    addEncoded(
+        words,
+        asm.encodeGeneralAddressPair(
+            Tms9900Assembler.Mnemonic.MOV, Asm.idx(4, REG_STACK), Asm.r(REG_RESULT)));
 
     addEncoded(
         words, asm.encodeSingleGeneralAddress(Tms9900Assembler.Mnemonic.BL, Asm.absAddr(funcAddr)));
@@ -6751,6 +6798,9 @@ public final class Tms9900CodeGenerator {
 
     addEncoded(
         words, asm.encodeRegisterImmediate(Tms9900Assembler.Mnemonic.AI, REG_STACK, 4, null));
+    // Drop the saved callback argument.
+    addEncoded(
+        words, asm.encodeRegisterImmediate(Tms9900Assembler.Mnemonic.AI, REG_STACK, 2, null));
     addEncoded(
         words,
         asm.encodeGeneralAddressPair(
@@ -6759,6 +6809,15 @@ public final class Tms9900CodeGenerator {
         words, asm.encodeSingleGeneralAddress(Tms9900Assembler.Mnemonic.B, Asm.ind(REG_RETURN)));
 
     byte[] bytes = new byte[ADAPTER_STUB_SIZE];
+    if (words.size() * 2 > bytes.length) {
+      throw new IllegalStateException(
+          "callback adapter for "
+              + funcName
+              + " needs "
+              + (words.size() * 2)
+              + " bytes but ADAPTER_STUB_SIZE is "
+              + ADAPTER_STUB_SIZE);
+    }
     for (int i = 0; i < words.size() && i * 2 < bytes.length; i++) {
       bytes[i * 2] = (byte) ((words.get(i) >>> 8) & 0xFF);
       bytes[i * 2 + 1] = (byte) (words.get(i) & 0xFF);
