@@ -159,7 +159,7 @@ int fc_summary() {
     return 0;
 }
 // I5 - system variables.
-// Covers: var_set, var_get.
+// Covers: var_set, var_get, and the var_set status codes.
 
 void test_set_get() {
     char name[8] = "TESTVAR";
@@ -167,7 +167,7 @@ void test_set_get() {
     char value[82];
     char value2[82];
 
-    var_set(name, "hello world");
+    fc_check_eq_int("set ok", var_set(name, "hello world"), VAR_OK);
     fc_check("var_get found", var_get(name, value, 82));
     fc_check_eq_int("var_get value", str_cmp(value, "hello world"), 0);
 
@@ -175,15 +175,15 @@ void test_set_get() {
     fc_check_eq_int("var_get lower value", str_cmp(value, "hello world"), 0);
     fc_check_eq_int("var_get leaves name", str_cmp(lower, "testvar"), 0);
 
-    var_set(name, "second");
+    fc_check_eq_int("set overwrite", var_set(name, "second"), VAR_OK);
     fc_check("var_get overwritten", var_get(name, value, 82));
     fc_check_eq_int("var_get overwritten value", str_cmp(value, "second"), 0);
 
-    var_set(lower, "third");
+    fc_check_eq_int("set lower overwrite", var_set(lower, "third"), VAR_OK);
     fc_check("var_get via lower overwrite", var_get(name, value, 82));
     fc_check_eq_int("var_get third", str_cmp(value, "third"), 0);
 
-    var_set(name, "copy");
+    fc_check_eq_int("set copy", var_set(name, "copy"), VAR_OK);
     fc_check("var_get copy", var_get(name, value, 82));
     value[0] = 'X';
     fc_check("var_get copy again", var_get(name, value2, 82));
@@ -197,15 +197,15 @@ void test_remove() {
     fc_check_eq_int("gone absent", var_get(name, value, 82), 0);
     fc_check_eq_int("gone buffer empty", value[0], 0);
 
-    var_set(name, "temporary");
+    fc_check_eq_int("set temporary", var_set(name, "temporary"), VAR_OK);
     fc_check("gone temporary", var_get(name, value, 82));
     fc_check_eq_int("gone temporary value", str_cmp(value, "temporary"), 0);
 
-    var_set(name, "");
+    fc_check_eq_int("remove empty", var_set(name, ""), VAR_OK);
     fc_check_eq_int("gone removed", var_get(name, value, 82), 0);
 
-    var_set(name, "temporary2");
-    var_set(name, (char*)0);
+    fc_check_eq_int("set temporary2", var_set(name, "temporary2"), VAR_OK);
+    fc_check_eq_int("remove null", var_set(name, (char*)0), VAR_OK);
     fc_check_eq_int("gone removed null", var_get(name, value, 82), 0);
 }
 
@@ -213,8 +213,12 @@ void test_unknown() {
     char name[11] = "ZZAPITEST9";
     char value[82];
 
-    var_set(name, "");
+    fc_check_eq_int("ensure unknown absent", var_set(name, ""), VAR_OK);
     fc_check_eq_int("unknown absent", var_get(name, value, 82), 0);
+}
+
+void test_invalid_name() {
+    fc_check_eq_int("null name rejected", var_set((char*)0, "x"), VAR_ERR_INVALID_NAME);
 }
 
 void test_limits() {
@@ -230,7 +234,7 @@ void test_limits() {
     }
     ok[81] = 0;
 
-    var_set(name, ok);
+    fc_check_eq_int("set 81 chars", var_set(name, ok), VAR_OK);
     fc_check("limits get ok", var_get(name, value, 82));
     fc_check_eq_int("limits len 81", str_len(value), 81);
 
@@ -239,22 +243,22 @@ void test_limits() {
     }
     toolong[82] = 0;
 
-    var_set(name, toolong);
+    fc_check_eq_int("value too long", var_set(name, toolong), VAR_ERR_VALUE_TOO_LONG);
     fc_check("limits old retained", var_get(name, value, 82));
     fc_check_eq_int("limits still 81", str_len(value), 81);
     fc_check_eq_int("limits first char", value[0], 'a');
 
-    var_set(longname, "x");
+    fc_check_eq_int("name too long", var_set(longname, "x"), VAR_ERR_NAME_TOO_LONG);
     fc_check_eq_int("long name rejected", var_get(longname, value, 82), 0);
 
-    var_set(name, "");
+    fc_check_eq_int("cleanup limit var", var_set(name, ""), VAR_OK);
 }
 
 void test_small_buffer() {
     char name[9] = "SMALLBUF";
     char value[4];
 
-    var_set(name, "abcdef");
+    fc_check_eq_int("set small buf", var_set(name, "abcdef"), VAR_OK);
     fc_check("small get", var_get(name, value, 4));
     fc_check_eq_int("small truncates", str_cmp(value, "abc"), 0);
 
@@ -262,17 +266,17 @@ void test_small_buffer() {
     fc_check_eq_int("zero limit rejected", var_get(name, value, 0), 0);
     fc_check_eq_int("zero limit untouched", value[0], 'Z');
 
-    var_set(name, "");
+    fc_check_eq_int("cleanup small buf", var_set(name, ""), VAR_OK);
 }
 
 void test_literal_name() {
     char value[82];
 
-    var_set("LITVAR", "literal");
+    fc_check_eq_int("set literal", var_set("LITVAR", "literal"), VAR_OK);
     fc_check("literal get", var_get("LITVAR", value, 82));
     fc_check_eq_int("literal value", str_cmp(value, "literal"), 0);
 
-    var_set("LITVAR", "");
+    fc_check_eq_int("remove literal", var_set("LITVAR", ""), VAR_OK);
     fc_check_eq_int("literal removed", var_get("LITVAR", value, 82), 0);
 }
 
@@ -282,6 +286,7 @@ int main(char* args) {
     test_set_get();
     test_remove();
     test_unknown();
+    test_invalid_name();
     test_limits();
     test_small_buffer();
     test_literal_name();

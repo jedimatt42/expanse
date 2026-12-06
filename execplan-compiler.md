@@ -22,7 +22,9 @@ FC-CC heap changes.
       - `var_get` is now
         `int var_get(const char* name, char* buf, int limit)` and returns
         found/not-found instead of a pointer into FC memory.
-      - `var_set` is now `void var_set(const char* name, const char* value)`.
+      - `var_set` is now
+        `int var_set(const char* name, const char* value)` and returns a
+        `VAR_*` status instead of printing errors.
       Regenerated `src/main/resources/fc_api_signatures.txt` from the updated
       `../fcmd` API metadata (204 functions), updated the API registry/bindings
       and pre-defined structs/constants, and rewrote `examples/var.xfc` and the

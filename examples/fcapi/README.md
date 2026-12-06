@@ -34,7 +34,7 @@ example.
 | `strtest` | string operations, tokenizers, affix tests |
 | `strfmt` | `str_from_uint`, `str_from_float`, `str_from_basic` |
 | `listtest` | `list_init`, `list_push`, `list_pop`, `list_get`, eviction |
-| `vartest` | `var_set`, `var_get`, limits and removal |
+| `vartest` | `var_set`, `var_get`, status codes, limits and removal |
 | `exectest` | `exec_cmd` built-ins, assignment, unknown-command path |
 | `termtest` | terminal output and colors |
 | `termread` | `term_gets`, `term_kscan`, `term_drop_down`, identify hook |

@@ -19,7 +19,7 @@ buffer.
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `name` | `char*` | Variable name. **Case-insensitive**; the caller's buffer is not modified. Maximum length 10 characters. |
+| `name` | `char*` | Variable name. **Case-insensitive**; the caller's buffer is not modified. Maximum length 11 characters. |
 | `buf` | `char*` | Destination buffer for the NUL-terminated value. |
 | `limit` | `int` | Capacity of `buf` in bytes, including the terminator. |
 
@@ -43,7 +43,7 @@ if (var_get("PATH", buf, 128)) { term_puts(buf); }
 ### `var_set`
 
 ```c
-void var_set(char* name, char* value)
+int var_set(char* name, char* value)
 ```
 
 Creates or updates an environment variable.
@@ -52,15 +52,32 @@ Creates or updates an environment variable.
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `name` | `char*` | Variable name, 1..10 characters (longer is rejected). Case is normalized to upper internally; the caller's buffer is not modified. |
-| `value` | `char*` | New value, up to 80 characters. **`NULL` or an empty string deletes the variable.** |
+| `name` | `char*` | Variable name, 1..11 characters. Case is normalized to upper internally; the caller's buffer is not modified. |
+| `value` | `char*` | New value, up to 81 characters. **`NULL` or an empty string deletes the variable.** |
 
-**Returns:** nothing.
+**Returns:** one of the `VAR_*` status codes:
+
+| Status | Value | Meaning |
+| ------ | ----- | ------- |
+| `VAR_OK` | `0` | The variable was set or removed. |
+| `VAR_ERR_INVALID_NAME` | `1` | `name` is `NULL`. |
+| `VAR_ERR_NAME_TOO_LONG` | `2` | The name exceeds 11 characters. |
+| `VAR_ERR_VALUE_TOO_LONG` | `3` | The value exceeds 81 characters. |
+| `VAR_ERR_ENV_FULL` | `4` | The environment dictionary cannot grow. |
+
+Test the result explicitly and report your own error:
+
+```c
+if (var_set("PATH", new_path) != VAR_OK) {
+    term_puts("unable to update PATH\n");
+}
+```
 
 **Details:**
 
-- A name or value that exceeds the limits prints an error to the terminal and
-  makes **no change**; it does not crash, but be aware output can appear.
+- `var_set` is quiet: it never prints to the terminal. The shell's `NAME=value`
+  path prints the user-facing error messages.
+- A rejected name or value makes **no change**; the previous value is kept.
 - The store is **RAM-only**: assignments do not persist to TIPI or any config
   file and are lost on reboot.
 - Setting persists into the shell environment after your program exits, so a
