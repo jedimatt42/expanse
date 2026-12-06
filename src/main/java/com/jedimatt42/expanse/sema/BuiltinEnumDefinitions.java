@@ -85,6 +85,14 @@ public final class BuiltinEnumDefinitions {
                   c("GFX_ERR_BUSY", -5),
                   c("GFX_ERR_NO_VRAM", -6))),
           new EnumDefinition(
+              "VAR_RESULT",
+              List.of(
+                  c("VAR_OK", 0),
+                  c("VAR_ERR_INVALID_NAME", 1),
+                  c("VAR_ERR_NAME_TOO_LONG", 2),
+                  c("VAR_ERR_VALUE_TOO_LONG", 3),
+                  c("VAR_ERR_ENV_FULL", 4))),
+          new EnumDefinition(
               "GFX_CAPABILITIES",
               List.of(
                   c("GFX_CAP_TEXT", 0x0001),

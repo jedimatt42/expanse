@@ -115,7 +115,7 @@
 105 int tls_read_socket(int, char*, int)
 106 int tls_send_chars(int, char*, int)
 107 int var_get(char*, char*, int)
-108 void var_set(char*, char*)
+108 int var_set(char*, char*)
 109 int vdp_cursor_addr()
 110 void vdp_setchar(int, int)
 111 int gfx_screen(int, int, int)
