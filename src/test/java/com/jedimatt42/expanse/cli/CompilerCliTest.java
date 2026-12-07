@@ -48,7 +48,7 @@ class CompilerCliTest {
     assertEquals(0, exitCode);
     assertTrue(Files.exists(raw));
     byte[] image = Files.readAllBytes(raw);
-    assertEquals(0xFCFD, ((image[0] & 0xFF) << 8) | (image[1] & 0xFF));
+    assertEquals(0xFC03, ((image[0] & 0xFF) << 8) | (image[1] & 0xFF));
   }
 
   @Test

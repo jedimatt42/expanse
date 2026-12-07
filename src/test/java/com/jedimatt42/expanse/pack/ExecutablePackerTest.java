@@ -28,7 +28,7 @@ class ExecutablePackerTest {
 
     byte[] image = packer.pack(emptyModule).bytes();
 
-    assertEquals(0xFCFD, readBeWord(image, 0));
+    assertEquals(0xFC03, readBeWord(image, 0));
     assertEquals(0x0002, readBeWord(image, 2));
     assertEquals(0xFCFC, readBeWord(image, 4));
     assertEquals(0xA008, readBeWord(image, 6));

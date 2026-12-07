@@ -21,7 +21,7 @@ class GoldenValidationTest {
         pipeline.compile("golden.xfc", "int main(char* args) { return 0; }", "GOLDEN");
 
     byte[] image = artifacts.executableImage().bytes();
-    assertEquals(0xFCFD, readBeWord(image, 0), "FC magic");
+    assertEquals(0xFC03, readBeWord(image, 0), "FC magic");
     assertEquals(2, readBeWord(image, 2), "SAMS page count (=2 pages, 1 bank)");
     assertEquals(0xFCFC, readBeWord(image, 4), "screen-safe flag");
     assertEquals(0xA008, readBeWord(image, 6), "entry address");
@@ -133,7 +133,7 @@ class GoldenValidationTest {
     assertEquals(1, artifacts.nativeModule().functions().size());
     assertEquals(1, artifacts.nativeModule().imports().size());
     assertEquals("term_puts", artifacts.nativeModule().imports().get(0).name());
-    assertEquals(0xFCFD, readBeWord(artifacts.executableImage().bytes(), 0));
+    assertEquals(0xFC03, readBeWord(artifacts.executableImage().bytes(), 0));
     assertEquals(0x07, artifacts.tifilesProgram()[0] & 0xFF);
   }
 

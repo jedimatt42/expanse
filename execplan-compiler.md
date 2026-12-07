@@ -1314,7 +1314,7 @@ Reason: this work validated parts of the pipeline and target constraints, but it
 
 Force Command executable images begin at `0xA000` with a 4-word header:
 
-- `0xA000`: `0xFCFD` magic
+- `0xA000`: `0xFC03` magic
 - `0xA002`: SAMS page count
 - `0xA004`: screen-safe flag
 - `0xA006`: entry address
@@ -1550,7 +1550,7 @@ The compiler should emit one TIFILES PROGRAM file containing:
 
 ### FC Header
 
-- magic = `0xFCFD`
+- magic = `0xFC03`
 - SAMS page count = `0` for flat bring-up or the banked-text page count for SAMS-native output
 - screen-safe flag = `0xFCFC` by default (screen-safe). Pass `--not-screen-safe` to write `0x0000` (FCMD will reset screen on return).
 - entry = compiler-emitted startup entry address in bank 0

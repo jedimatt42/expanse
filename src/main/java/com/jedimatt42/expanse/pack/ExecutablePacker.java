@@ -12,7 +12,8 @@ public final class ExecutablePacker {
   private static final int BANK_SIZE = 0x2000;
   private static final int PAGE_SIZE = 0x1000;
   private static final int HEADER_SIZE = 8;
-  private static final int MAGIC = 0xFCFD;
+  // ForceCommand executable header magic: 0xFC00 | major version (3.x).
+  private static final int MAGIC = 0xFC03;
   private static final int SCREEN_SAFE = 0xFCFC;
 
   public ExecutableImage pack(Tms9900Module module) {
