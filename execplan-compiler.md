@@ -112,7 +112,7 @@ FC-CC heap changes.
 - [x] SAMS page save/restore: replaced incorrect STCR/LDCR at CRU 0x4014 with memory-mapped I/O (LI R12,>1E00; SBO 0; MOV @0x4014; SBZ 0) — the 0x4014 address is a CPU memory-mapped register requiring the SAMS mapper be enabled via CRU 0x1E00 first.
 - [x] `needsPageSave` narrowed: only triggers for paged globals (page 4+), not resident page 0. Eliminates unnecessary SAMS churn for the common case.
 - [x] Long-branch expansion: when JMP/Jxx displacement exceeds ±128 bytes, the compiler expands to B @target (JMP) or inverted-conditional +2 / B @target (Jxx) instead of throwing "Branch target out of range". Handles large loops, nested control flow, and complex expressions.
-- [x] Bank 0 trampoline reserve: assignBanks reserves 96 bytes in bank 0 for trampoline stubs/data added after function assignment, preventing bank overflow on cross-bank calls.
+- [x] Trampoline-aware bank assignment: `assignBanks` now iterates with a per-bank reserve estimated from the actual cross-bank calls (stub code plus the 6-byte trampoline data entry). The reserve grows until placement is stable, so generated trampolines cannot overflow a bank. Bank 0 keeps a 96-byte floor.
 - [x] FC API per-section test files: `examples/str.xfc` (30 string API tests), `examples/sams.xfc` (5 SAMS API tests), `examples/term.xfc` (7 terminal API tests) are written and compile.
 - [x] CRU built-ins for the TMS9900's separate 4096-bit CRU address space: `cru_set(bit)` → `SBO`, `cru_clear(bit)` → `SBZ`, `cru_test(bit)` → `TB`, `cru_write(bit, count, value)` → `LDCR`, and `cru_read(bit, count)` → `STCR`. Multi-bit `count` arguments should be compile-time constants from 1 to 16.
 - [x] Floating-point support via FCMD support routines and TMS9900 ROM routines.

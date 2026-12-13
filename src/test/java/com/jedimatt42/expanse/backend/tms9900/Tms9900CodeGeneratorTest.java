@@ -1513,6 +1513,46 @@ class Tms9900CodeGeneratorTest {
   }
 
   @Test
+  void handleDereferenceInLeafCandidateSavesReturnAddress() {
+    Tms9900Module module =
+        generate(
+            "struct S { int v; };\n"
+                + "struct P { int n; handle<struct S> h; };\n"
+                + "int first(struct P* p) { return p->h->v; }");
+    Tms9900Module.NativeFunction f = function(module, "first");
+    // The dereference calls through BL *R2, which overwrites R11, so R11 must be saved.
+    assertTrue(
+        f.instructions().stream()
+            .anyMatch(
+                i ->
+                    i.mnemonic().equals("MOV")
+                        && !i.operands().isEmpty()
+                        && i.operands().get(0).equals("R11")),
+        "function with a handle dereference should save R11 in its prologue");
+    assertTrue(
+        f.instructions().stream().anyMatch(i -> i.mnemonic().equals("BL")),
+        "handle dereference should emit a BL");
+  }
+
+  @Test
+  void indexScalingByNonPowerOfTwoElementSizeUsesMultiply() {
+    Tms9900Module module =
+        generate(
+            "struct S { char name[10]; int size; char type; char flags; };\n"
+                + "struct S arr[4];\n"
+                + "int f(int i) { return arr[i].size; }");
+    Tms9900Module.NativeFunction f = function(module, "f");
+    assertTrue(
+        f.instructions().stream().anyMatch(i -> i.mnemonic().equals("MPY")),
+        "scaling a 14-byte element index should use MPY");
+    long unrolledAdds =
+        f.instructions().stream()
+            .filter(i -> i.mnemonic().equals("A") && i.operands().equals(List.of("R8", "R1")))
+            .count();
+    assertTrue(unrolledAdds < 2, "scaling should not unroll into repeated adds");
+  }
+
+  @Test
   void assignmentFromRegisterVarUsesDirectMove() {
     Tms9900Module module =
         generate("int f(int a, int b) { int x; int y; x = a; y = b; return x + y; }");

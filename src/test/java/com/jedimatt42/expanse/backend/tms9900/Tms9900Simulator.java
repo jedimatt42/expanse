@@ -11,6 +11,10 @@ final class Tms9900Simulator {
   static final int WORKSPACE = 0x8100;
   static final int STACK_TOP = 0x8400;
   static final int HALT = 0x8F00;
+  static final int FC_DEREF_DISPATCH = 0x2036;
+  private static final int DEREF_ROUTINE = 0x9000;
+  private static final int MOV_INDIRECT_R1_TO_R1 = 0xC051;
+  private static final int B_R11 = 0x045B;
   private static final int GARBAGE = 0xBEEF;
   private static final int MAX_STEPS = 5_000_000;
 
@@ -36,6 +40,11 @@ final class Tms9900Simulator {
     }
     byte[] data = module.dataBytes();
     System.arraycopy(data, 0, memory, Tms9900Module.DATA_BASE_ADDRESS, data.length);
+    // Stand-in for the FC handle dereference routine: R1 is the address of a handle slot, and the
+    // routine returns the pointer stored in that slot (MOV *R1,R1; B *R11).
+    setWord(FC_DEREF_DISPATCH, DEREF_ROUTINE);
+    setWord(DEREF_ROUTINE, MOV_INDIRECT_R1_TO_R1);
+    setWord(DEREF_ROUTINE + 2, B_R11);
   }
 
   /**
@@ -71,7 +80,7 @@ final class Tms9900Simulator {
     setWord(globalAddress(name) + 2 * index, value);
   }
 
-  private int globalAddress(String name) {
+  int globalAddress(String name) {
     for (Tms9900Module.NativeGlobal global : module.globals()) {
       if (global.name().equals(name)) {
         return Tms9900Module.DATA_BASE_ADDRESS + global.storageOffset();
@@ -294,14 +303,22 @@ final class Tms9900Simulator {
   }
 
   private void formatNine(int instruction) {
-    if ((instruction & 0xFC00) != 0x2800) {
-      throw unsupported(instruction);
-    }
     int reg = (instruction >> 6) & 0xF;
     int source = word(resolve((instruction >> 4) & 3, instruction & 0xF));
-    int result = register(reg) ^ source;
-    setRegister(reg, result);
-    setResultFlags(result);
+    switch (instruction & 0xFC00) {
+      case 0x2800 -> {
+        int result = register(reg) ^ source;
+        setRegister(reg, result);
+        setResultFlags(result);
+      }
+      case 0x3800 -> {
+        // Unsigned 16x16 multiply: the 32-bit product is written to the pair Rd:Rd+1.
+        int product = unsigned(register(reg)) * unsigned(source);
+        setRegister(reg, product >>> 16);
+        setRegister(reg + 1, product);
+      }
+      default -> throw unsupported(instruction);
+    }
   }
 
   private int resolve(int mode, int reg) {

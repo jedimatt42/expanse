@@ -336,8 +336,26 @@ public final class Tms9900CodeGenerator {
       functionCodePageLiteralSizes.merge(owner, entry.getValue().length, Integer::sum);
     }
 
-    Map<String, Integer> functionBankMap =
-        assignBanks(allBuilders, forcedBanks, functionCodePageLiteralSizes);
+    Map<Integer, Integer> bankReserves = new HashMap<>();
+    bankReserves.put(0, BANK0_TRAMPOLINE_RESERVE);
+    Map<String, Integer> functionBankMap = null;
+    for (int pass = 0; pass < 16; pass++) {
+      functionBankMap =
+          assignBanks(allBuilders, forcedBanks, functionCodePageLiteralSizes, bankReserves);
+      Map<Integer, Integer> needed = estimateTrampolineBytes(allBuilders, functionBankMap);
+      boolean grew = false;
+      for (Map.Entry<Integer, Integer> need : needed.entrySet()) {
+        int bank = need.getKey();
+        int current = bankReserves.getOrDefault(bank, bank == 0 ? BANK0_TRAMPOLINE_RESERVE : 0);
+        if (need.getValue() > current) {
+          bankReserves.put(bank, need.getValue());
+          grew = true;
+        }
+      }
+      if (!grew) {
+        break;
+      }
+    }
 
     TrampolineData trampolineData = new TrampolineData();
     for (FunctionBuilder builder : allBuilders) {
@@ -922,7 +940,8 @@ public final class Tms9900CodeGenerator {
   private Map<String, Integer> assignBanks(
       List<FunctionBuilder> builders,
       Map<String, Integer> forcedBanks,
-      Map<String, Integer> functionCodePageLiteralSizes) {
+      Map<String, Integer> functionCodePageLiteralSizes,
+      Map<Integer, Integer> bankReserves) {
     List<Integer> bankSizes = new ArrayList<>();
     bankSizes.add(0);
 
@@ -943,10 +962,13 @@ public final class Tms9900CodeGenerator {
       while (bankSizes.size() <= targetBank) {
         bankSizes.add(0);
       }
+      int reserve =
+          bankReserves.getOrDefault(
+              targetBank, targetBank == 0 ? BANK0_TRAMPOLINE_RESERVE : 0);
       int limit =
           targetBank == 0
-              ? SAMS_BANK_SIZE - FC_HEADER_SIZE - BANK0_TRAMPOLINE_RESERVE
-              : SAMS_BANK_SIZE;
+              ? SAMS_BANK_SIZE - FC_HEADER_SIZE - reserve
+              : SAMS_BANK_SIZE - reserve;
       int augmentedSize = builder.byteLength() + functionCodePageLiteralSizes.getOrDefault(name, 0);
       if (bankSizes.get(targetBank) + augmentedSize > limit) {
         throw diagnostic(
@@ -1001,8 +1023,10 @@ public final class Tms9900CodeGenerator {
     for (SizeEntry entry : entries) {
       boolean placed = false;
       for (int i = 0; i < bankSizes.size(); i++) {
+        int reserve =
+            bankReserves.getOrDefault(i, i == 0 ? BANK0_TRAMPOLINE_RESERVE : 0);
         int limit =
-            i == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE - BANK0_TRAMPOLINE_RESERVE : SAMS_BANK_SIZE;
+            (i == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE : SAMS_BANK_SIZE) - reserve;
         if (bankSizes.get(i) + entry.size <= limit) {
           bankSizes.set(i, bankSizes.get(i) + entry.size);
           result.put(entry.name, i);
@@ -1016,6 +1040,40 @@ public final class Tms9900CodeGenerator {
       }
     }
     return result;
+  }
+
+  /** Bytes needed per bank for generated trampoline stubs and their data. */
+  private Map<Integer, Integer> estimateTrampolineBytes(
+      List<FunctionBuilder> builders, Map<String, Integer> bankMap) {
+    Map<Integer, java.util.Set<String>> targetsByBank = new HashMap<>();
+    for (FunctionBuilder builder : builders) {
+      int callerBank = bankMap.getOrDefault(builder.name, 0);
+      for (Patch patch : builder.patches) {
+        if (patch.kind != Tms9900Assembler.PatchKind.ABSOLUTE || patch.symbol == null) {
+          continue;
+        }
+        Integer calleeBank = bankMap.get(patch.symbol);
+        if (calleeBank != null && calleeBank != callerBank) {
+          targetsByBank
+              .computeIfAbsent(callerBank, k -> new java.util.LinkedHashSet<>())
+              .add(patch.symbol);
+        }
+      }
+    }
+    Map<Integer, Integer> result = new HashMap<>();
+    for (Map.Entry<Integer, java.util.Set<String>> entry : targetsByBank.entrySet()) {
+      int bytes = 0;
+      for (String target : entry.getValue()) {
+        bytes += 6 + trampolineStubBytes(target.contains("$$cont"));
+      }
+      result.put(entry.getKey(), bytes);
+    }
+    return result;
+  }
+
+  private int trampolineStubBytes(boolean isContinuation) {
+    return createTrampolineStub("$$stub_size_probe", "$$td_size_probe", isContinuation)
+        .byteLength();
   }
 
   private FunctionBuilder createTrampolineStub(
@@ -2549,7 +2607,11 @@ public final class Tms9900CodeGenerator {
 
     private boolean expressionContainsCalls(ExpressionIr expr) {
       if (expr instanceof CallIr || expr instanceof IndirectCallIr) return true;
-      if (expr instanceof UnaryIr u) return expressionContainsCalls(u.operand());
+      if (expr instanceof UnaryIr u) {
+        // Dereferencing a handle calls the FC dereference routine, which overwrites R11.
+        if (u.operator().equals("*") && isHandle(valueType(u.operand()))) return true;
+        return expressionContainsCalls(u.operand());
+      }
       if (expr instanceof PostfixIr p) return expressionContainsCalls(p.operand());
       if (expr instanceof BinaryIr b) {
         IrType leftType = valueType(b.left());
@@ -3023,6 +3085,7 @@ public final class Tms9900CodeGenerator {
       if (isLeaf && !hasFrame()) {
         // Leaf function with no frame, no locals, no page save, no callee-saved regs:
         // emit register-allocated parameter moves from incoming to scratch registers
+        List<int[]> registerMoves = new ArrayList<>();
         int slot = 0;
         for (ParameterIr parameter : function.parameters()) {
           if (!referencedParams.contains(parameter.name())) {
@@ -3033,13 +3096,12 @@ public final class Tms9900CodeGenerator {
           if (reg != null && slot < 7) {
             int incomingReg = argSlotToRegister(slot);
             if (incomingReg != reg) {
-              builder.emit(Asm.mov(Asm.r(incomingReg), Asm.r(reg)), null);
+              registerMoves.add(new int[] {incomingReg, reg});
             }
-            slot++;
-          } else {
-            slot++;
           }
+          slot++;
         }
+        emitParallelMoves(registerMoves);
         return;
       }
 
@@ -3062,6 +3124,9 @@ public final class Tms9900CodeGenerator {
         builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_FRAME)), null);
       }
 
+      // Frame stores read incoming argument registers, so they run before any register-allocated
+      // parameter is written. Register copies follow as one parallel move.
+      List<int[]> registerMoves = new ArrayList<>();
       int slot = 0;
       int stackWordsUsed = 0;
       for (ParameterIr parameter : function.parameters()) {
@@ -3073,7 +3138,7 @@ public final class Tms9900CodeGenerator {
         if (reg != null && slot < 7) {
           int incomingReg = argSlotToRegister(slot);
           if (incomingReg != reg) {
-            builder.emit(Asm.mov(Asm.r(incomingReg), Asm.r(reg)), null);
+            registerMoves.add(new int[] {incomingReg, reg});
           }
           slot++;
           continue;
@@ -3102,6 +3167,7 @@ public final class Tms9900CodeGenerator {
           }
         }
       }
+      emitParallelMoves(registerMoves);
       // Load register-allocated locals from frame to registers
       for (LocalIr local : function.locals()) {
         Integer reg = variableRegisters.get(local.name());
@@ -3124,6 +3190,43 @@ public final class Tms9900CodeGenerator {
         builder.emit(Asm.soc(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
         builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.absAddr(SAMS_MAPPER_BOT)), null);
         builder.emit(Asm.sbz(0), "disable_sams_mapper");
+      }
+    }
+
+    /**
+     * Emits {source, destination} register copies as if simultaneous. A destination can be another
+     * copy's source (an incoming argument register used for a different parameter), so a copy is
+     * only emitted once nothing still needs its destination. A cycle is broken through R8.
+     */
+    private void emitParallelMoves(List<int[]> moves) {
+      List<int[]> pending = new ArrayList<>(moves);
+      while (!pending.isEmpty()) {
+        int[] ready = null;
+        for (int[] move : pending) {
+          boolean destinationNeeded = false;
+          for (int[] other : pending) {
+            if (other[0] == move[1]) {
+              destinationNeeded = true;
+              break;
+            }
+          }
+          if (!destinationNeeded) {
+            ready = move;
+            break;
+          }
+        }
+        if (ready != null) {
+          builder.emit(Asm.mov(Asm.r(ready[0]), Asm.r(ready[1])), null);
+          pending.remove(ready);
+        } else {
+          int[] move = pending.get(0);
+          builder.emit(Asm.mov(Asm.r(move[0]), Asm.r(REG_SCRATCH)), null);
+          for (int[] other : pending) {
+            if (other[0] == move[0]) {
+              other[0] = REG_SCRATCH;
+            }
+          }
+        }
       }
     }
 
@@ -4093,26 +4196,26 @@ public final class Tms9900CodeGenerator {
         case "<<" -> {
           Label done = builder.label();
           Label loop = builder.label();
-          builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_TEMP)), null);
+          builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_ORDINAL)), null);
           builder.emit(Asm.mov(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
-          builder.emit(Asm.ci(REG_TEMP, 0), null);
+          builder.emit(Asm.ci(REG_ORDINAL, 0), null);
           builder.emit(Asm.jle(done.id()), null);
           builder.mark(loop);
           builder.emit(Asm.sla(REG_RESULT, 1), null);
-          builder.emit(Asm.dec(Asm.r(REG_TEMP)), null);
+          builder.emit(Asm.dec(Asm.r(REG_ORDINAL)), null);
           builder.emit(Asm.jne(loop.id()), null);
           builder.mark(done);
         }
         case ">>" -> {
           Label done = builder.label();
           Label loop = builder.label();
-          builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_TEMP)), null);
+          builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_ORDINAL)), null);
           builder.emit(Asm.mov(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
-          builder.emit(Asm.ci(REG_TEMP, 0), null);
+          builder.emit(Asm.ci(REG_ORDINAL, 0), null);
           builder.emit(Asm.jle(done.id()), null);
           builder.mark(loop);
           builder.emit(Asm.sra(REG_RESULT, 1), null);
-          builder.emit(Asm.dec(Asm.r(REG_TEMP)), null);
+          builder.emit(Asm.dec(Asm.r(REG_ORDINAL)), null);
           builder.emit(Asm.jne(loop.id()), null);
           builder.mark(done);
         }
@@ -4372,7 +4475,8 @@ public final class Tms9900CodeGenerator {
       emitExpression(binary.left());
       pushResult();
       emitExpression(binary.right());
-      popInto(REG_WORK);
+      builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_WORK)), "shift count->R2");
+      popInto(REG_RESULT);
       Label loop = builder.label();
       Label done = builder.label();
       builder.emit(Asm.ci(REG_WORK, 0), null);
@@ -4752,41 +4856,29 @@ public final class Tms9900CodeGenerator {
         builder.emit(Asm.sla(register, log2(factor)), null);
         return;
       }
-      builder.emit(Asm.mov(Asm.r(register), Asm.r(REG_SCRATCH)), null);
-      for (int i = 1; i < factor; i++) {
-        builder.emit(Asm.a(Asm.r(REG_SCRATCH), Asm.r(register)), null);
+      if (register == REG_RESULT) {
+        builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_ORDINAL)), null);
+        builder.emit(Asm.li(REG_SCRATCH, factor), null);
+        builder.emit(Asm.mpy(Asm.r(REG_SCRATCH), REG_ORDINAL), null);
+        return;
       }
+      // MPY writes its low word to R1, so R1 (the other operand) is saved around the multiply.
+      pushRegister(REG_RESULT);
+      builder.emit(Asm.mov(Asm.r(register), Asm.r(REG_ORDINAL)), null);
+      builder.emit(Asm.li(REG_SCRATCH, factor), null);
+      builder.emit(Asm.mpy(Asm.r(REG_SCRATCH), REG_ORDINAL), null);
+      builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(register)), null);
+      popInto(REG_RESULT);
     }
 
+    /**
+     * R1 = R1 * R2 (low 16 bits). The low word of a product is the same for signed and unsigned
+     * operands, so MPY needs no sign handling. MPY multiplies Rd by the source and writes the
+     * 32-bit product to Rd:Rd+1, so the pair is R0:R1 and the result is left in R1.
+     */
     private void emitMultiply() {
-      Label leftNegative = builder.label();
-      Label rightCheck = builder.label();
-      Label rightNegative = builder.label();
-      Label multiply = builder.label();
-      Label finish = builder.label();
-
-      builder.emit(Asm.clr(Asm.r(REG_SCRATCH)), null);
-      builder.emit(Asm.ci(REG_WORK, 0), null);
-      builder.emit(Asm.jlt(leftNegative.id()), null);
-      builder.emit(Asm.jmp(rightCheck.id()), null);
-      builder.mark(leftNegative);
-      builder.emit(Asm.neg(Asm.r(REG_WORK)), null);
-      builder.emit(Asm.inc(Asm.r(REG_SCRATCH)), null);
-      builder.mark(rightCheck);
-      builder.emit(Asm.ci(REG_RESULT, 0), null);
-      builder.emit(Asm.jlt(rightNegative.id()), null);
-      builder.emit(Asm.jmp(multiply.id()), null);
-      builder.mark(rightNegative);
-      builder.emit(Asm.neg(Asm.r(REG_RESULT)), null);
-      builder.emit(Asm.inc(Asm.r(REG_SCRATCH)), null);
-      builder.mark(multiply);
-      builder.emit(Asm.andi(REG_SCRATCH, 1), null);
-      builder.emit(Asm.mpy(Asm.r(REG_RESULT), REG_WORK), null);
-      builder.emit(Asm.mov(Asm.r(REG_TEMP), Asm.r(REG_RESULT)), null);
-      builder.emit(Asm.ci(REG_SCRATCH, 0), null);
-      builder.emit(Asm.jeq(finish.id()), null);
-      builder.emit(Asm.neg(Asm.r(REG_RESULT)), null);
-      builder.mark(finish);
+      builder.emit(Asm.mov(Asm.r(REG_WORK), Asm.r(REG_ORDINAL)), null);
+      builder.emit(Asm.mpy(Asm.r(REG_RESULT), REG_ORDINAL), null);
     }
 
     private void emitDivisionOrModulo(boolean modulo) {
@@ -4984,6 +5076,21 @@ public final class Tms9900CodeGenerator {
                 ? localOffsets.get(ref.name())
                 : parameterOffsets.get(ref.name());
         emitStoreToFrame(storageType, REG_RESULT, offset);
+        return;
+      }
+
+      if (!assignment.operator().equals("=")
+          && assignment.target() instanceof ReferenceIr ref
+          && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)
+          && variableRegisters.containsKey(ref.name())) {
+        int dstReg = variableRegisters.get(ref.name());
+        emitExpression(assignment.value());
+        builder.emit(Asm.mov(Asm.r(dstReg), Asm.r(REG_WORK)), "compound left->R2");
+        emitBinaryOperation(
+            assignment.operator().substring(0, assignment.operator().length() - 1),
+            decayIfNeeded(targetType),
+            valueType(assignment.value()));
+        builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(dstReg)), null);
         return;
       }
 

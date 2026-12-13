@@ -202,6 +202,7 @@ int main(char* args) {
     fc_check_eq(gfx_get_info(&info), GFX_OK);
 
     fc_check_eq(tui_init(tui_pool, 1024), 0);
+    tui_set_tab_focus(1);
 
     /* dispatch_event / get_event argument checks. */
     d_null = tui_dispatch_event((struct tui_event*)0);
