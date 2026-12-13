@@ -93,6 +93,11 @@ public final class Tms9900CodeGenerator {
   // Tracking for code-page literal placement (Phase 14a)
   private final Map<String, Set<String>> literalFunctionUsers = new HashMap<>();
   private final Set<String> literalReferencedByGlobalInit = new HashSet<>();
+  // Literals whose address can reach code outside their owner's bank (any use other
+  // than a direct argument to an external API call). These stay in the data section,
+  // which is mapped regardless of the caller's or callee's bank.
+  private final Set<String> literalEscapes = new HashSet<>();
+  private final Set<String> externalFunctionNames = new HashSet<>();
 
   // Tracking for code-page pattern data (Phase 14b)
   private final Map<String, byte[]> codePagePatternEncoded = new LinkedHashMap<>();
@@ -147,9 +152,16 @@ public final class Tms9900CodeGenerator {
 
     literalFunctionUsers.clear();
     literalReferencedByGlobalInit.clear();
+    literalEscapes.clear();
+    externalFunctionNames.clear();
     codePagePatternEncoded.clear();
     codePagePatternOwner.clear();
 
+    for (FunctionIr function : module.functions()) {
+      if (function.external()) {
+        externalFunctionNames.add(function.name());
+      }
+    }
     for (FunctionIr function : module.functions()) {
       functionsByName.put(function.name(), function);
       if (function.external()) {
@@ -179,6 +191,7 @@ public final class Tms9900CodeGenerator {
     for (LiteralPool.Entry entry : literalPool.entries()) {
       String sym = literalSymbol(entry.lexeme());
       if (!literalReferencedByGlobalInit.contains(sym)
+          && !literalEscapes.contains(sym)
           && literalFunctionUsers.getOrDefault(sym, Set.of()).size() == 1) {
         codePageLiteralSymbols.add(sym);
       }
@@ -1618,15 +1631,23 @@ public final class Tms9900CodeGenerator {
     scanInitializerForLiterals(global.initializer(), literals, null);
   }
 
+  private void recordLiteralUse(
+      StringLiteralIr stringLiteral, LiteralPool literals, String currentFunction, boolean escapes) {
+    String sym = literals.intern(stringLiteral.lexeme()).symbol();
+    if (currentFunction != null) {
+      literalFunctionUsers.computeIfAbsent(sym, k -> new HashSet<>()).add(currentFunction);
+    } else {
+      literalReferencedByGlobalInit.add(sym);
+    }
+    if (escapes) {
+      literalEscapes.add(sym);
+    }
+  }
+
   private void scanExpressionForLiterals(
       ExpressionIr expression, LiteralPool literals, String currentFunction) {
     if (expression instanceof StringLiteralIr stringLiteral) {
-      String sym = literals.intern(stringLiteral.lexeme()).symbol();
-      if (currentFunction != null) {
-        literalFunctionUsers.computeIfAbsent(sym, k -> new HashSet<>()).add(currentFunction);
-      } else {
-        literalReferencedByGlobalInit.add(sym);
-      }
+      recordLiteralUse(stringLiteral, literals, currentFunction, true);
     } else if (expression instanceof UnaryIr unary) {
       scanExpressionForLiterals(unary.operand(), literals, currentFunction);
     } else if (expression instanceof BinaryIr binary) {
@@ -1636,8 +1657,13 @@ public final class Tms9900CodeGenerator {
       scanExpressionForLiterals(assignment.target(), literals, currentFunction);
       scanExpressionForLiterals(assignment.value(), literals, currentFunction);
     } else if (expression instanceof CallIr call) {
+      boolean toExternal = externalFunctionNames.contains(call.functionName());
       for (ExpressionIr argument : call.arguments()) {
-        scanExpressionForLiterals(argument, literals, currentFunction);
+        if (toExternal && argument instanceof StringLiteralIr stringLiteral) {
+          recordLiteralUse(stringLiteral, literals, currentFunction, false);
+        } else {
+          scanExpressionForLiterals(argument, literals, currentFunction);
+        }
       }
     } else if (expression instanceof IndexIr index) {
       scanExpressionForLiterals(index.target(), literals, currentFunction);

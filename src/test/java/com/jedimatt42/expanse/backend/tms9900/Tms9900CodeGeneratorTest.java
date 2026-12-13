@@ -713,6 +713,35 @@ class Tms9900CodeGeneratorTest {
   }
 
   @Test
+  void literalPassedToInternalFunctionStaysInDataSection() {
+    // show() may run in another code bank, so the string must be readable from every bank.
+    Tms9900Module module =
+        generate(
+            "void show(char* s) { term_puts(s); }"
+                + " int main(char* args) { show(\"escaped\\n\"); return 0; }");
+
+    Tms9900Module.StringLiteral literal =
+        module.stringLiterals().stream()
+            .filter(l -> l.decoded().equals("escaped\n"))
+            .findFirst()
+            .orElseThrow();
+    assertFalse(literal.isCodePage());
+  }
+
+  @Test
+  void literalPassedOnlyToExternalApiStaysInCodePage() {
+    Tms9900Module module =
+        generate("int main(char* args) { term_puts(\"local\\n\"); return 0; }");
+
+    Tms9900Module.StringLiteral literal =
+        module.stringLiterals().stream()
+            .filter(l -> l.decoded().equals("local\n"))
+            .findFirst()
+            .orElseThrow();
+    assertTrue(literal.isCodePage());
+  }
+
+  @Test
   void placesDoubleLiteralsAfterStringLiteralsInData() {
     Tms9900Module module = generate("int main() { term_puts(\"marker\\n\"); return (int)1.5; }");
     byte[] data = module.dataBytes();
