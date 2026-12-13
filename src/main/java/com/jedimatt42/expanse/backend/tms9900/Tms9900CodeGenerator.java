@@ -3496,9 +3496,11 @@ public final class Tms9900CodeGenerator {
         if (!isDouble(leftType) && !isDouble(rightType)) {
           // If the left operand is a register-allocated local/param, load directly
           // to R2 instead of going through R1 -> stack -> R2.
+          // The right operand must not write R2 (subscripts and field addresses use it as scratch).
           ExpressionIr left = binary.left();
           if (left instanceof ReferenceIr ref
-              && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)) {
+              && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)
+              && canEmitDirectRegisterExpression(binary.right())) {
             Integer reg = variableRegisters.get(ref.name());
             if (reg != null) {
               builder.emit(Asm.mov(Asm.r(reg), Asm.r(REG_WORK)), "left->R2");
@@ -3582,7 +3584,8 @@ public final class Tms9900CodeGenerator {
         if (!isDouble(leftType) && !isDouble(rightType)) {
           ExpressionIr left = binary.left();
           if (left instanceof ReferenceIr ref
-              && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)) {
+              && (ref.kind() == ReferenceKind.LOCAL || ref.kind() == ReferenceKind.PARAMETER)
+              && canEmitDirectRegisterExpression(binary.right())) {
             Integer reg = variableRegisters.get(ref.name());
             if (reg != null) {
               builder.emit(Asm.mov(Asm.r(reg), Asm.r(REG_WORK)), "left->R2");

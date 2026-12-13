@@ -253,13 +253,14 @@ class PeepholeOptimizerTest {
     assertEquals(2, seeds.size());
   }
 
-  // ── Test: Identity swap collapses via self-move elimination ───────
+  // ── Test: Identity swap drops only the redundant second move ──────
 
   @Test
   void identitySwapCollapses() {
-    // MOV R4,R1; MOV R1,R4  →  R2 eliminates both
+    // MOV R4,R1; MOV R1,R4  →  MOV R1,R4 is redundant (R4 already holds R1's value)
+    // MOV R4,R1 stays: R1 is the return register and is live at function exit
     // LI R5,>00AA removed by DSE (R5 is a scratch register, not live at exit)
-    // Result: no instructions remain
+    // Result: just MOV R4,R1
     List<Integer> words =
         new ArrayList<>(
             List.of(
@@ -274,8 +275,8 @@ class PeepholeOptimizerTest {
 
     PeepholeOptimizer.optimize(words, seeds, labels, patches);
 
-    assertEquals(0, words.size());
-    assertEquals(0, seeds.size());
+    assertEquals(List.of(mov(4, 1)), words);
+    assertEquals(1, seeds.size());
   }
 
   // ── Test: Identity swap both eliminated when both overwritten ──────

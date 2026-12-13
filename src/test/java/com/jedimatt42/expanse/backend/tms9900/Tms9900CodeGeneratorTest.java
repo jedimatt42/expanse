@@ -1483,6 +1483,17 @@ class Tms9900CodeGeneratorTest {
   }
 
   @Test
+  void comparisonWithSubscriptRightOperandReloadsLeftOperandIntoR2() {
+    Tms9900Module module =
+        generate("int arr[4]; int f(int a, int b) { if (b < arr[a]) return 1; return 0; }");
+    Tms9900Module.NativeFunction f = function(module, "f");
+    // The subscript uses R2 as scratch, so the left operand must be popped into R2 after it
+    // and immediately before the compare.
+    assertContainsSequence(
+        f, List.of(instruction("MOV", "*R10+", "R2"), instruction("C", "R1", "R2")));
+  }
+
+  @Test
   void assignmentFromRegisterVarUsesDirectMove() {
     Tms9900Module module =
         generate("int f(int a, int b) { int x; int y; x = a; y = b; return x + y; }");

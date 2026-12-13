@@ -625,8 +625,9 @@ public final class PeepholeOptimizer {
       if (a.hasPatch() || b.hasPatch()) continue;
       if (a.dstReg() != b.srcReg() || a.srcReg() != b.dstReg()) continue;
       if (a.srcReg() == a.dstReg()) continue;
-      // MOV Ra,Rb; MOV Rb,Ra — both instructions are dead
-      decoded.set(i, markRemoved(a));
+      if (b.labelId() >= 0) continue;
+      // MOV Ra,Rb; MOV Rb,Ra — the second move copies a value Rb already holds, so only it is
+      // redundant. The first move still writes Rb, which may be read later (e.g. a parameter copy).
       decoded.set(i + 1, markRemoved(b));
       changed = true;
     }
