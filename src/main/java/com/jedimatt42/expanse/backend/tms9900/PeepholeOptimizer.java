@@ -127,7 +127,7 @@ public final class PeepholeOptimizer {
       for (Block block : blocks) {
         changed |= optimizeBlock(decoded, block, words);
       }
-      changed |= applyBranchOverJump(decoded, words, instructions, patches);
+      changed |= applyBranchOverJump(decoded, words, patches);
       changed |= applyCfgDeadStoreElimination(decoded, blocks);
     } while (changed && ++iterations < 10);
 
@@ -713,7 +713,7 @@ public final class PeepholeOptimizer {
                   inst.labelId(),
                   null,
                   false,
-                  inst.operands(),
+                  List.of("R" + effectiveSrc, "R" + dst),
                   inst.comment()));
           changed = true;
           inst = decoded.get(i);
@@ -907,7 +907,6 @@ public final class PeepholeOptimizer {
   private static boolean applyBranchOverJump(
       List<DecodedInstruction> decoded,
       List<Integer> words,
-      List<Tms9900CodeGenerator.InstructionSeed> instructions,
       List<Tms9900CodeGenerator.Patch> patches) {
     boolean changed = false;
     for (int i = 0; i < decoded.size(); i++) {
@@ -934,8 +933,6 @@ public final class PeepholeOptimizer {
       words.set(jccWordIdx, (invertedOpcode << 8) | (words.get(jccWordIdx) & 0xFF));
 
       retargetPatch(patches, jccWordIdx, jmp.labelRef());
-
-      replaceSeed(instructions, jccWordIdx, inverted);
 
       decoded.set(i, withBranch(jcc, inverted, jmp.labelRef()));
       decoded.set(jccNext, markRemoved(jmp));
@@ -972,20 +969,6 @@ public final class PeepholeOptimizer {
     }
   }
 
-  private static void replaceSeed(
-      List<Tms9900CodeGenerator.InstructionSeed> instructions, int wordIndex, String newMnemonic) {
-    for (int i = 0; i < instructions.size(); i++) {
-      Tms9900CodeGenerator.InstructionSeed s = instructions.get(i);
-      if (s.offset() / 2 == wordIndex) {
-        instructions.set(
-            i,
-            new Tms9900CodeGenerator.InstructionSeed(
-                s.offset(), s.wordCount(), newMnemonic, s.operands(), s.comment()));
-        return;
-      }
-    }
-  }
-
   private static DecodedInstruction withBranch(
       DecodedInstruction inst, String newMnemonic, Integer newLabelRef) {
     return new DecodedInstruction(
@@ -1003,7 +986,7 @@ public final class PeepholeOptimizer {
         inst.labelId(),
         newLabelRef,
         false,
-        inst.operands(),
+        List.of("L" + newLabelRef),
         inst.comment());
   }
 
@@ -1125,7 +1108,9 @@ public final class PeepholeOptimizer {
     wordMap[words.size()] = compactedWords.size();
 
     List<Tms9900CodeGenerator.InstructionSeed> newSeeds = new ArrayList<>();
-    for (Tms9900CodeGenerator.InstructionSeed seed : instructions) {
+    for (int s = 0; s < instructions.size(); s++) {
+      Tms9900CodeGenerator.InstructionSeed seed = instructions.get(s);
+      DecodedInstruction current = decoded.get(s);
       int wi = seed.offset() / 2;
       int keptWords = 0;
       for (int w = wi; w < wi + seed.wordCount() && w < removedWords.length; w++) {
@@ -1134,7 +1119,11 @@ public final class PeepholeOptimizer {
       if (keptWords > 0) {
         newSeeds.add(
             new Tms9900CodeGenerator.InstructionSeed(
-                wordMap[wi] * 2, keptWords, seed.mnemonic(), seed.operands(), seed.comment()));
+                wordMap[wi] * 2,
+                keptWords,
+                current.mnemonic(),
+                current.operands(),
+                seed.comment()));
       }
     }
 

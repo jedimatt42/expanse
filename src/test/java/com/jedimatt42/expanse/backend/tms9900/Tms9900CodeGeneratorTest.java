@@ -1417,10 +1417,10 @@ class Tms9900CodeGeneratorTest {
     assertContainsSequence(
         f,
         List.of(
-            instruction("MOV", "R4", "R2"),
+            instruction("MOV", "R1", "R2"),
             instruction("MOV", "R5", "R1"),
             instruction("A", "R2", "R1")));
-    assertDoesNotContainSequence(f, List.of(instruction("MOV", "R4", "R14")));
+    assertDoesNotContainSequence(f, List.of(instruction("MOV", "R1", "R14")));
   }
 
   @Test
@@ -1465,11 +1465,12 @@ class Tms9900CodeGeneratorTest {
   void comparisonLeftRegisterVarLoadsDirectlyToR2() {
     Tms9900Module module = generate("int f(int a, int b) { if (a > b) return 1; return 0; }");
     Tms9900Module.NativeFunction f = function(module, "f");
-    // Path A loads left operand to R2 directly
+    // Path A loads left operand to R2 directly; copy propagation reads it from R1 (the incoming
+    // register) rather than its allocated R4
     assertContainsSequence(
         f,
         List.of(
-            instruction("MOV", "R4", "R2"),
+            instruction("MOV", "R1", "R2"),
             instruction("MOV", "R5", "R1"),
             instruction("C", "R1", "R2")));
     // Should NOT have push/pop pair for the left operand
@@ -1494,14 +1495,31 @@ class Tms9900CodeGeneratorTest {
   }
 
   @Test
+  void printedRegisterOperandsMatchEncodedWords() {
+    List<String> sources =
+        List.of(
+            "int arr[4]; void f(int n, int idx) { if (idx < arr[0]) { arr[n] = 1; } }",
+            "int pane_top[2];"
+                + " void g(int n, int idx) { if (idx < pane_top[n]) { pane_top[n] = idx; } }",
+            "int h(int a, int b) { int x; int y; x = a; y = b; return x + y; }",
+            "int k(int a) { int i = 0; while (i < a) { i = i + 1; } return i; }");
+    for (String source : sources) {
+      for (Tms9900Module.NativeFunction function : generate(source).functions()) {
+        for (Tms9900Module.NativeInstruction instruction : function.instructions()) {
+          assertRegisterOperandsMatchWord(function.name(), instruction);
+        }
+      }
+    }
+  }
+
+  @Test
   void assignmentFromRegisterVarUsesDirectMove() {
     Tms9900Module module =
         generate("int f(int a, int b) { int x; int y; x = a; y = b; return x + y; }");
     Tms9900Module.NativeFunction f = function(module, "f");
-    // Check that the assignment y = b emits a direct MOV without R1 detour.
-    // The seed retains the original operand names even after copy propagation
-    // rewrites the word encoding, so we check for MOV R5,R7 here.
-    assertContainsSequence(f, List.of(instruction("MOV", "R5", "R7")));
+    // The assignment y = b emits a direct MOV without an R1 detour. b arrives in R2 and is
+    // copied to R7 directly.
+    assertContainsSequence(f, List.of(instruction("MOV", "R2", "R7")));
   }
 
   @Test
@@ -1534,6 +1552,43 @@ class Tms9900CodeGeneratorTest {
   }
 
   // --- assertion helpers ---
+
+  /**
+   * Checks that register operands printed for an instruction name the same registers as the
+   * encoded word. The peephole pass rewrites words, so printed text must follow those rewrites.
+   */
+  private static void assertRegisterOperandsMatchWord(
+      String functionName, Tms9900Module.NativeInstruction instruction) {
+    List<String> operands = instruction.operands();
+    int word = instruction.words().get(0);
+    String where = functionName + " " + instruction.mnemonic() + " " + operands;
+    boolean registerPair =
+        operands.size() == 2
+            && isRegisterOperand(operands.get(0))
+            && isRegisterOperand(operands.get(1));
+    switch (instruction.mnemonic()) {
+      case "MOV", "A", "C", "S", "SOC", "SZC" -> {
+        if (registerPair) {
+          assertEquals(registerNumber(operands.get(0)), word & 0xF, where + " source");
+          assertEquals(registerNumber(operands.get(1)), (word >> 6) & 0xF, where + " destination");
+        }
+      }
+      case "LI", "AI", "CI", "ANDI", "ORI" -> {
+        if (!operands.isEmpty() && isRegisterOperand(operands.get(0))) {
+          assertEquals(registerNumber(operands.get(0)), word & 0xF, where + " register");
+        }
+      }
+      default -> {}
+    }
+  }
+
+  private static boolean isRegisterOperand(String operand) {
+    return operand.matches("R\\d+");
+  }
+
+  private static int registerNumber(String operand) {
+    return Integer.parseInt(operand.substring(1));
+  }
 
   private static void assertDoesNotContainSequence(
       Tms9900Module.NativeFunction function, List<List<String>> unexpected) {
