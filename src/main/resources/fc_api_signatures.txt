@@ -183,6 +183,7 @@
 173 int tui_screen_width()
 174 void tui_set_color(int, int)
 175 void tui_set_focus(struct tui_widget*)
+209 void tui_set_tab_focus(int)
 176 struct tui_widget* tui_textfield_create(struct tui_window*, int, int, int)
 177 char* tui_textfield_get(struct tui_widget*)
 178 void tui_textfield_set(struct tui_widget*, char*)

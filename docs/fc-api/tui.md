@@ -333,7 +333,8 @@ is still zeroed, with `type = TUI_EV_NONE`).
 - Non-blocking, single keyboard scan. Held keys are suppressed until released
   (no auto-repeat).
 - Key code 6 (Tab) advances focus and still reports the event as a
-  `TUI_EV_KEY` with `key = 6`.
+  `TUI_EV_KEY` with `key = 6`, unless Tab handling was disabled with
+  `tui_set_tab_focus(0)`; then it is delivered unchanged.
 - Key code 2 (FCTN-4) closes the bottom-most window with no children, but only
   when that window is not interactive; otherwise it is delivered as a key for
   the app (dialogs interpret it as cancel).
@@ -788,6 +789,21 @@ Moves keyboard focus to `widget` (alias of `tui_widget_focus`).
 
 **Parameters:** a widget pointer (visible or not; focus silently moves when the
 widget is enabled). **Returns:** nothing.
+
+---
+
+### `tui_set_tab_focus`
+
+```c
+void tui_set_tab_focus(int enable)
+```
+
+Enables or disables the library's built-in Tab handling. It is on by default.
+When disabled, key code 6 is delivered to the application as an ordinary
+`TUI_EV_KEY` instead of cycling focus to the next visible+enabled widget.
+
+**Parameters:** `enable` nonzero to let Tab cycle focus, zero to pass Tab
+through to the app. **Returns:** nothing.
 
 ---
 
