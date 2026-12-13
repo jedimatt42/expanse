@@ -1554,8 +1554,8 @@ class Tms9900CodeGeneratorTest {
   // --- assertion helpers ---
 
   /**
-   * Checks that register operands printed for an instruction name the same registers as the
-   * encoded word. The peephole pass rewrites words, so printed text must follow those rewrites.
+   * Checks that register operands printed for an instruction name the same registers as the encoded
+   * word. The peephole pass rewrites words, so printed text must follow those rewrites.
    */
   private static void assertRegisterOperandsMatchWord(
       String functionName, Tms9900Module.NativeInstruction instruction) {

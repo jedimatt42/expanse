@@ -710,6 +710,64 @@ class PeepholeOptimizerTest {
   }
 
   @Test
+  void branchOverJumpNotInvertedForGreaterThanWhichHasNoSingleComplement() {
+    // JGT L_exit; JMP L_loop; L_exit: AI R14,1
+    // The complement of JGT is "less than or equal", which also needs JEQ, so JGT must stay.
+    // Inverting it to JLT would drop the equal case.
+    List<Integer> words =
+        new ArrayList<>(
+            List.of(
+                0x1500, // JGT L_exit (placeholder displacement)
+                0x1000, // JMP L_loop (placeholder displacement)
+                ai(14, 1), // L_exit: AI R14,>0001
+                0x0001));
+    List<Tms9900CodeGenerator.InstructionSeed> seeds =
+        new ArrayList<>(List.of(seed(0, 1, "JGT"), seed(1, 1, "JMP"), seed(2, 2, "AI")));
+    Map<Integer, Integer> labels = new HashMap<>(Map.of(1, 4, 2, 0));
+    List<Tms9900CodeGenerator.Patch> patches =
+        new ArrayList<>(
+            List.of(
+                new Tms9900CodeGenerator.Patch(
+                    Tms9900Assembler.PatchKind.RELATIVE_BYTE, 0, null, 1),
+                new Tms9900CodeGenerator.Patch(
+                    Tms9900Assembler.PatchKind.RELATIVE_BYTE, 1, null, 2)));
+
+    PeepholeOptimizer.optimize(words, seeds, labels, patches);
+
+    assertEquals(0x1500, words.get(0) & 0xFF00, "JGT must not be inverted");
+    assertEquals(0x1000, words.get(1) & 0xFF00, "JMP must be kept");
+    assertEquals(4, words.size());
+  }
+
+  @Test
+  void branchOverJumpInvertedForUnsignedHighWithExactComplement() {
+    // JH L_exit; JMP L_loop; L_exit: AI R14,1
+    // JH (high, not equal) has the exact complement JLE (low or equal).
+    List<Integer> words =
+        new ArrayList<>(
+            List.of(
+                0x1B00, // JH L_exit (placeholder displacement)
+                0x1000, // JMP L_loop (placeholder displacement)
+                ai(14, 1), // L_exit: AI R14,>0001
+                0x0001));
+    List<Tms9900CodeGenerator.InstructionSeed> seeds =
+        new ArrayList<>(List.of(seed(0, 1, "JH"), seed(1, 1, "JMP"), seed(2, 2, "AI")));
+    Map<Integer, Integer> labels = new HashMap<>(Map.of(1, 4, 2, 0));
+    List<Tms9900CodeGenerator.Patch> patches =
+        new ArrayList<>(
+            List.of(
+                new Tms9900CodeGenerator.Patch(
+                    Tms9900Assembler.PatchKind.RELATIVE_BYTE, 0, null, 1),
+                new Tms9900CodeGenerator.Patch(
+                    Tms9900Assembler.PatchKind.RELATIVE_BYTE, 1, null, 2)));
+
+    PeepholeOptimizer.optimize(words, seeds, labels, patches);
+
+    assertEquals(0x1200, words.get(0) & 0xFF00, "JH should be inverted to JLE");
+    assertEquals(3, words.size());
+  }
+
+  @Test
   void branchOverJumpNotInvertedWhenTargetNotAdjacent() {
     // JEQ L_far; JMP L_loop; AI R13,1; L_far: AI R14,1
     // L_far is NOT the instruction after JMP, so no inversion.

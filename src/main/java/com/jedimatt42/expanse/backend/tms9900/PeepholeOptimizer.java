@@ -889,20 +889,18 @@ public final class PeepholeOptimizer {
     return (short) (value & 0xFFFF);
   }
 
+  // Only jumps whose complement is a single jump. The signed JGT/JLT complements also need an
+  // equal test, and JNO/JOP are not complements of each other.
   private static final Map<String, String> BRANCH_INVERSIONS =
       Map.ofEntries(
           Map.entry("JEQ", "JNE"),
           Map.entry("JNE", "JEQ"),
-          Map.entry("JGT", "JLT"),
-          Map.entry("JLT", "JGT"),
-          Map.entry("JHE", "JLE"),
-          Map.entry("JLE", "JHE"),
-          Map.entry("JH", "JL"),
-          Map.entry("JL", "JH"),
+          Map.entry("JH", "JLE"),
+          Map.entry("JLE", "JH"),
+          Map.entry("JHE", "JL"),
+          Map.entry("JL", "JHE"),
           Map.entry("JNC", "JOC"),
-          Map.entry("JOC", "JNC"),
-          Map.entry("JNO", "JOP"),
-          Map.entry("JOP", "JNO"));
+          Map.entry("JOC", "JNC"));
 
   private static boolean applyBranchOverJump(
       List<DecodedInstruction> decoded,

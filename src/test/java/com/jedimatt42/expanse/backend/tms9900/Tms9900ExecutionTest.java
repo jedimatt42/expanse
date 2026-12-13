@@ -3,6 +3,7 @@ package com.jedimatt42.expanse.backend.tms9900;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.jedimatt42.expanse.CompilerPipeline;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 /** Executes compiled code in {@link Tms9900Simulator} to check runtime results. */
@@ -129,6 +130,37 @@ class Tms9900ExecutionTest {
     sim.writeGlobal("pane_top", 0, 20);
     sim.call("draw_rows", 0);
     assertEquals(16, sim.readGlobal("drawn", 0), "pane_top 20: every row index is past 16");
+  }
+
+  @Test
+  void inclusiveBreakGuardStopsOnEqualityCase() {
+    String loop =
+        "int list_h;\n"
+            + "int limit;\n"
+            + "int drawn;\n"
+            + "void g(int n) {\n"
+            + "    int r;\n"
+            + "    r = 0;\n"
+            + "    while (r < list_h) {\n"
+            + "        GUARD\n"
+            + "        drawn = drawn + 1;\n"
+            + "        r = r + 1;\n"
+            + "    }\n"
+            + "}\n";
+    List<String> guards =
+        List.of(
+            "if (r == 16) { break; }",
+            "if (r > 15) { break; }",
+            "if (r >= 16) { break; }",
+            "if (r >= limit) { break; }",
+            "if (limit <= r) { break; }");
+    for (String guard : guards) {
+      Tms9900Simulator sim = load(loop.replace("GUARD", guard));
+      sim.writeGlobal("list_h", 0, 20);
+      sim.writeGlobal("limit", 0, 16);
+      sim.call("g", 0);
+      assertEquals(16, sim.readGlobal("drawn", 0), guard);
+    }
   }
 
   @Test

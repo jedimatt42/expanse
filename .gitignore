@@ -5,3 +5,4 @@ out/
 .vscode/
 bin/
 scripts/__pycache__
+bugs.md
