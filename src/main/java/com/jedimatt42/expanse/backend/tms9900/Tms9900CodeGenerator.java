@@ -963,12 +963,9 @@ public final class Tms9900CodeGenerator {
         bankSizes.add(0);
       }
       int reserve =
-          bankReserves.getOrDefault(
-              targetBank, targetBank == 0 ? BANK0_TRAMPOLINE_RESERVE : 0);
+          bankReserves.getOrDefault(targetBank, targetBank == 0 ? BANK0_TRAMPOLINE_RESERVE : 0);
       int limit =
-          targetBank == 0
-              ? SAMS_BANK_SIZE - FC_HEADER_SIZE - reserve
-              : SAMS_BANK_SIZE - reserve;
+          targetBank == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE - reserve : SAMS_BANK_SIZE - reserve;
       int augmentedSize = builder.byteLength() + functionCodePageLiteralSizes.getOrDefault(name, 0);
       if (bankSizes.get(targetBank) + augmentedSize > limit) {
         throw diagnostic(
@@ -1023,10 +1020,8 @@ public final class Tms9900CodeGenerator {
     for (SizeEntry entry : entries) {
       boolean placed = false;
       for (int i = 0; i < bankSizes.size(); i++) {
-        int reserve =
-            bankReserves.getOrDefault(i, i == 0 ? BANK0_TRAMPOLINE_RESERVE : 0);
-        int limit =
-            (i == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE : SAMS_BANK_SIZE) - reserve;
+        int reserve = bankReserves.getOrDefault(i, i == 0 ? BANK0_TRAMPOLINE_RESERVE : 0);
+        int limit = (i == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE : SAMS_BANK_SIZE) - reserve;
         if (bankSizes.get(i) + entry.size <= limit) {
           bankSizes.set(i, bankSizes.get(i) + entry.size);
           result.put(entry.name, i);
