@@ -730,8 +730,7 @@ class Tms9900CodeGeneratorTest {
 
   @Test
   void literalPassedOnlyToExternalApiStaysInCodePage() {
-    Tms9900Module module =
-        generate("int main(char* args) { term_puts(\"local\\n\"); return 0; }");
+    Tms9900Module module = generate("int main(char* args) { term_puts(\"local\\n\"); return 0; }");
 
     Tms9900Module.StringLiteral literal =
         module.stringLiterals().stream()

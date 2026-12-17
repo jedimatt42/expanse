@@ -1632,7 +1632,10 @@ public final class Tms9900CodeGenerator {
   }
 
   private void recordLiteralUse(
-      StringLiteralIr stringLiteral, LiteralPool literals, String currentFunction, boolean escapes) {
+      StringLiteralIr stringLiteral,
+      LiteralPool literals,
+      String currentFunction,
+      boolean escapes) {
     String sym = literals.intern(stringLiteral.lexeme()).symbol();
     if (currentFunction != null) {
       literalFunctionUsers.computeIfAbsent(sym, k -> new HashSet<>()).add(currentFunction);
