@@ -152,8 +152,6 @@ class Tms9900AssemblerTest {
     for (Tms9900Assembler.Mnemonic mnemonic :
         List.of(
             Tms9900Assembler.Mnemonic.RTWP,
-            Tms9900Assembler.Mnemonic.CKOF,
-            Tms9900Assembler.Mnemonic.CKON,
             Tms9900Assembler.Mnemonic.IDLE,
             Tms9900Assembler.Mnemonic.RSET,
             Tms9900Assembler.Mnemonic.LREX)) {

@@ -343,4 +343,44 @@ class ExpanseLanguageServiceTest {
     var diagnostics = languageService.diagnostics("file:///good.xfc", source);
     assertTrue(diagnostics.isEmpty(), "valid @asm should produce no diagnostics: " + diagnostics);
   }
+
+  @Test
+  void gpuCompletionIsOffered() {
+    var labels =
+        languageService.completions().stream()
+            .map(ExpanseLanguageService.CompletionItem::label)
+            .toList();
+
+    assertTrue(labels.contains("gpu"));
+  }
+
+  @Test
+  void gpuBodyWithUnknownMnemonicProducesDiagnostic() {
+    String source = "@gpu int bad() { FOO R1 }\nint main(char* args) { bad(); return 0; }\n";
+    var diagnostics = languageService.diagnostics("file:///bad.xfc", source);
+    assertTrue(
+        diagnostics.stream().anyMatch(d -> d.message().contains("unknown mnemonic 'FOO'")),
+        "should flag FOO as unknown in a @gpu body: "
+            + diagnostics.stream().map(ExpanseLanguageService.Diagnostic::message).toList());
+  }
+
+  @Test
+  void gpuBodyWithTms9900OnlyInstructionProducesDiagnostic() {
+    String source = "@gpu int bad() { BLWP @>0000 }\nint main(char* args) { bad(); return 0; }\n";
+    var diagnostics = languageService.diagnostics("file:///bad.xfc", source);
+    assertTrue(
+        diagnostics.stream()
+            .anyMatch(d -> d.message().contains("'BLWP' is not valid in @gpu bodies")),
+        "BLWP should be flagged in a @gpu body: "
+            + diagnostics.stream().map(ExpanseLanguageService.Diagnostic::message).toList());
+  }
+
+  @Test
+  void gpuBodyWithValidCodeProducesNoDiagnostic() {
+    String source =
+        "@gpu int add() { MOV @>3F02, R1 ; first arg\n A @>3F04, R1\n MOVB R1, @>3F20 }\n"
+            + "int main(char* args) { add(); return 0; }\n";
+    var diagnostics = languageService.diagnostics("file:///good.xfc", source);
+    assertTrue(diagnostics.isEmpty(), "valid @gpu should produce no diagnostics: " + diagnostics);
+  }
 }

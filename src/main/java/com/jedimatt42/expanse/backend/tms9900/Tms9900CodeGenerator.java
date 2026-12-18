@@ -81,7 +81,6 @@ public final class Tms9900CodeGenerator {
   private static final int SAMS_MAPPER_TOP = 0x4016;
   private static final int ADAPTER_STUB_SIZE = 128;
   private static final int SAMS_BANK_SIZE = 0x2000;
-  private static final int FC_HEADER_SIZE = 8;
   private static final int BANK0_TRAMPOLINE_RESERVE = 96;
   private static final int SAMS_CRU_GLOBAL_WINDOW = 0x4014;
   private static final int SAMS_CRU_BITS = 8;
@@ -104,6 +103,24 @@ public final class Tms9900CodeGenerator {
   private final Map<String, String> codePagePatternOwner = new LinkedHashMap<>();
   private static final IrType CHAR_TYPE = new IrType("char", 0, List.of());
   private static final IrType DOUBLE_TYPE = new IrType("double", 0, List.of());
+
+  // F18A GPU support (@gpu functions): CPU-side wrappers call f18a_gpu_call (FC API ordinal 208)
+  // with a stack-built GpuCall struct; the GPU bodies are assembled into one position-independent
+  // blob linked via the extended FC header. The blob's presence shifts the bank-0 code base from
+  // >A008 to >A00C (12-byte extended header) and tightens the bank-0 code capacity accordingly.
+  private static final int F18A_GPU_CALL_ORDINAL = 208;
+  private static final int GPU_CALL_STRUCT_SIZE =
+      26; // char func, char status, int arg[6], int result[6]
+
+  // Executable header size in effect for this module (8 legacy, 12 extended with a GPU blob).
+  private int gpuHeaderSize = Tms9900Module.LEGACY_HEADER_SIZE;
+
+  // @gpu function name -> function id (declaration order), used by both the blob dispatcher and
+  // the CPU wrapper emission.
+  private Map<String, Integer> gpuFunctionIds = Map.of();
+
+  // Blob-relative disassembly of the assembled GPU blob (for --dump).
+  private Tms9900Module.GpuListing gpuListing = Tms9900Module.GpuListing.EMPTY;
 
   private static final int REG_ORDINAL = 0;
   private static final int REG_RESULT = 1;
@@ -180,6 +197,37 @@ public final class Tms9900CodeGenerator {
         }
       }
     }
+
+    // Collect @gpu functions in declaration order and assemble their bodies into a single
+    // position-independent GPU blob. The blob is built before any CPU symbol resolution: it
+    // references nothing but blob-local labels (rewritten to indexed @offset(R14) form), and its
+    // presence switches the executable to the 12-byte extended header, shifting the bank-0 code
+    // base to >A00C.
+    gpuFunctionIds = new LinkedHashMap<>();
+    for (FunctionIr function : internalFunctions.values()) {
+      if (function.gpuText() != null) {
+        gpuFunctionIds.put(function.name(), gpuFunctionIds.size());
+      }
+    }
+    byte[] gpuBlob = new byte[0];
+    gpuListing = Tms9900Module.GpuListing.EMPTY;
+    if (!gpuFunctionIds.isEmpty()) {
+      if (gpuFunctionIds.size() > 256) {
+        throw diagnostic(
+            internalFunctions.values().stream()
+                .filter(f -> f.gpuText() != null)
+                .map(f -> f.location())
+                .filter(java.util.Objects::nonNull)
+                .findFirst()
+                .orElse(null),
+            "a module may define at most 256 @gpu functions (function ids are one byte)");
+      }
+      GpuBlobBuilder.Blob gpuImage = buildGpuBlob(internalFunctions.values());
+      gpuBlob = gpuImage.bytes();
+      gpuListing = new Tms9900Module.GpuListing(gpuImage.instructions(), gpuImage.labels());
+    }
+    gpuHeaderSize =
+        gpuBlob.length > 0 ? Tms9900Module.EXTENDED_HEADER_SIZE : Tms9900Module.LEGACY_HEADER_SIZE;
 
     for (GlobalIr global : module.globals()) {
       globalsByName.put(global.name(), global);
@@ -421,7 +469,7 @@ public final class Tms9900CodeGenerator {
     Map<String, Integer> symbolAddresses = new LinkedHashMap<>();
     for (FunctionBuilder builder : allBuilders) {
       int bankId = functionBankMap.getOrDefault(builder.name, 0);
-      int base = Tms9900Module.bankBaseAddress(bankId);
+      int base = bankBase(bankId);
       symbolAddresses.put(builder.name, base + builder.entryOffset);
       symbolAddresses.put("$$fptrBank_" + builder.name, bankId);
       symbolAddresses.put("$$retBank_" + builder.name, bankId);
@@ -499,7 +547,7 @@ public final class Tms9900CodeGenerator {
       trampDataBaseOffsets.put(bankId, trampDataBaseOffset);
 
       int trampDataSize = trampEntriesByBank.getOrDefault(bankId, List.of()).size() * 6;
-      int limit = bankId == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE : SAMS_BANK_SIZE;
+      int limit = bankId == 0 ? SAMS_BANK_SIZE - gpuHeaderSize : SAMS_BANK_SIZE;
 
       // Compute code-page literal + pattern space for this bank and set symbol addresses (Phase
       // 14a, 14b)
@@ -511,7 +559,7 @@ public final class Tms9900CodeGenerator {
         if (literalBank == bankId) {
           int litOff = trampDataBaseOffset + trampDataSize + codePageLiteralTotal;
           bankLiteralOffsets.put(sym, litOff);
-          int address = Tms9900Module.bankBaseAddress(bankId) + litOff;
+          int address = bankBase(bankId) + litOff;
           symbolAddresses.put(sym, address);
           codePageLiteralTotal += codePageLiteralEncoded.get(sym).length;
         }
@@ -528,7 +576,7 @@ public final class Tms9900CodeGenerator {
         if (patBank == bankId) {
           int patOff = trampDataBaseOffset + trampDataSize + codePageAndPatternTotal;
           bankPatternOffsets.put(sym, patOff);
-          int address = Tms9900Module.bankBaseAddress(bankId) + patOff;
+          int address = bankBase(bankId) + patOff;
           symbolAddresses.put(sym, address);
           codePageAndPatternTotal += entry.getValue().length;
         }
@@ -559,7 +607,7 @@ public final class Tms9900CodeGenerator {
       List<TrampolineEntry> bankEntries = trampEntriesByBank.getOrDefault(bankId, List.of());
       int entryIndex = 0;
       for (TrampolineEntry entry : bankEntries) {
-        int dataAddr = Tms9900Module.bankBaseAddress(bankId) + trampDataBaseOffset + entryIndex * 6;
+        int dataAddr = bankBase(bankId) + trampDataBaseOffset + entryIndex * 6;
         symbolAddresses.put(
             trampolineData.dataSymbol(entry.callerBank(), entry.targetName()), dataAddr);
         entryIndex++;
@@ -683,7 +731,7 @@ public final class Tms9900CodeGenerator {
         int litOff = e.getValue();
         byte[] encoded = codePageLiteralEncoded.get(sym);
         System.arraycopy(encoded, 0, bankBytes, litOff, encoded.length);
-        int address = Tms9900Module.bankBaseAddress(bankId) + litOff;
+        int address = bankBase(bankId) + litOff;
         symbolAddresses.put(sym, address);
         // Find the LiteralPool.Entry to build metadata
         for (LiteralPool.Entry entry : literalPool.entries()) {
@@ -701,7 +749,7 @@ public final class Tms9900CodeGenerator {
         int patOff = e.getValue();
         byte[] encoded = codePagePatternEncoded.get(sym);
         System.arraycopy(encoded, 0, bankBytes, patOff, encoded.length);
-        int address = Tms9900Module.bankBaseAddress(bankId) + patOff;
+        int address = bankBase(bankId) + patOff;
         symbolAddresses.put(sym, address);
       }
       banks.add(new Tms9900Module.BankText(bankId, bankBytes));
@@ -731,7 +779,7 @@ public final class Tms9900CodeGenerator {
       int trampDataBaseOffset = trampDataBaseOffsets.get(bankId);
       int entryIndex = 0;
       for (TrampolineEntry te : entries) {
-        int dataAddr = Tms9900Module.bankBaseAddress(bankId) + trampDataBaseOffset + entryIndex * 6;
+        int dataAddr = bankBase(bankId) + trampDataBaseOffset + entryIndex * 6;
         String sym = trampolineData.dataSymbol(te.callerBank(), te.targetName());
         int targetBank = functionBankMap.get(te.targetName());
         Integer funcAddr = symbolAddresses.get(te.targetName());
@@ -760,7 +808,9 @@ public final class Tms9900CodeGenerator {
         banks,
         dataBytes,
         trampolineDataEntries,
-        dataPageInfos);
+        dataPageInfos,
+        gpuBlob,
+        gpuListing);
   }
 
   private List<DataPageAssignment> partitionDataPages(
@@ -978,7 +1028,7 @@ public final class Tms9900CodeGenerator {
       int reserve =
           bankReserves.getOrDefault(targetBank, targetBank == 0 ? BANK0_TRAMPOLINE_RESERVE : 0);
       int limit =
-          targetBank == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE - reserve : SAMS_BANK_SIZE - reserve;
+          targetBank == 0 ? SAMS_BANK_SIZE - gpuHeaderSize - reserve : SAMS_BANK_SIZE - reserve;
       int augmentedSize = builder.byteLength() + functionCodePageLiteralSizes.getOrDefault(name, 0);
       if (bankSizes.get(targetBank) + augmentedSize > limit) {
         throw diagnostic(
@@ -1016,7 +1066,7 @@ public final class Tms9900CodeGenerator {
       }
     }
     if (mainEntry != null) {
-      int limit = SAMS_BANK_SIZE - FC_HEADER_SIZE;
+      int limit = SAMS_BANK_SIZE - gpuHeaderSize;
       if (bankSizes.get(0) + mainEntry.size > limit) {
         FunctionBuilder mainBuilder =
             builders.stream().filter(b -> b.name.equals("main")).findFirst().orElse(null);
@@ -1034,7 +1084,7 @@ public final class Tms9900CodeGenerator {
       boolean placed = false;
       for (int i = 0; i < bankSizes.size(); i++) {
         int reserve = bankReserves.getOrDefault(i, i == 0 ? BANK0_TRAMPOLINE_RESERVE : 0);
-        int limit = (i == 0 ? SAMS_BANK_SIZE - FC_HEADER_SIZE : SAMS_BANK_SIZE) - reserve;
+        int limit = (i == 0 ? SAMS_BANK_SIZE - gpuHeaderSize : SAMS_BANK_SIZE) - reserve;
         if (bankSizes.get(i) + entry.size <= limit) {
           bankSizes.set(i, bankSizes.get(i) + entry.size);
           result.put(entry.name, i);
@@ -1109,16 +1159,20 @@ public final class Tms9900CodeGenerator {
     bytes[offset + 1] = (byte) (value & 0xFF);
   }
 
-  private static final int MAX_FUNCTION_PIECE_SIZE =
-      SAMS_BANK_SIZE
-          - FC_HEADER_SIZE
-          - 4
-          - 48; // 8132 bytes (reserves room for trampoline stub + data, worst case ~2 stubs)
+  /**
+   * Largest single function piece that still fits a bank after the executable header, trampoline
+   * stub, and trampoline data (worst case ~2 stubs). Shrinks by 4 bytes when the extended
+   * (GPU-blob) header is in effect.
+   */
+  private int maxFunctionPieceSize() {
+    return SAMS_BANK_SIZE - gpuHeaderSize - 4 - 48;
+  }
 
   private List<FunctionBuilder> splitOversizedFunctions(List<FunctionBuilder> builders) {
+    int maxPiece = maxFunctionPieceSize();
     List<FunctionBuilder> result = new ArrayList<>();
     for (FunctionBuilder builder : builders) {
-      if (builder.byteLength() <= MAX_FUNCTION_PIECE_SIZE) {
+      if (builder.byteLength() <= maxPiece) {
         result.add(builder);
       } else {
         result.addAll(splitFunctionIntoPieces(builder));
@@ -1133,10 +1187,11 @@ public final class Tms9900CodeGenerator {
     int totalWords = builder.words.size();
     int wordCursor = 0;
     int pieceIndex = 0;
-    int maxHeadWords = MAX_FUNCTION_PIECE_SIZE / 2;
+    int maxPiece = maxFunctionPieceSize();
+    int maxHeadWords = maxPiece / 2;
 
     while (wordCursor < totalWords) {
-      boolean isLast = (totalWords - wordCursor) * 2 <= MAX_FUNCTION_PIECE_SIZE;
+      boolean isLast = (totalWords - wordCursor) * 2 <= maxPiece;
       int splitWord =
           isLast
               ? totalWords
@@ -1288,6 +1343,11 @@ public final class Tms9900CodeGenerator {
       emitAsmBody(builder, function);
       return builder;
     }
+    Integer gpuFunctionId = gpuFunctionIds.get(function.name());
+    if (gpuFunctionId != null) {
+      emitGpuWrapper(builder, function, gpuFunctionId);
+      return builder;
+    }
     FunctionEmitter emitter =
         new FunctionEmitter(
             function,
@@ -1335,6 +1395,119 @@ public final class Tms9900CodeGenerator {
       labels.put(name, lbl);
     }
     return lbl;
+  }
+
+  /**
+   * Assembles all {@code @gpu} bodies into one position-independent blob: an entry dispatcher
+   * (function byte from mailbox {@code >3F01}, blob base from {@code >3F1E/1F} into R14) followed
+   * by one routine per function in declaration order, each ending with the auto epilogue that marks
+   * done and idles. Parameter names are NOT registered as aliases (the GPU mailbox passes arguments
+   * through {@code >3F02-0D}, not registers), so a body referencing a parameter name is reported as
+   * an unresolvable symbol.
+   */
+  private GpuBlobBuilder.Blob buildGpuBlob(java.util.Collection<FunctionIr> functions) {
+    List<FunctionIr> gpuFunctions = functions.stream().filter(f -> f.gpuText() != null).toList();
+    GpuBlobBuilder blobBuilder = new GpuBlobBuilder(gpuFunctions.get(0).location());
+    blobBuilder.emitDispatcher(gpuFunctions.size());
+    int functionId = 0;
+    for (FunctionIr gpuFunction : gpuFunctions) {
+      blobBuilder.beginRoutine(functionId, gpuFunction.name());
+      AsmTextParser.LabelAllocator allocator = blobBuilder::labelIdFor;
+      List<AsmTextParser.ParsedItem> items =
+          AsmTextParser.parse(
+              gpuFunction.gpuText(),
+              List.of(),
+              allocator,
+              gpuFunction.location(),
+              AsmTextParser.Dialect.F18A_GPU);
+      for (AsmTextParser.ParsedItem item : items) {
+        if (item.definedLabel() != null) {
+          blobBuilder.markLabel(item.definedLabel());
+        }
+        if (item.statement() != null) {
+          blobBuilder.emit(item.statement(), null);
+        }
+      }
+      blobBuilder.emitEpilogue();
+      functionId++;
+    }
+    return blobBuilder.finish();
+  }
+
+  /**
+   * Emits the CPU-side wrapper for a {@code @gpu} function. The wrapper builds a 26-byte {@code
+   * GpuCall} struct on its frame, fills in the function id and the incoming arguments (R1..R6), and
+   * calls {@code f18a_gpu_call} (FC API ordinal 208) through the SAMS trampoline, returning its
+   * status result in R1.
+   *
+   * <p>Frame layout (offsets from R9 after the prologue), matching the regular non-leaf convention:
+   *
+   * <pre>
+   *   @0       saved caller R9
+   *   @2       saved R13 (FC dispatch register used by the wrapper)
+   *   @4       GpuCall struct (26 bytes):
+   *              func  @4, status @5,
+   *              arg[0..5] @6..@16, result[0..5] @18..@28
+   *   @30(R10) saved R11 (non-leaf convention)
+   * </pre>
+   *
+   * <p>R8 is caller-saved scratch in this ABI, so the wrapper does not save it; the callee
+   * (f18a_gpu_call) is responsible for any callee-saved registers it clobbers.
+   */
+  private void emitGpuWrapper(FunctionBuilder builder, FunctionIr function, int functionId) {
+    final int frameSize = 30;
+    final int structOffset = 4;
+
+    // Non-leaf prologue: allocate frame + R11 save slot, save R13/R11/R9, set frame pointer.
+    builder.emit(Asm.ai(REG_STACK, -(frameSize + 2)), null);
+    builder.emit(Asm.mov(Asm.r(REG_FC_DISPATCH), Asm.idx(2, REG_STACK)), "save_r13");
+    builder.emit(Asm.mov(Asm.r(REG_RETURN), Asm.idx(frameSize, REG_STACK)), "save_r11");
+    builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.ind(REG_STACK)), "save_r9");
+    builder.emit(Asm.mov(Asm.r(REG_STACK), Asm.r(REG_FRAME)), null);
+
+    // Zero the whole struct first: f18a_gpu_call writes all six argument words unconditionally,
+    // and the GPU routine expects status and result[] to start clear.
+    builder.emit(Asm.clr(Asm.r(REG_ORDINAL)), null);
+    for (int off = structOffset; off < structOffset + GPU_CALL_STRUCT_SIZE; off += 2) {
+      builder.emit(Asm.mov(Asm.r(REG_ORDINAL), Asm.idx(off, REG_FRAME)), "zero_struct");
+    }
+
+    // Function id byte (MOVB stores the high byte).
+    builder.emit(Asm.li(REG_ORDINAL, (functionId << 8) & 0xFF00), "gpu_func_id");
+    builder.emit(Asm.movb(Asm.r(REG_ORDINAL), Asm.idx(structOffset, REG_FRAME)), "store_func");
+
+    // Incoming arguments R1..R6 -> arg[0..5] (16-bit mailbox words, forwarded verbatim).
+    for (int i = 0; i < function.parameters().size(); i++) {
+      builder.emit(
+          Asm.mov(Asm.r(REG_RESULT + i), Asm.idx(structOffset + 2 + 2 * i, REG_FRAME)),
+          "gpu_arg" + i);
+    }
+
+    // R1 = &struct, then call f18a_gpu_call through the FC SAMS trampoline.
+    builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.r(REG_RESULT)), null);
+    builder.emit(Asm.ai(REG_RESULT, structOffset), "gpu_call_struct");
+    builder.emit(Asm.li(REG_ORDINAL, F18A_GPU_CALL_ORDINAL), null);
+    builder.emit(Asm.mov(Asm.r(REG_ORDINAL), Asm.absAddr(FC_SAMS_TRAMPDATA)), "fc_api index");
+    builder.emit(
+        Asm.mov(Asm.absAddr(FC_API_DISPATCH), Asm.r(REG_FC_DISPATCH)), "fc_api dispatch pointer");
+    builder.emit(Asm.bl(Asm.ind(REG_FC_DISPATCH)), "f18a_gpu_call");
+
+    // Epilogue: return the API result (status or GFX_OK) in R1.
+    builder.emit(Asm.mov(Asm.idx(2, REG_FRAME), Asm.r(REG_FC_DISPATCH)), "restore_r13");
+    builder.emit(Asm.mov(Asm.r(REG_FRAME), Asm.r(REG_STACK)), null);
+    builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(REG_FRAME)), "restore_r9");
+    builder.emit(Asm.ai(REG_STACK, frameSize - 2), null);
+    builder.emit(Asm.mov(Asm.auto(REG_STACK), Asm.r(REG_RETURN)), "restore_r11");
+    builder.emit(Asm.b(Asm.ind(REG_RETURN)), null);
+  }
+
+  /**
+   * Bank-relative code base for this module: bank 0 starts after the (possibly extended) header.
+   */
+  private int bankBase(int bankId) {
+    return bankId == 0
+        ? Tms9900Module.BANK_BASE_ADDRESS + gpuHeaderSize
+        : Tms9900Module.BANK_BASE_ADDRESS;
   }
 
   private Map<String, int[]> collectFloatLiterals(ModuleIr module) {

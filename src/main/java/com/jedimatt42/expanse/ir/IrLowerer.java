@@ -959,7 +959,9 @@ public final class IrLowerer {
     }
 
     ModuleIr.BlockIr body =
-        definition.asmText() != null ? null : lowerBlock(definition.body(), false);
+        definition.asmText() != null || definition.gpuText() != null
+            ? null
+            : lowerBlock(definition.body(), false);
 
     popScope();
     currentLocals = new ArrayList<>();
@@ -972,6 +974,7 @@ public final class IrLowerer {
         false,
         definition.bankId(),
         definition.asmText(),
+        definition.gpuText(),
         body,
         locationOf(definition));
   }
@@ -985,6 +988,7 @@ public final class IrLowerer {
         false,
         definition.bankId(),
         definition.asmText(),
+        definition.gpuText(),
         null,
         locationOf(definition));
   }

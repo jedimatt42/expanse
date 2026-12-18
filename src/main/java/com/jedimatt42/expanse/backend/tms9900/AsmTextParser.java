@@ -45,23 +45,48 @@ public final class AsmTextParser {
    */
   public record ParsedItem(String definedLabel, Asm.Statement statement) {}
 
+  /**
+   * Instruction set the body is assembled for. {@code @asm} bodies are TMS9900 code; {@code @gpu}
+   * bodies are F18A GPU code, which accepts the F18A extensions and rejects the TMS9900
+   * instructions that the GPU does not implement (see {@link F18aGpuIsa}).
+   */
+  public enum Dialect {
+    TMS9900,
+    F18A_GPU
+  }
+
   private final String text;
   private final List<String> paramNames;
   private final LabelAllocator labels;
   private final SourceLocation location;
+  private final Dialect dialect;
   private int lineNo;
 
   private AsmTextParser(
-      String text, List<String> paramNames, LabelAllocator labels, SourceLocation location) {
+      String text,
+      List<String> paramNames,
+      LabelAllocator labels,
+      SourceLocation location,
+      Dialect dialect) {
     this.text = text;
     this.paramNames = paramNames;
     this.labels = labels;
     this.location = location;
+    this.dialect = dialect;
   }
 
   public static List<ParsedItem> parse(
       String text, List<String> paramNames, LabelAllocator labels, SourceLocation location) {
-    return new AsmTextParser(text, paramNames, labels, location).doParse();
+    return parse(text, paramNames, labels, location, Dialect.TMS9900);
+  }
+
+  public static List<ParsedItem> parse(
+      String text,
+      List<String> paramNames,
+      LabelAllocator labels,
+      SourceLocation location,
+      Dialect dialect) {
+    return new AsmTextParser(text, paramNames, labels, location, dialect).doParse();
   }
 
   private List<ParsedItem> doParse() {
@@ -165,6 +190,10 @@ public final class AsmTextParser {
         {
           requireOperands(mnem, operands, 2, line);
           Tms9900Assembler.Operand source = operand(operands.get(0));
+          if (m == Tms9900Assembler.Mnemonic.XOP && !isRegisterForm(operands.get(1))) {
+            // XOP src,n: n is the 0-15 immediate field, not a register.
+            return sourceRegister(m, source, parseInt(operands.get(1)));
+          }
           int reg = parseRegister(operands.get(1));
           return sourceRegister(m, source, reg);
         }
@@ -198,6 +227,10 @@ public final class AsmTextParser {
           int reg = parseRegister(operands.get(0));
           String second = operands.get(1);
           String symbol = null;
+          if (second.startsWith("@>")) {
+            // @>XXXX as an immediate — the address value itself (e.g. LI R0,@>FF00).
+            return registerImmediate(m, reg, parseHex(second.substring(2).trim()));
+          }
           if (second.startsWith("@")) {
             String sym = second.substring(1).trim();
             if (sym.isEmpty() || !isValidIdentifier(sym)) {
@@ -235,11 +268,34 @@ public final class AsmTextParser {
   }
 
   private Tms9900Assembler.Mnemonic lookup(String mnem) {
+    if (dialect == Dialect.F18A_GPU) {
+      Tms9900Assembler.Mnemonic alias = F18aGpuIsa.alias(mnem);
+      if (alias != null) {
+        return alias;
+      }
+      String reason = F18aGpuIsa.rejectionReason(mnem);
+      if (reason != null) {
+        throw error("'" + mnem + "' is not valid in @gpu bodies: " + reason);
+      }
+    } else {
+      String reason = Tms9900Isa.rejectionReason(mnem);
+      if (reason != null) {
+        throw error("'" + mnem + "' is not valid in @asm bodies: " + reason);
+      }
+    }
+    Tms9900Assembler.Mnemonic m;
     try {
-      return Tms9900Assembler.Mnemonic.valueOf(mnem);
+      m = Tms9900Assembler.Mnemonic.valueOf(mnem);
     } catch (IllegalArgumentException e) {
+      if (dialect == Dialect.TMS9900 && F18aGpuIsa.alias(mnem) != null) {
+        throw error("'" + mnem + "' is an F18A GPU instruction, valid only in @gpu bodies");
+      }
       throw error("unknown mnemonic '" + mnem + "'");
     }
+    if (m.isF18aExtension() && dialect == Dialect.TMS9900) {
+      throw error("'" + mnem + "' is an F18A GPU instruction, valid only in @gpu bodies");
+    }
+    return m;
   }
 
   private void requireOperands(String mnem, List<String> operands, int expected, String line) {
@@ -276,6 +332,10 @@ public final class AsmTextParser {
       String rest = token.substring(1);
       int paren = rest.indexOf('(');
       if (paren < 0) {
+        if (rest.startsWith(">")) {
+          // Bare @>XXXX — a literal absolute address (e.g. @>3F01 mailbox access).
+          return Tms9900Assembler.absolute(parseHex(rest.substring(1)));
+        }
         if (!isValidIdentifier(rest)) {
           throw error("invalid symbol operand '" + token + "'");
         }
@@ -455,6 +515,7 @@ public final class AsmTextParser {
       case SRL -> Asm.srl(reg, count);
       case SLA -> Asm.sla(reg, count);
       case SRC -> Asm.src(reg, count);
+      case SLC -> Asm.slc(reg, count);
       default -> throw error(m + " is not a shift instruction");
     };
   }
@@ -475,6 +536,9 @@ public final class AsmTextParser {
       case INV -> Asm.inv(operand);
       case CLR -> Asm.clr(operand);
       case SETO -> Asm.seto(operand);
+      case CALL -> Asm.call(operand);
+      case PUSH -> Asm.push(operand);
+      case POP -> Asm.pop(operand);
       default -> throw error(m + " is not a single-operand instruction");
     };
   }
@@ -482,11 +546,10 @@ public final class AsmTextParser {
   private Asm.Statement noOperand(Tms9900Assembler.Mnemonic m) {
     return switch (m) {
       case RTWP -> Asm.rtwp();
-      case CKOF -> Asm.ckof();
-      case CKON -> Asm.ckon();
       case IDLE -> Asm.idle();
       case RSET -> Asm.rset();
       case LREX -> Asm.lrex();
+      case RET -> Asm.ret();
       default -> throw error(m + " is not a no-operand instruction");
     };
   }

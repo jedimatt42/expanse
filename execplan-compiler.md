@@ -443,6 +443,7 @@ The compiler should also be able to run as a Language Server Protocol server for
 - Code-page literal escape fix: a literal stays in its owner's code bank only if every use is a direct argument to an external (FC API) call. A literal used anywhere else (passed to an Expanse function, stored in a variable, returned, or used as a function-pointer argument) is placed in the data section, which is mapped from every bank. Previously `draw_message("...")` in one bank could receive a pointer into another bank's code page, which read the wrong bytes after a bank switch.
 - Phase 14b is complete. Function-local `pattern` initializers emit their data in the code bank (same mechanism as Phase 14a). Pattern locals are read-only at compile time — writes are rejected. The front-end (parser, sema, IR) already supported pattern initializers in all contexts; only the code generator needed changes. All 261 tests pass.
 - Phase 17 language-server support is implemented. `expanse --lsp` runs a stdio LSP server with document diagnostics, API/builtin completions, and signature hover. The VS Code extension starts the server through `vscode-languageclient` and exposes `expanse.server.path` / `expanse.server.trace` settings.
+- `@gpu` F18A GPU functions are implemented end to end: `@gpu` bodies are assembled as F18A GPU assembly (`GpuBlobBuilder`) into one position-independent blob with an auto dispatcher at offset 0, linked through the extended FC header (`>FC03` magic + `FCH_EXT`) that `fcmd`'s loader stages into GRAM. CPU wrappers call `f18a_gpu_call` (FC API 208) via the SAMS trampoline and return the GPU status byte. `examples/gpu.xfc` demonstrates mailbox argument passing, result reporting, and GPU-callable BLKCPY (`BL @>4014`).
 
 ## Working Agreement
 
@@ -503,6 +504,64 @@ The compiler should also be able to run as a Language Server Protocol server for
 - Keep the first IR structured rather than flattening directly into target instructions too early, so semantic validation and backend work stay decoupled.
 
 ## Change Log
+
+### 2026-12-18
+
+  - **Added `@gpu` F18A GPU function support (plan: `execplan-gpublobs.md`).** A
+    `@gpu` function body is F18A GPU assembly (TMS9900-family dialect, `;`
+    comments). All `@gpu` bodies are assembled into one position-independent
+    GPU blob, linked through the extended FC header that `fcmd`'s loader
+    already supports, and dispatched at run time by the F18A GPU mailbox
+    protocol. Front end: parser recognizes `@gpu` (exclusive with `@asm` /
+    `@bank`, function-definitions only, no duplicates); sema skips body
+    analysis and validates the GPU contract (scalar `int`/`char`/`bool`
+    params ≤ 6, non-pointer `int`/`void` return); `GpuCall` / `F18aGpuInfo`
+    struct defs and the `f18a_gpu_call` import are available.
+
+    Backend: new `GpuBlobBuilder` assembles the blob — dispatcher prologue
+    (`LI R15,>47FE`; blob base `>3F1E/1F` → `R14`; `CLR R3` + `MOVB @>3F01`
+    so `CI R3,n<<8` is exact), per-function ID = declaration order, auto
+    epilogue (`done=>FF`, `IDLE`, status left for the host), blob-relative
+    `@offset(R14)` rewrites for label branches/absolute symbol patches,
+    long-branch expansion, ≤ 256 functions, ≤ 1732 bytes. CPU wrappers
+    build a 26-byte `GpuCall` struct on a standard non-leaf frame (caller
+    R9/R13/R11 saved), zero it, fill func id + args from R1..R6, and call
+    `f18a_gpu_call` (FC API 208) through the SAMS trampoline, returning
+    its status in R1. `Tms9900Module` carries the blob (11th record
+    component); bank-0 base/limits shift by the header size (8 legacy,
+    12 extended); dumper gains a GPU blob section.
+
+    Packer: `ExecutablePacker` now writes the extended header
+    (`>FC03` magic, `FCH_EXT` flag, blob block + length words) and appends
+    the 256-byte-padded blob after the CPU image; `--raw` output includes
+    the blob automatically (only the TIFILES wrapper differs).
+
+    Also: LSP validates `@gpu` bodies (syntax-only, empty param aliases);
+    `examples/gpu.xfc` added (mailbox add + result reporting, GPU-callable
+    BLKCPY via `BL @>4014`); docs updated (grammar, AGENTS.md). Known
+    v1 limitation: result-mailbox values are read by `f18a_gpu_call` into
+    the call struct but not yet surfaced to Expanse callers — wrappers
+    return the status byte only.
+
+  - **`@gpu` review fixes (plan: `execplan-gpublobs.md`, Outcome section).**
+    The packer pads the CPU image including the 12-byte header before placing
+    the GPU blob, and rejects blobs over the loader limit. Body labels are
+    scoped per routine (`gpu_add.loop`); dispatcher labels stay global. `--dump`
+    prints a blob-relative GPU disassembly through a `GpuListing` module
+    component. LSP offers `gpu` completion and validates `@gpu` bodies.
+    `examples/gpu.xfc` fixes the BLKCPY flag collision (`>3F01` must be zero
+    for copy) and verifies its results on-target in js99er.
+  - **`@gpu` enforces the F18A instruction set.** Bodies assemble with an F18A
+    dialect of `AsmTextParser`: `RET`, `CALL`, `PUSH`, `POP`, `SLC`, and `PIX`
+    (= `XOP`) are added. Rejected in `@gpu`, because the F18A lacks or changes
+    them: `BLWP`, `LWPI`, `STWP`, `LIMI`, `RTWP`, `LDCR`, `STCR`, `CKON`, `CKOF`
+    (ignored by the PICO9918). `CKON` and `CKOF` are also rejected in `@asm`
+    bodies and removed from the TMS9900 encoder, since they have no use on the
+    TI-99/4A CPU. Rules and
+    encodings were checked against the PICO9918 Programmer's Reference and
+    xdt99's `xas99 -18` table. `@asm` rejects the GPU-only mnemonics. The
+    example's `gpu_shift2x` routine exercises `CALL`/`RET`/`SLC` and passes
+    on-target.
 
 ### 2026-12-05
 

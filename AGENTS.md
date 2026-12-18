@@ -110,7 +110,7 @@ Key package boundaries:
 
 ## Language Scope
 
-**Included:** `int`/`char`/`bool`/`void`/`double`, pointers, arrays, string literals, `struct`, `union`, `enum`, `typedef`, `funcptr`, `handle`, `if`/`else`/`while`/`for`/`return`/`break`/`continue`/`switch`/`case`/`default`, unary/binary arithmetic, comparisons, function calls (direct and indirect), compound assignments (`+=`, `-=`, etc.), `&&`/`||`, `++`/`--` (pre/post increment and decrement), `sizeof`, casts, FC API imports (auto-generated, no `extern` keyword needed), `@bank(N)` bank-forcing attribute, `@asm` raw-TMS9900-assembly body attribute (composables in either order).
+**Included:** `int`/`char`/`bool`/`void`/`double`, pointers, arrays, string literals, `struct`, `union`, `enum`, `typedef`, `funcptr`, `handle`, `if`/`else`/`while`/`for`/`return`/`break`/`continue`/`switch`/`case`/`default`, unary/binary arithmetic, comparisons, function calls (direct and indirect), compound assignments (`+=`, `-=`, etc.), `&&`/`||`, `++`/`--` (pre/post increment and decrement), `sizeof`, casts, FC API imports (auto-generated, no `extern` keyword needed), `@bank(N)` bank-forcing attribute, `@asm` raw-TMS9900-assembly body attribute (composables in either order), `@gpu` F18A-GPU-assembly body attribute (exclusive with `@bank`/`@asm`; bodies assemble into one GPU blob linked via the extended FC header).
 
 ## Test Structure
 
@@ -141,3 +141,12 @@ Tests are per-package under `src/test/java/com/jedimatt42/expanse/`:
 - The retired bytecode/runtime path has been removed. Do not reference `bytecode/` or any VM concepts.
 - No linter, formatter, or typecheck tool beyond `javac` — just `./gradlew test` for verification.
 - SAMS-aware banked layout (Phase 5) is the default output. Code lives in 8K banks at `0xA000-0xBFFF`, data at `0xC000+`. Cross-bank calls use the FC SAMS trampoline at `>2004`.
+- `@gpu` bodies are F18A GPU assembly: comments are `;`-style (NOT `//`), parameter names are
+  NOT register aliases (arguments arrive via the `>3F02-0D` mailbox), and CPU global/function
+  references are errors; body labels are scoped to their routine (`gpu_add.loop`). Bodies use the F18A
+  instruction set (`F18aGpuIsa`, checked against the PICO9918 F18A GPU docs): `RET`/`CALL`/`PUSH`/`POP`/`SLC`
+  and `PIX`/`XOP` are valid only in `@gpu`, and `BLWP`/`LWPI`/`STWP`/`LIMI`/`RTWP`/`LDCR`/`STCR`/`CKON`/`CKOF` are rejected there. `CKON`/`CKOF` are rejected in `@asm` too (`Tms9900Isa`). All bodies assemble into one blob (`GpuBlobBuilder`) with an auto
+  dispatcher at offset 0; the CPU wrapper calls `f18a_gpu_call` (FC API ordinal 208) and
+  returns the GPU status byte. Result-mailbox values are read by `f18a_gpu_call` but not yet
+  surfaced to Expanse callers. The blob rides the extended FC header (`>FC03` magic, `FCH_EXT`
+  flag), so `--raw` output includes it automatically.

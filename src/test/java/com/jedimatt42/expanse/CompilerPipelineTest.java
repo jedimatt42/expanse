@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class CompilerPipelineTest {
@@ -334,6 +335,204 @@ class CompilerPipelineTest {
     assertTrue(
         artifacts.nativeModule().functions().stream().anyMatch(f -> f.name().equals("main")));
     assertEquals(2, artifacts.nativeModule().imports().size());
+  }
+
+  @Test
+  void gpuFunctionBuildsBlobWrapperAndExtendedImage() {
+    String source =
+        ""
+            + "@gpu int gpu_add(int a, int b) {\n"
+            + "  MOV @>3F02, R1 ; first mailbox argument\n"
+            + "  A  @>3F04, R1 ; add the second\n"
+            + "  MOVB R1, @>3F20 ; low result byte\n"
+            + "  SWPB R1\n"
+            + "  MOVB R1, @>3F21 ; high result byte\n"
+            + "}\n"
+            + "int main(char* args) {\n"
+            + "  return gpu_add(20, 22);\n"
+            + "}\n";
+    CompilerPipeline.CompilationArtifacts artifacts =
+        new CompilerPipeline().compile("gpu.xfc", source, "GPU");
+
+    var module = artifacts.nativeModule();
+    assertTrue(module.hasGpuBlob(), "module should carry the assembled GPU blob");
+    assertEquals(Tms9900Module.EXTENDED_HEADER_SIZE, module.headerSize());
+
+    // Blob starts with the dispatcher prologue: LI R15,>47FE / MOV R14,@>3F1E.
+    assertEquals(0x020F, wordAt(module.gpuBlob(), 0));
+    assertEquals(0x47FE, wordAt(module.gpuBlob(), 2));
+    assertEquals(0xC3A0, wordAt(module.gpuBlob(), 4));
+    assertEquals(0x3F1E, wordAt(module.gpuBlob(), 6));
+
+    // The CPU wrapper lives in bank 0, shifted past the 12-byte extended header.
+    var wrapper =
+        module.functions().stream()
+            .filter(f -> f.name().equals("gpu_add"))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(0, wrapper.bankId());
+    assertEquals(
+        0,
+        wrapper.entryOffset(),
+        "gpu_add is the first function placed in bank 0 (offset is bank-relative)");
+
+    List<Integer> wrapperWords =
+        wrapper.instructions().stream().flatMap(i -> i.words().stream()).toList();
+    // Prologue: AI R10,>FFE0 then save R13 / R11 / R9 and open the frame.
+    assertEquals(0x022A, wrapperWords.get(0));
+    assertEquals(0xFFE0, wrapperWords.get(1));
+    assertTrue(wrapperWords.contains(0xC689), "wrapper saves caller R9");
+    assertTrue(wrapperWords.contains(0xC24A), "wrapper opens the R9 frame");
+    // gpu_add is function id 0: func id loaded via CLR R0, then the 13-word zeroed struct.
+    assertTrue(wrapperWords.contains(0x04C0), "function id 0 loads via CLR R0");
+    assertEquals(
+        13, wrapperWords.stream().filter(w -> w == 0xCA40).count(), "13 zeroed struct words");
+    // FC dispatch: MOV R0,@>2002 / MOV @>2000,R13 / BL *R13 (f18a_gpu_call = ordinal 208).
+    assertTrue(wrapperWords.contains(0xC800), "wrapper stores the API ordinal to @>2002");
+    assertTrue(wrapperWords.contains(0xC360), "wrapper loads the dispatch pointer from @>2000");
+    assertTrue(wrapperWords.contains(0x069D), "wrapper calls through R13");
+
+    // Raw image: extended header flags the GPU blob; blob bytes follow the CPU image
+    // at the block index named in the header.
+    byte[] image = artifacts.executableImage().bytes();
+    assertEquals(0xFC03, wordAt(image, 0), "FC magic");
+    assertEquals(0x8000, wordAt(image, 2) & 0x8000, "FCH_EXT flag set");
+    int blobBlock = wordAt(image, 8);
+    int blobLength = wordAt(image, 10);
+    assertEquals(module.gpuBlob().length, blobLength);
+    int blobOffset = blobBlock * 256;
+    assertEquals(0, blobOffset % 256, "blob starts on a 256-byte block boundary");
+    assertEquals(
+        ((blobLength + 255) / 256) * 256,
+        image.length - blobOffset,
+        "blob occupies whole padded blocks at the end of the file");
+    for (int i = 0; i < blobLength; i++) {
+      assertEquals(module.gpuBlob()[i], image[blobOffset + i], "blob byte " + i);
+    }
+
+    // TIFILES wraps the same raw image (blob included) after its 128-byte header.
+    byte[] tifiles = artifacts.tifilesProgram();
+    for (int i = 0; i < image.length; i++) {
+      assertEquals(image[i], tifiles[128 + i], "tifiles embeds the raw image at offset " + i);
+    }
+  }
+
+  @Test
+  void gpuFunctionWithoutCallersStillGetsWrapperAndBlob() {
+    String source =
+        ""
+            + "@gpu void gpu_spin() {\n"
+            + "  IDLE\n"
+            + "}\n"
+            + "int main(char* args) { return 0; }\n";
+    CompilerPipeline.CompilationArtifacts artifacts =
+        new CompilerPipeline().compile("gpu2.xfc", source, "GPU2");
+
+    var module = artifacts.nativeModule();
+    assertTrue(module.hasGpuBlob());
+    assertTrue(
+        module.functions().stream().anyMatch(f -> f.name().equals("gpu_spin")),
+        "uncalled @gpu function still gets a CPU wrapper");
+  }
+
+  @Test
+  void gpuRoutinesMayReuseBodyLabelNames() {
+    String source =
+        ""
+            + "@gpu int gpu_count() {\n"
+            + "  CLR R1\n"
+            + "loop:\n"
+            + "  INC R1\n"
+            + "  CI R1,10\n"
+            + "  JNE loop\n"
+            + "}\n"
+            + "@gpu int gpu_skip() {\n"
+            + "  CLR R2\n"
+            + "loop:\n"
+            + "  INC R2\n"
+            + "  B @tail\n"
+            + "  INC R2\n"
+            + "tail:\n"
+            + "  CI R2,5\n"
+            + "  JNE loop\n"
+            + "}\n"
+            + "int main(char* args) { return gpu_count() + gpu_skip(); }\n";
+    CompilerPipeline.CompilationArtifacts artifacts =
+        new CompilerPipeline().compile("gpu_labels.xfc", source, "GPULBL");
+
+    var listing = artifacts.nativeModule().gpuListing();
+    assertTrue(listing.labels().containsValue("gpu_count.loop"), listing.labels().toString());
+    assertTrue(listing.labels().containsValue("gpu_skip.loop"), listing.labels().toString());
+    assertTrue(listing.labels().containsValue("gpu_skip.tail"), listing.labels().toString());
+    assertTrue(listing.labels().containsValue("gpu_func_1"), listing.labels().toString());
+  }
+
+  @Test
+  void gpuBodyMayUseF18aCallReturnAndShift() {
+    String source =
+        ""
+            + "@gpu int gpu_shift() {\n"
+            + "  LI R1,>0003\n"
+            + "  CALL @shift_left\n"
+            + "  MOVB R1,@>3F20\n"
+            + "  JMP finish\n"
+            + "shift_left:\n"
+            + "  SLC R1,1\n"
+            + "  RET\n"
+            + "finish:\n"
+            + "}\n"
+            + "int main(char* args) { return gpu_shift(); }\n";
+    CompilerPipeline.CompilationArtifacts artifacts =
+        new CompilerPipeline().compile("gpu_shift.xfc", source, "GPUSHF");
+
+    var module = artifacts.nativeModule();
+    byte[] blob = module.gpuBlob();
+    List<Integer> words = new java.util.ArrayList<>();
+    for (int i = 0; i + 1 < blob.length; i += 2) {
+      words.add(wordAt(blob, i));
+    }
+    // CALL @shift_left is rewritten to the blob-relative indexed form (@offset(R14)).
+    assertTrue(words.contains(0x0CAE), "CALL uses the blob-relative indexed operand");
+    assertTrue(words.contains(0x0E11), "SLC R1,1 encodes with the F18A shift opcode");
+    assertTrue(words.contains(0x0C00), "RET encodes with the F18A return opcode");
+
+    var call =
+        module.gpuListing().instructions().stream()
+            .filter(i -> i.mnemonic().equals("CALL"))
+            .findFirst()
+            .orElseThrow();
+    assertEquals(List.of("@shift_left"), call.operands());
+  }
+
+  @Test
+  void gpuBodyRejectsWorkspaceSwitchingInstruction() {
+    String source =
+        ""
+            + "@gpu int gpu_bad() {\n"
+            + "  BLWP @>0000\n"
+            + "}\n"
+            + "int main(char* args) { return gpu_bad(); }\n";
+
+    CompilerDiagnosticException e =
+        assertThrows(
+            CompilerDiagnosticException.class,
+            () -> new CompilerPipeline().compile("gpu_bad.xfc", source, "GPUBAD"));
+    assertTrue(e.getMessage().contains("'BLWP' is not valid in @gpu bodies"), e.getMessage());
+  }
+
+  @Test
+  void rejectsMoreThan256GpuFunctions() {
+    StringBuilder source = new StringBuilder();
+    for (int i = 0; i < 257; i++) {
+      source.append("@gpu int g").append(i).append("() { IDLE }\n");
+    }
+    source.append("int main(char* args) { return 0; }");
+
+    CompilerDiagnosticException e =
+        assertThrows(
+            CompilerDiagnosticException.class,
+            () -> new CompilerPipeline().compile("gpu257.xfc", source.toString(), "GPU257"));
+    assertTrue(e.getMessage().contains("at most 256 @gpu functions"), e.getMessage());
   }
 
   private static int wordAt(byte[] bytes, int offset) {

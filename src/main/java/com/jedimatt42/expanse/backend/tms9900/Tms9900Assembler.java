@@ -79,8 +79,6 @@ public final class Tms9900Assembler {
     SETO(0x0700, Format.SINGLE_GENERAL_ADDRESS),
 
     RTWP(0x0380, Format.CONTROL),
-    CKOF(0x03C0, Format.CONTROL),
-    CKON(0x03A0, Format.CONTROL),
     IDLE(0x0340, Format.CONTROL),
     RSET(0x0360, Format.CONTROL),
     LREX(0x03E0, Format.CONTROL),
@@ -99,14 +97,28 @@ public final class Tms9900Assembler {
 
     DIV(0x3C00, Format.SOURCE_AND_REGISTER_FIELD),
     MPY(0x3800, Format.SOURCE_AND_REGISTER_FIELD),
-    XOP(0x2C00, Format.SOURCE_AND_REGISTER_FIELD);
+    XOP(0x2C00, Format.SOURCE_AND_REGISTER_FIELD),
+
+    // F18A GPU extensions (not TMS9900 instructions). Only valid in @gpu bodies; the encodings
+    // match xdt99's xas99 -18 table. On the GPU the XOP opcode is PIX (same encoding).
+    RET(0x0C00, Format.CONTROL, true),
+    CALL(0x0C80, Format.SINGLE_GENERAL_ADDRESS, true),
+    PUSH(0x0D00, Format.SINGLE_GENERAL_ADDRESS, true),
+    POP(0x0F00, Format.SINGLE_GENERAL_ADDRESS, true),
+    SLC(0x0E00, Format.SHIFT, true);
 
     private final int opcode;
     private final Format format;
+    private final boolean f18aExtension;
 
     Mnemonic(int opcode, Format format) {
+      this(opcode, format, false);
+    }
+
+    Mnemonic(int opcode, Format format, boolean f18aExtension) {
       this.opcode = opcode;
       this.format = format;
+      this.f18aExtension = f18aExtension;
     }
 
     public int opcode() {
@@ -115,6 +127,11 @@ public final class Tms9900Assembler {
 
     public Format format() {
       return format;
+    }
+
+    /** True for F18A GPU instructions that have no TMS9900 meaning. */
+    public boolean isF18aExtension() {
+      return f18aExtension;
     }
   }
 

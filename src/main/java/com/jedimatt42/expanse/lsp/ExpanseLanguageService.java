@@ -105,6 +105,13 @@ public final class ExpanseLanguageService {
             COMPLETION_KEYWORD,
             "@asm — mark function as raw TMS9900 assembly; body is emitted verbatim with no prologue/epilogue",
             "asm"));
+    completionMap.put(
+        "gpu",
+        new CompletionItem(
+            "gpu",
+            COMPLETION_KEYWORD,
+            "@gpu — mark function as F18A GPU assembly; body is linked into the executable's GPU blob",
+            "gpu"));
 
     for (String type : TYPES) {
       completionMap.put(type, new CompletionItem(type, COMPLETION_TYPE, "type", type));
@@ -214,6 +221,17 @@ public final class ExpanseLanguageService {
             List<String> paramNames =
                 func.parameters().stream().map(p -> p.declarator().name()).toList();
             AsmTextParser.parse(func.asmText(), paramNames, name -> 0, loc);
+          } catch (CompilerDiagnosticException e) {
+            diagnostics.add(toDiagnostic(e.location(), e.detail(), text));
+          }
+        }
+        if (decl instanceof FunctionDefinition func && func.gpuText() != null) {
+          try {
+            SourceLocation loc = translationUnit.sourceMap().location(func);
+            // GPU bodies take no register aliases: arguments arrive through the >3F02-0D
+            // mailbox, so parameter names are not resolvable symbols here.
+            AsmTextParser.parse(
+                func.gpuText(), List.of(), name -> 0, loc, AsmTextParser.Dialect.F18A_GPU);
           } catch (CompilerDiagnosticException e) {
             diagnostics.add(toDiagnostic(e.location(), e.detail(), text));
           }

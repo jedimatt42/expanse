@@ -9,5 +9,6 @@ public record FunctionDefinition(
     List<Parameter> parameters,
     Integer bankId,
     String asmText,
+    String gpuText,
     CompoundStatement body)
     implements ExternalDeclaration {}

@@ -661,6 +661,86 @@ class SemanticAnalyzerTest {
     assertEquals(true, module.functionNames().contains("main"));
   }
 
+  @Test
+  void acceptsGpuFunctionWithScalarParameters() {
+    ModuleIr module =
+        analyze(
+            "@gpu int gpu_add(int a, int b) { } "
+                + "@gpu int gpu_flag(bool on) { } "
+                + "@gpu void gpu_noop(char c) { } "
+                + "int main() { return 0; }");
+
+    assertEquals(true, module.functionNames().contains("gpu_add"));
+    assertEquals(true, module.functionNames().contains("gpu_flag"));
+    assertEquals(true, module.functionNames().contains("gpu_noop"));
+  }
+
+  @Test
+  void rejectsGpuPointerParameter() {
+    SemanticException exception =
+        assertThrows(
+            SemanticException.class,
+            () -> analyze("@gpu int gpu_bad(int* p) { } " + "int main() { return 0; }"));
+
+    assertTrue(
+        exception.getMessage().contains("parameter 'p' must be int, char, or bool"),
+        exception.getMessage());
+  }
+
+  @Test
+  void rejectsGpuMoreThanSixParameters() {
+    SemanticException exception =
+        assertThrows(
+            SemanticException.class,
+            () ->
+                analyze(
+                    "@gpu int gpu_bad(int a, int b, int c, int d, int e, int f, int g) { } "
+                        + "int main() { return 0; }"));
+
+    assertTrue(exception.getMessage().contains("at most 6 arguments"), exception.getMessage());
+  }
+
+  @Test
+  void rejectsGpuPointerReturn() {
+    SemanticException exception =
+        assertThrows(
+            SemanticException.class,
+            () -> analyze("@gpu int* gpu_bad() { } " + "int main() { return 0; }"));
+
+    assertTrue(
+        exception.getMessage().contains("cannot use pointer return types"), exception.getMessage());
+  }
+
+  @Test
+  void rejectsGpuCharReturn() {
+    SemanticException exception =
+        assertThrows(
+            SemanticException.class,
+            () -> analyze("@gpu char gpu_bad() { } " + "int main() { return 0; }"));
+
+    assertTrue(exception.getMessage().contains("must return int or void"), exception.getMessage());
+  }
+
+  @Test
+  void cpuCallResolvesToGpuFunction() {
+    ModuleIr module =
+        analyze(
+            "@gpu int gpu_add(int a, int b) { } "
+                + "int main() { int sum; sum = gpu_add(20, 22); return sum; }");
+
+    assertEquals(true, module.functionNames().contains("gpu_add"));
+    assertEquals(true, module.functionNames().contains("main"));
+  }
+
+  @Test
+  void gpuBodyIsNotAnalyzedAsExpanseStatements() {
+    ModuleIr module =
+        analyze(
+            "@gpu void gpu_spin() { MOV @>3F02, R1 } " + "int main() { gpu_spin(); return 0; }");
+
+    assertEquals(true, module.functionNames().contains("gpu_spin"));
+  }
+
   private ModuleIr analyze(String source) {
     TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.xfc", source)));
     return analyzer.analyze(unit);

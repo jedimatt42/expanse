@@ -267,12 +267,6 @@ class AsmTest {
     // RTWP
     assertAsm(Asm.rtwp(), "RTWP", List.of(), 0x0380);
 
-    // CKOF
-    assertAsm(Asm.ckof(), "CKOF", List.of(), 0x03C0);
-
-    // CKON
-    assertAsm(Asm.ckon(), "CKON", List.of(), 0x03A0);
-
     // IDLE
     assertAsm(Asm.idle(), "IDLE", List.of(), 0x0340);
 

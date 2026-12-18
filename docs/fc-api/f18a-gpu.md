@@ -224,9 +224,15 @@ into `result[0..5]`.
   byte count.
 - There is no clipping or wrap-around: a copy/fill range that would run past
   `>3FFF` is rejected rather than truncated.
-- `f18a_gpu_call` needs an executable with a compiled GPU blob. Expanse does
-  not emit GPU blobs, so from an Expanse program `user_vector_table` is 0 and
-  `f18a_gpu_call` returns `GFX_ERR_UNSUPPORTED`.
+- `f18a_gpu_call` needs an executable with a compiled GPU blob. An Expanse
+  program gets one when it defines `@gpu` functions (see the `@gpu` section of
+  `internal-docs/language-grammar.md`).
+  Without a blob, `user_vector_table` is 0 and `f18a_gpu_call` returns
+  `GFX_ERR_UNSUPPORTED`.
+- The GPU base only exists in the F18A text layouts. In the ForceCommand shell,
+  run `f18a` before a program that uses the GPU; otherwise `gfx_get_info`
+  does not report `GFX_CAP_F18A_GPU` and the GPU calls return
+  `GFX_ERR_UNSUPPORTED`.
 - PICO9918 reports `VDP_PICO9918` but is F18A-compatible; test for either
   `VDP_F18A` or `VDP_PICO9918` before using the GPU API.
 

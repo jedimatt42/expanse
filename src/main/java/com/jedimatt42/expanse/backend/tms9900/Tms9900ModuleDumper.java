@@ -21,7 +21,7 @@ public final class Tms9900ModuleDumper {
     } else {
       for (int i = 0; i < module.banks().size(); i++) {
         Tms9900Module.BankText bank = module.banks().get(i);
-        int baseAddr = module.bankBaseAddress(bank.bankId());
+        int baseAddr = module.codeBaseAddress(bank.bankId());
         out.append("  bank")
             .append(bank.bankId())
             .append(" size=")
@@ -30,6 +30,10 @@ public final class Tms9900ModuleDumper {
             .append(String.format("0x%04X", baseAddr))
             .append('\n');
       }
+    }
+
+    if (module.hasGpuBlob()) {
+      appendGpuBlob(out, module);
     }
 
     out.append("imports\n");
@@ -108,7 +112,7 @@ public final class Tms9900ModuleDumper {
       out.append("  (none)\n");
     } else {
       for (Tms9900Module.NativeFunction function : module.functions()) {
-        int baseAddr = module.bankBaseAddress(function.bankId());
+        int baseAddr = module.codeBaseAddress(function.bankId());
         out.append("  ")
             .append(function.name())
             .append(" params=")
@@ -120,40 +124,79 @@ public final class Tms9900ModuleDumper {
             .append(" entry=")
             .append(String.format("0x%04X", baseAddr + function.entryOffset()))
             .append('\n');
-        List<Map.Entry<Integer, String>> sortedLabels =
-            new ArrayList<>(function.labels().entrySet());
-        sortedLabels.sort(Comparator.comparingInt(Map.Entry::getKey));
-        int labelIdx = 0;
-        for (Tms9900Module.NativeInstruction instruction : function.instructions()) {
-          while (labelIdx < sortedLabels.size()
-              && sortedLabels.get(labelIdx).getKey() <= instruction.offset()) {
-            out.append("                    ")
-                .append(sortedLabels.get(labelIdx).getValue())
-                .append(":\n");
-            labelIdx++;
-          }
-          String wordsStr =
-              instruction.words().stream()
-                  .map(word -> String.format("%04X", word))
-                  .collect(Collectors.joining(" "));
-          out.append("    ")
-              .append(
-                  String.format("%04X", baseAddr + function.entryOffset() + instruction.offset()))
-              .append(": ")
-              .append(String.format("%-14s", wordsStr))
-              .append("  ")
-              .append(String.format("%-5s", instruction.mnemonic()));
-          if (!instruction.operands().isEmpty()) {
-            out.append(String.join(", ", instruction.operands()));
-          }
-          if (instruction.comment() != null && !instruction.comment().isEmpty()) {
-            out.append(" ; ").append(instruction.comment());
-          }
-          out.append('\n');
-        }
+        appendInstructions(
+            out, baseAddr + function.entryOffset(), function.instructions(), function.labels());
       }
     }
 
     return out.toString();
+  }
+
+  /**
+   * Blob-relative disassembly of the GPU blob. The loader pushes the blob to a dynamic GRAM base
+   * and publishes it at &gt;3F1E/1F, so offsets (not absolute addresses) are what matter.
+   */
+  private static void appendGpuBlob(StringBuilder out, Tms9900Module module) {
+    byte[] blob = module.gpuBlob();
+    out.append("gpu blob length=")
+        .append(blob.length)
+        .append(" blocks=")
+        .append((blob.length + 255) / 256)
+        .append('\n');
+    Tms9900Module.GpuListing listing = module.gpuListing();
+    if (!listing.instructions().isEmpty()) {
+      appendInstructions(out, 0, listing.instructions(), listing.labels());
+      return;
+    }
+    for (int off = 0; off < blob.length; off += 16) {
+      out.append("  ").append(String.format("%04X", off)).append(": ");
+      for (int j = 0; j < 8; j++) {
+        int at = off + j * 2;
+        if (at + 1 < blob.length) {
+          int word = ((blob[at] & 0xFF) << 8) | (blob[at + 1] & 0xFF);
+          out.append(String.format("%04X ", word));
+        } else {
+          out.append("      ");
+        }
+      }
+      out.append('\n');
+    }
+  }
+
+  /** Writes labelled instructions; {@code baseAddr} is added to each instruction offset. */
+  private static void appendInstructions(
+      StringBuilder out,
+      int baseAddr,
+      List<Tms9900Module.NativeInstruction> instructions,
+      Map<Integer, String> labels) {
+    List<Map.Entry<Integer, String>> sortedLabels = new ArrayList<>(labels.entrySet());
+    sortedLabels.sort(Comparator.comparingInt(Map.Entry::getKey));
+    int labelIdx = 0;
+    for (Tms9900Module.NativeInstruction instruction : instructions) {
+      while (labelIdx < sortedLabels.size()
+          && sortedLabels.get(labelIdx).getKey() <= instruction.offset()) {
+        out.append("                    ")
+            .append(sortedLabels.get(labelIdx).getValue())
+            .append(":\n");
+        labelIdx++;
+      }
+      String wordsStr =
+          instruction.words().stream()
+              .map(word -> String.format("%04X", word))
+              .collect(Collectors.joining(" "));
+      out.append("    ")
+          .append(String.format("%04X", baseAddr + instruction.offset()))
+          .append(": ")
+          .append(String.format("%-14s", wordsStr))
+          .append("  ")
+          .append(String.format("%-5s", instruction.mnemonic()));
+      if (!instruction.operands().isEmpty()) {
+        out.append(String.join(", ", instruction.operands()));
+      }
+      if (instruction.comment() != null && !instruction.comment().isEmpty()) {
+        out.append(" ; ").append(instruction.comment());
+      }
+      out.append('\n');
+    }
   }
 }

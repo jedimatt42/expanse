@@ -1,0 +1,182 @@
+// gpu.xfc — F18A GPU demo: @gpu routines.
+//
+// A @gpu function body is written in F18A GPU assembly (a TMS9900-family
+// dialect; comments inside the body use ';').  The compiler assembles all
+// @gpu bodies into one position-independent GPU blob and links it through
+// the extended Force Command header.  At load time the loader stages the
+// blob into GRAM and records its base in the >3F1E mailbox; a dispatcher
+// the compiler emits at blob offset 0 selects the routine by the function
+// id that the CPU-side wrapper writes to >3F01.
+//
+// From the CPU side a @gpu call looks like an ordinary Expanse call, but
+// arguments travel through the >3F02..>3F0D mailbox instead of registers,
+// and the call returns the GPU status byte: 0 means success, negative
+// values are transport errors from f18a_gpu_call.  Values a routine
+// writes to the result mailbox (>3F20+) are read by f18a_gpu_call but are
+// not yet surfaced to the Expanse caller, so this demo reads them back
+// from VRAM with the VDP API.
+//
+// The GPU's BLKCPY routine copies normal VRAM (>0000-3FFF).  The GPU base
+// only exists in the F18A text layouts, so run 'f18a' in the ForceCommand
+// shell before starting this program.
+
+// gpu_add: result[0] = a + b, stored big-endian at >3F20.
+@gpu int gpu_add(int a, int b) {
+    MOV  @>3F02, R1    ; R1 = a (arg0)
+    A    @>3F04, R1    ; R1 = a + b (arg1 = b)
+    MOVB R1, @>3F20    ; result[0] high byte
+    SWPB R1
+    MOVB R1, @>3F21    ; result[0] low byte
+    ; the compiler appends the epilogue: done = >FF, then IDLE
+}
+
+// gpu_blkcpy: copies len bytes of VRAM from src to dst using the F18A base
+// image's GPU-callable BLKCPY at >4014.  BLKCPY takes its flag from >3F01,
+// which still holds this routine's function id, so the body clears it:
+// zero means copy, nonzero means fill.  BLKCPY returns through R11.
+@gpu int gpu_blkcpy(int src, int dst, int len) {
+    CLR  R0            ; copy mode: BLKCPY flag byte >3F01 = 0
+    MOVB R0, @>3F01
+    BL   @>4014        ; copy [src..src+len) -> [dst..dst+len)
+}
+
+// gpu_shift2x: result[0] = 2 * a, computed in a GPU subroutine.  CALL and RET
+// use the R15 stack, and SLC is the F18A's shift-left-circular.  The body
+// jumps over the subroutine, which is reached only through CALL.
+@gpu int gpu_shift2x(int a) {
+    MOV  @>3F02, R1    ; R1 = a (arg0)
+    CALL @double_r1    ; R1 = 2 * R1
+    MOVB R1, @>3F20    ; result[0] high byte
+    SWPB R1
+    MOVB R1, @>3F21    ; result[0] low byte
+    JMP  shift_done
+double_r1:
+    SLC  R1, 1         ; shift left circular by one
+    RET
+shift_done:
+}
+
+int gpu_src = 0x3800;
+int gpu_dst = 0x3900;
+int gpu_failures;
+
+// Reads a big-endian 16-bit VRAM word.
+int vram_read_word(int addr) {
+    int hi;
+    int lo;
+    vdp_set_address(addr);
+    hi = vdp_read_byte();
+    lo = vdp_read_byte();
+    return hi * 256 + lo;
+}
+
+void vram_fill(int addr, int value, int len) {
+    int i;
+    vdp_set_address_write(addr);
+    for (i = 0; i < len; i++) {
+        vdp_write_byte((char)value);
+    }
+}
+
+// Writes the bytes 1, 2, 3, ... so a copy can be checked byte by byte.
+void vram_fill_sequence(int addr, int len) {
+    int i;
+    vdp_set_address_write(addr);
+    for (i = 0; i < len; i++) {
+        vdp_write_byte((char)(i + 1));
+    }
+}
+
+// Returns -1 when the len bytes at addr match the vram_fill_sequence
+// pattern, otherwise the index of the first mismatching byte.
+int vram_check_sequence(int addr, int len) {
+    int i;
+    vdp_set_address(addr);
+    for (i = 0; i < len; i++) {
+        if (vdp_read_byte() != i + 1) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void report_failure(char* what, int status) {
+    term_puts(what);
+    term_puts(" (status ");
+    term_puts(str_from_uint(status));
+    term_puts(")\n");
+    gpu_failures = gpu_failures + 1;
+}
+
+int main(char* args) {
+    struct GfxInformation info;
+    int st;
+    int sum;
+    int bad;
+    gpu_failures = 0;
+
+    // The GPU base is only installed by the F18A text layouts: run 'f18a'
+    // in the ForceCommand shell first.
+    if (gfx_get_info(&info) != GFX_OK || !(info.capabilities & GFX_CAP_F18A_GPU)) {
+        term_puts("no F18A GPU: run f18a first\n");
+        return 1;
+    }
+
+    st = gpu_add(20, 22);
+    if (st != 0) {
+        report_failure("gpu_add failed", st);
+    } else {
+        sum = vram_read_word(0x3F20);
+        if (sum == 42) {
+            term_puts("gpu_add ok: 20+22=");
+            term_puts(str_from_uint(sum));
+            term_puts("\n");
+        } else {
+            term_puts("gpu_add wrong sum: ");
+            term_puts(str_from_uint(sum));
+            term_puts("\n");
+            gpu_failures = gpu_failures + 1;
+        }
+    }
+
+    st = gpu_shift2x(3);
+    if (st != 0) {
+        report_failure("gpu_shift2x failed", st);
+    } else {
+        sum = vram_read_word(0x3F20);
+        if (sum == 6) {
+            term_puts("gpu_shift2x ok: 2*3=6\n");
+        } else {
+            term_puts("gpu_shift2x wrong result: ");
+            term_puts(str_from_uint(sum));
+            term_puts("\n");
+            gpu_failures = gpu_failures + 1;
+        }
+    }
+
+    vram_fill_sequence(gpu_src, 16);
+    vram_fill(gpu_dst, 0, 16);
+    st = gpu_blkcpy(gpu_src, gpu_dst, 16);
+    if (st != 0) {
+        report_failure("gpu_blkcpy failed", st);
+    } else {
+        bad = vram_check_sequence(gpu_dst, 16);
+        if (bad < 0) {
+            term_puts("gpu_blkcpy ok: 16 bytes copied\n");
+        } else {
+            term_puts("gpu_blkcpy mismatch at byte ");
+            term_puts(str_from_uint(bad));
+            term_puts("\n");
+            gpu_failures = gpu_failures + 1;
+        }
+    }
+
+    if (gpu_failures == 0) {
+        term_puts("gpu demo passed\n");
+    } else {
+        term_puts("gpu demo failures: ");
+        term_puts(str_from_uint(gpu_failures));
+        term_puts("\n");
+    }
+    return gpu_failures;
+}

@@ -170,6 +170,11 @@ public final class Asm {
     return shift(Tms9900Assembler.Mnemonic.SLA, register, count);
   }
 
+  /** F18A GPU shift-left-circular (not a TMS9900 instruction). */
+  public static Statement slc(int register, int count) {
+    return shift(Tms9900Assembler.Mnemonic.SLC, register, count);
+  }
+
   public static Statement src(int register, int count) {
     return shift(Tms9900Assembler.Mnemonic.SRC, register, count);
   }
@@ -200,6 +205,21 @@ public final class Asm {
 
   public static Statement b(Tms9900Assembler.Operand operand) {
     return single(Tms9900Assembler.Mnemonic.B, operand);
+  }
+
+  /** F18A GPU call: pushes the PC on the R15 stack, then branches. */
+  public static Statement call(Tms9900Assembler.Operand operand) {
+    return single(Tms9900Assembler.Mnemonic.CALL, operand);
+  }
+
+  /** F18A GPU push of a word onto the R15 stack. */
+  public static Statement push(Tms9900Assembler.Operand operand) {
+    return single(Tms9900Assembler.Mnemonic.PUSH, operand);
+  }
+
+  /** F18A GPU pop of a word from the R15 stack. */
+  public static Statement pop(Tms9900Assembler.Operand operand) {
+    return single(Tms9900Assembler.Mnemonic.POP, operand);
   }
 
   public static Statement bl(Tms9900Assembler.Operand operand) {
@@ -234,12 +254,9 @@ public final class Asm {
     return noOperand(Tms9900Assembler.Mnemonic.RTWP);
   }
 
-  public static Statement ckof() {
-    return noOperand(Tms9900Assembler.Mnemonic.CKOF);
-  }
-
-  public static Statement ckon() {
-    return noOperand(Tms9900Assembler.Mnemonic.CKON);
+  /** F18A GPU return: pops the PC from the R15 stack. */
+  public static Statement ret() {
+    return noOperand(Tms9900Assembler.Mnemonic.RET);
   }
 
   public static Statement idle() {

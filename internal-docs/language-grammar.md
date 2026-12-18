@@ -191,23 +191,39 @@ function-definition =
     { function-attribute } , type-specifier , function-declarator , function-body ;
 
 function-attribute =
-    bank-attribute | asm-attribute ;
+    bank-attribute | asm-attribute | gpu-attribute ;
 
 bank-attribute = "@" , "bank" , "(" , integer-literal , ")" ;
 
 asm-attribute = "@" , "asm" ;
 
-; When @asm is one of the function-attributes, the function-body
-; is captured verbatim (character-scanned between the matching
-; braces) as raw TMS9900 assembly text rather than parsed as
+gpu-attribute = "@" , "gpu" ;
+
+; @bank and @asm may be combined in either order.  @gpu is
+; exclusive: it cannot be combined with @bank or @asm, and it
+; is only valid on function definitions.  Duplicates are
+; rejected.
+
+; When @asm or @gpu is one of the function-attributes, the
+; function-body is captured verbatim (character-scanned between
+; the matching braces) as raw assembly text rather than parsed as
 ; Expanse statements.  The asm text is fed through the backend
 ; assembler at codegen time; see internal-docs/tms9900-abi.md
 ; for the calling convention and the @asm body contract.
+;
+; @gpu bodies are F18A GPU assembly (a TMS9900-family dialect;
+; comments use ';', not '//').  All @gpu bodies are assembled
+; into one position-independent GPU blob linked through the
+; extended Force Command header; see the @gpu semantics note
+; under Semantic Rules.
 
 function-body =
-    compound-statement | raw-asm-body ;
+    compound-statement | raw-asm-body | raw-gpu-body ;
 
 raw-asm-body =
+    "{" , raw-asm-text , "}" ;
+
+raw-gpu-body =
     "{" , raw-asm-text , "}" ;
 ```
 
@@ -562,6 +578,50 @@ primary-expression =
 - all arguments are passed by value
 - arrays are passed as pointers
 - FC API calls may accept at most 2 `handle` arguments (enforced by the 2-window SAMS heap LRU limit). Handles passed to FC APIs are automatically dereferenced via `__deref_handle` and the resident 16-bit address is passed to the API.
+
+### GPU Functions (`@gpu`)
+
+- `@gpu` marks a function whose body is F18A GPU assembly (TMS9900-family
+  dialect; comments use `;`, not `//`) instead of Expanse statements
+- the body may not be combined with `@asm` or `@bank`
+- validation (at semantic analysis time):
+  - parameters are limited to `int`/`char`/`bool` scalars (no pointers, no arrays), at most 6
+  - the return type must be non-pointer `int` or `void`
+  - at most 256 `@gpu` functions per module; the assembled blob is limited to 1732 bytes
+- all `@gpu` bodies are assembled into one position-independent GPU blob,
+  linked through the extended Force Command header; the loader stages it
+  into GRAM and records its base in the `>3F1E/1F` mailbox
+- the compiler emits a dispatcher at blob offset 0 that reads the function
+  id from `>3F01` and branches to the selected routine; function ids are
+  assigned in declaration order (0-based)
+- the CPU-side wrapper looks like a normal call: it builds a `GpuCall`
+  struct on its frame, calls `f18a_gpu_call` (FC API ordinal 208), and
+  returns the GPU status byte (`0` = success; negative values are
+  transport errors such as busy or unsupported)
+- labels defined in a body are scoped to that routine (a `loop:` in
+  `gpu_add` is `gpu_add.loop`), so routines may reuse label names; the
+  dispatcher's entry labels `gpu_func_N` are global
+- instruction set: `@gpu` bodies assemble for the F18A GPU, not the CPU.
+  The F18A extensions `RET`, `CALL`, `PUSH`, `POP`, and `SLC` are valid only
+  here, and `PIX` (the GPU meaning of the `XOP` opcode) is valid here as `PIX`
+  or `XOP`; in `@asm` bodies the extensions are GPU-only errors. The F18A does
+  not implement `BLWP`, `LWPI`, `STWP`, or `LIMI`, and the PICO9918 accepts
+  them, so programs that use them would not run on an F18A; they are rejected.
+  `RTWP` (the F18A restores only PC from R14 and status from R15), `LDCR` and
+  `STCR` (the F18A SPI flash port), and `CKON` and `CKOF` (ignored by the
+  PICO9918, so not portable) are rejected too. `CKON` and `CKOF` are also
+  rejected in `@asm` bodies, since they have no use on the TI-99/4A CPU. Encodings match xdt99's `xas99 -18` table; the rules follow
+  the PICO9918 Programmer's Reference, F18A GPU section
+- `--dump` prints a blob-relative disassembly of the GPU blob
+- arguments travel through the `>3F02`–`>3F0D` mailbox, not in registers;
+  the GPU body reads them as `@>3F02`, `@>3F04`, ... (parameter names are
+  not resolvable symbols in the body)
+- a body may not reference CPU globals or functions (compile error);
+  bare `@>XXXX` operands (e.g. mailbox addresses) pass through as literal
+  absolute words
+- values written to the result mailbox (`>3F20`+) are read by
+  `f18a_gpu_call` into the call struct but are not (yet) surfaced to the
+  Expanse caller
 
 ### Control Flow
 

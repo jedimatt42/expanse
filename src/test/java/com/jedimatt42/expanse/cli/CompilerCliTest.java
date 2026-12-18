@@ -1,5 +1,6 @@
 package com.jedimatt42.expanse.cli;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -98,6 +99,55 @@ class CompilerCliTest {
     assertTrue(dumpContent.contains("MOV  @>2000, R13 ; fc_api dispatch pointer"));
     assertTrue(dumpContent.contains("BL   *R13 ; fc_api"));
     assertTrue(dumpContent.contains("\"hi\\n\""));
+  }
+
+  @Test
+  void compileGpuExampleWritesBlobDumpAndMatchingRawImage() throws IOException {
+    Path program = tempDir.resolve("GPU");
+    Path raw = tempDir.resolve("GPU.raw");
+    Path dump = tempDir.resolve("gpu.dump");
+
+    int programExit =
+        new CompilerCli()
+            .run(
+                new String[] {
+                  "examples/gpu.xfc", "--output", program.toString(), "--dump", dump.toString()
+                });
+    int rawExit =
+        new CompilerCli()
+            .run(new String[] {"examples/gpu.xfc", "--output", raw.toString(), "--raw"});
+
+    assertEquals(0, programExit);
+    assertEquals(0, rawExit);
+
+    String dumpContent = Files.readString(dump, StandardCharsets.UTF_8);
+    assertTrue(dumpContent.contains("bank0 size="), dumpContent);
+    assertTrue(dumpContent.contains("base=0xA00C"), "bank 0 code follows the 12-byte header");
+    assertTrue(dumpContent.contains("gpu blob length="), dumpContent);
+    assertTrue(dumpContent.contains("0000: 020F 47FE"), "dispatcher starts at blob offset 0");
+    assertTrue(dumpContent.contains("JEQ  gpu_func_0"), "dispatcher branches to gpu_func_0");
+    assertTrue(dumpContent.contains("gpu_func_1:"), "routine label appears in the listing");
+    assertTrue(dumpContent.contains("BL   @>4014"), "GPU-callable BLKCPY call is disassembled");
+
+    byte[] image = Files.readAllBytes(raw);
+    assertEquals(0xFC03, ((image[0] & 0xFF) << 8) | (image[1] & 0xFF));
+    int samsWord = ((image[2] & 0xFF) << 8) | (image[3] & 0xFF);
+    assertEquals(0x8000, samsWord & 0x8000, "extended header flag set");
+    int blobBlock = ((image[8] & 0xFF) << 8) | (image[9] & 0xFF);
+    int blobLength = ((image[10] & 0xFF) << 8) | (image[11] & 0xFF);
+    assertTrue(blobLength > 0 && blobLength <= 1732, "blob length within loader limit");
+    assertEquals(0, image.length % 256, "raw image ends on a block boundary");
+    assertEquals(
+        (blobBlock + (blobLength + 255) / 256) * 256,
+        image.length,
+        "blob occupies the blocks named in the header");
+    int blobOffset = blobBlock * 256;
+    assertEquals(0x020F, ((image[blobOffset] & 0xFF) << 8) | (image[blobOffset + 1] & 0xFF));
+    assertEquals(0x47FE, ((image[blobOffset + 2] & 0xFF) << 8) | (image[blobOffset + 3] & 0xFF));
+
+    byte[] tifiles = Files.readAllBytes(program);
+    assertEquals(0x07, tifiles[0] & 0xFF);
+    assertArrayEquals(image, java.util.Arrays.copyOfRange(tifiles, 128, 128 + image.length));
   }
 
   @Test

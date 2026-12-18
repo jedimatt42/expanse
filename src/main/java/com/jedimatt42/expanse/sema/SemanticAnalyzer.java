@@ -959,6 +959,9 @@ public final class SemanticAnalyzer {
 
   private void analyzeFunctionDefinition(FunctionDefinition definition) {
     validateFunctionParameterCount(definition.name(), definition.parameters().size());
+    if (definition.gpuText() != null) {
+      validateGpuFunctionDefinition(definition);
+    }
     FunctionSymbol function = functions.get(definition.name());
     currentFunction = function;
     pushScope();
@@ -971,12 +974,50 @@ public final class SemanticAnalyzer {
       declareLocal(parameter.declarator().name(), parameterType, false);
     }
 
-    if (definition.asmText() == null) {
+    if (definition.asmText() == null && definition.gpuText() == null) {
       analyzeCompoundStatement(definition.body(), false, null);
     }
 
     popScope();
     currentFunction = null;
+  }
+
+  private void validateGpuFunctionDefinition(FunctionDefinition definition) {
+    TypeName returnType = definition.returnType();
+    boolean isInt = "int".equals(returnType.name());
+    boolean isVoid = "void".equals(returnType.name());
+    if ((!isInt && !isVoid) || returnType.pointerDepth() != 0 || definition.pointerDepth() != 0) {
+      throw error(
+          "@gpu function '"
+              + definition.name()
+              + "' must return int or void and cannot use pointer return types");
+    }
+    if (definition.parameters().size() > 6) {
+      throw error(
+          "@gpu function '"
+              + definition.name()
+              + "' has "
+              + definition.parameters().size()
+              + " parameters; the GPU mailbox supports at most 6 arguments");
+    }
+    for (Parameter parameter : definition.parameters()) {
+      SemanticType parameterType =
+          buildVariableType(parameter.type(), parameter.declarator()).decayIfNeeded(true);
+      boolean gpuScalar =
+          parameterType.pointerDepth() == 0
+              && parameterType.aggregateKind() == null
+              && ("int".equals(parameterType.name())
+                  || "char".equals(parameterType.name())
+                  || "bool".equals(parameterType.name()));
+      if (!gpuScalar) {
+        throw error(
+            "@gpu function '"
+                + definition.name()
+                + "' parameter '"
+                + parameter.declarator().name()
+                + "' must be int, char, or bool; the GPU mailbox passes 16-bit values only");
+      }
+    }
   }
 
   private void analyzeCompoundStatement(

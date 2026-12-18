@@ -122,23 +122,30 @@ public final class Parser {
       expectSymbol(")", "expected ')' after parameter list");
       if (matchSymbol("{")) {
         if (annotations.asm()) {
-          String asmText = captureAsmBody(previous());
+          String asmText = captureAsmBody(previous(), "asm");
           return at(
               new FunctionDefinition(
-                  type, name, pointerDepth, parameters, annotations.bankId(), asmText, null),
+                  type, name, pointerDepth, parameters, annotations.bankId(), asmText, null, null),
+              nameToken);
+        }
+        if (annotations.gpu()) {
+          String gpuText = captureAsmBody(previous(), "gpu");
+          return at(
+              new FunctionDefinition(
+                  type, name, pointerDepth, parameters, annotations.bankId(), null, gpuText, null),
               nameToken);
         }
         CompoundStatement body = parseBodyWithRecovery(errors);
         return at(
             new FunctionDefinition(
-                type, name, pointerDepth, parameters, annotations.bankId(), null, body),
+                type, name, pointerDepth, parameters, annotations.bankId(), null, null, body),
             nameToken);
       }
       throw error(peek(), "function declaration without body is not supported");
     }
 
-    if (annotations.bankId() != null || annotations.asm()) {
-      throw error(nameToken, "@bank/@asm are only valid on function definitions");
+    if (annotations.bankId() != null || annotations.asm() || annotations.gpu()) {
+      throw error(nameToken, "@bank/@asm/@gpu are only valid on function definitions");
     }
 
     List<InitDeclarator> declarators = new ArrayList<>();
@@ -243,24 +250,31 @@ public final class Parser {
 
       if (matchSymbol("{")) {
         if (annotations.asm()) {
-          String asmText = captureAsmBody(previous());
+          String asmText = captureAsmBody(previous(), "asm");
           return at(
               new FunctionDefinition(
-                  type, name, pointerDepth, parameters, annotations.bankId(), asmText, null),
+                  type, name, pointerDepth, parameters, annotations.bankId(), asmText, null, null),
+              nameToken);
+        }
+        if (annotations.gpu()) {
+          String gpuText = captureAsmBody(previous(), "gpu");
+          return at(
+              new FunctionDefinition(
+                  type, name, pointerDepth, parameters, annotations.bankId(), null, gpuText, null),
               nameToken);
         }
         CompoundStatement body = parseCompoundStatementAfterOpenBrace();
         return at(
             new FunctionDefinition(
-                type, name, pointerDepth, parameters, annotations.bankId(), null, body),
+                type, name, pointerDepth, parameters, annotations.bankId(), null, null, body),
             nameToken);
       }
 
       throw error(peek(), "function declaration without body is not supported");
     }
 
-    if (annotations.bankId() != null || annotations.asm()) {
-      throw error(nameToken, "@bank/@asm are only valid on function definitions");
+    if (annotations.bankId() != null || annotations.asm() || annotations.gpu()) {
+      throw error(nameToken, "@bank/@asm/@gpu are only valid on function definitions");
     }
 
     List<InitDeclarator> declarators = new ArrayList<>();
@@ -278,8 +292,11 @@ public final class Parser {
   private Annotations parseAnnotations() {
     Integer bankId = null;
     boolean asm = false;
+    boolean gpu = false;
     boolean seenBank = false;
     boolean seenAsm = false;
+    boolean seenGpu = false;
+    Token gpuToken = null;
     while (matchSymbol("@")) {
       Token nameToken = expectIdentifier("expected annotation name after '@'");
       String annotName = nameToken.lexeme();
@@ -294,11 +311,22 @@ public final class Parser {
         if (seenAsm) throw error(nameToken, "@asm declared more than once");
         seenAsm = true;
         asm = true;
+      } else if (annotName.equals("gpu")) {
+        if (seenGpu) throw error(nameToken, "@gpu declared more than once");
+        seenGpu = true;
+        gpu = true;
+        gpuToken = nameToken;
       } else {
         throw error(nameToken, "unknown annotation '@" + annotName + "'");
       }
     }
-    return new Annotations(bankId, asm);
+    if (asm && gpu) {
+      throw error(gpuToken, "@gpu and @asm cannot be combined on the same function");
+    }
+    if (gpu && bankId != null) {
+      throw error(gpuToken, "@gpu functions cannot use @bank (the GPU blob is not banked)");
+    }
+    return new Annotations(bankId, asm, gpu);
   }
 
   /**
@@ -306,7 +334,7 @@ public final class Parser {
    * technique used by {@link #parsePatternInitializer()}: read directly from the source content
    * character by character, then fast-forward the token cursor past the matching close brace.
    */
-  private String captureAsmBody(Token openBrace) {
+  private String captureAsmBody(Token openBrace, String kind) {
     String content = openBrace.source().content();
     int braceDepth = 1;
     int cursor = openBrace.offset() + 1;
@@ -317,7 +345,7 @@ public final class Parser {
       cursor++;
     }
     if (braceDepth > 0) {
-      throw error(openBrace, "unterminated @asm body");
+      throw error(openBrace, "unterminated @" + kind + " body");
     }
     String body = content.substring(openBrace.offset() + 1, cursor - 1);
 
@@ -330,7 +358,7 @@ public final class Parser {
     return body;
   }
 
-  private record Annotations(Integer bankId, boolean asm) {}
+  private record Annotations(Integer bankId, boolean asm, boolean gpu) {}
 
   private TypedefDeclaration parseTypedefDeclaration() {
     Token start = previous();

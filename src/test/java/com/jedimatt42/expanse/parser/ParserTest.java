@@ -589,6 +589,48 @@ class ParserTest {
   }
 
   @Test
+  void parsesGpuAnnotationAndCapturesRawBody() {
+    TranslationUnit unit =
+        parse(
+            "@gpu int gpu_add(int a, int b) { MOV @>3F02, R1 ; mailbox arg\n MOVB R1, @>3F20\n }");
+
+    FunctionDefinition function =
+        assertInstanceOf(FunctionDefinition.class, unit.declarations().get(0));
+    assertEquals("gpu_add", function.name());
+    assertEquals(2, function.parameters().size());
+    assertNull(function.body(), "@gpu function should not have a structured body");
+    assertNull(function.asmText(), "@gpu function should not carry @asm text");
+    assertNotNull(function.gpuText(), "@gpu function should carry raw GPU asm text");
+    assertTrue(
+        function.gpuText().contains("MOV @>3F02, R1"), "gpu text should include the mailbox read");
+    assertTrue(
+        function.gpuText().contains("MOVB R1, @>3F20"), "gpu text should include the result write");
+    assertNull(function.bankId(), "no @bank annotation should yield null bankId");
+  }
+
+  @Test
+  void rejectsGpuCombinedWithAsm() {
+    assertThrows(ParserException.class, () -> parse("@gpu @asm int f() { }"));
+    assertThrows(ParserException.class, () -> parse("@asm @gpu int f() { }"));
+  }
+
+  @Test
+  void rejectsGpuCombinedWithBank() {
+    assertThrows(ParserException.class, () -> parse("@gpu @bank(1) int f() { }"));
+    assertThrows(ParserException.class, () -> parse("@bank(1) @gpu int f() { }"));
+  }
+
+  @Test
+  void rejectsDuplicateGpuAnnotation() {
+    assertThrows(ParserException.class, () -> parse("@gpu @gpu int f() { }"));
+  }
+
+  @Test
+  void rejectsGpuAnnotationOnGlobalVariable() {
+    assertThrows(ParserException.class, () -> parse("@gpu int counter;"));
+  }
+
+  @Test
   void rejectsUnknownAnnotation() {
     assertThrows(ParserException.class, () -> parse("@bond(1) void f() { }"));
   }

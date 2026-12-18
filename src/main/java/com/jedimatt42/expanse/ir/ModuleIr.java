@@ -36,6 +36,7 @@ public record ModuleIr(
       boolean external,
       Integer bankId,
       String asmText,
+      String gpuText,
       BlockIr body,
       SourceLocation location) {
     public FunctionIr(
@@ -45,7 +46,7 @@ public record ModuleIr(
         List<LocalIr> locals,
         boolean external,
         BlockIr body) {
-      this(name, returnType, parameters, locals, external, null, null, body, null);
+      this(name, returnType, parameters, locals, external, null, null, null, body, null);
     }
   }
 

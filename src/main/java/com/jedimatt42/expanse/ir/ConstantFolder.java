@@ -24,7 +24,7 @@ public class ConstantFolder {
   public static ModuleIr fold(ModuleIr module) {
     List<ModuleIr.FunctionIr> folded = new ArrayList<>();
     for (ModuleIr.FunctionIr f : module.functions()) {
-      if (f.external() || f.body() == null || f.asmText() != null) {
+      if (f.external() || f.body() == null || f.asmText() != null || f.gpuText() != null) {
         folded.add(f);
       } else {
         folded.add(
@@ -36,6 +36,7 @@ public class ConstantFolder {
                 false,
                 f.bankId(),
                 f.asmText(),
+                f.gpuText(),
                 foldBlock(f.body()),
                 f.location()));
       }
@@ -364,7 +365,7 @@ public class ConstantFolder {
   public static ModuleIr propagateConstants(ModuleIr module) {
     List<ModuleIr.FunctionIr> result = new ArrayList<>();
     for (ModuleIr.FunctionIr f : module.functions()) {
-      if (f.external() || f.body() == null || f.asmText() != null) {
+      if (f.external() || f.body() == null || f.asmText() != null || f.gpuText() != null) {
         result.add(f);
       } else {
         Map<String, ModuleIr.ExpressionIr> constants = new HashMap<>();
@@ -378,6 +379,7 @@ public class ConstantFolder {
                 false,
                 f.bankId(),
                 f.asmText(),
+                f.gpuText(),
                 body,
                 f.location()));
       }
