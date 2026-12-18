@@ -1,8 +1,10 @@
 # F18A GPU API (`f18a_gpu_`)
 
 Force Command owns the F18A GPU's private 2 KB GRAM. It uploads its own small
-base image at `>4000` and does not depend on the F18A's resident preload: 1.C
-does not provide one, and 1.9's catalog routines are not used.
+base image at `>4000` after F18A/PICO9918 detection and mode setup, in text
+and TMS9918A-compatible graphics modes alike, and does not depend on the
+F18A's resident preload: 1.C does not provide one, and 1.9's catalog routines
+are not used.
 
 The base image provides one built-in routine, `BLKCPY`, plus a mailbox for
 calling executables' own compiled GPU routines. The public API exposes block
@@ -10,9 +12,11 @@ copy/fill, base information, and the compiled-routine dispatcher.
 
 All five functions return `GFX_OK` (0) on success or a negative `GFX_ERR_*`
 status code. They report `GFX_ERR_UNSUPPORTED` when the active VDP is not an
-F18A-compatible device and `GFX_ERR_WRONG_MODE` unless the current mode is an
-F18A/PICO9918 text layout that leaves the GPU base installed -- the shell's
-40x30 default and the 80x24/30/48/60 attribute text modes.
+F18A-compatible device. On F18A/PICO9918 hardware the GPU base is installed by
+every supported mode setup -- the text layouts (including the 40x30 default
+and the 80x24/30/48/60 attribute modes) and the TMS9918A-compatible graphics
+modes (Graphics 1, Graphics 2, and Multicolor) -- so the public GPU API is
+available in all of them.
 
 `gfx_get_info()` reports `GFX_CAP_F18A_GPU` in those modes, which is the
 supported way to detect the public GPU API before calling it.
@@ -49,6 +53,12 @@ Force Command stages `BLKCPY` arguments in normal VRAM at `>3F00`:
 source address increments and the data is copied. When `flags` is nonzero the
 source is read once and that byte is written to every destination byte -- a
 block fill. `f18a_gpu_copy()` and `f18a_gpu_fill()` wrap these two modes.
+
+Force Command reserves VRAM `>3F00-3F6B` for the GPU workspace: the mailbox
+and parameter block at `>3F00-3F2F`, the base image staging area at
+`>3F30-3F6B`, and the 32-byte bootstrap at `>3F10-3F2F` only during a base
+upload. All supported text and TMS9918A-compatible graphics layouts keep this
+range clear.
 
 ## The `F18aGpuInfo` Structure
 
@@ -110,8 +120,9 @@ routine.
 | `dst` | `int` | (unsigned) destination VRAM address. |
 | `len` | `int` | (unsigned) byte count; must be > 0. |
 
-**Returns:** `GFX_OK`, `GFX_ERR_UNSUPPORTED` (no F18A),
-`GFX_ERR_WRONG_MODE` (not a GPU-capable text mode), or `GFX_ERR_RANGE`.
+**Returns:** `GFX_OK`, `GFX_ERR_UNSUPPORTED` (no F18A-compatible VDP),
+`GFX_ERR_BUSY` (the GPU did not finish before the timeout), or
+`GFX_ERR_RANGE`.
 
 **Details:** both ranges must lie entirely inside the normal 16 KB VRAM range
 (`>0000`..`>3FFF`); zero-length and ranges that cross `>3FFF` are rejected.
@@ -136,7 +147,7 @@ Fills `len` bytes of VRAM with one byte value using `BLKCPY` fill mode.
 | `value` | `int` | Fill byte, 0..255. |
 | `len` | `int` | (unsigned) byte count; must be > 0. |
 
-**Returns:** `GFX_OK`, `GFX_ERR_UNSUPPORTED`, `GFX_ERR_WRONG_MODE`, or
+**Returns:** `GFX_OK`, `GFX_ERR_UNSUPPORTED`, `GFX_ERR_BUSY`, or
 `GFX_ERR_RANGE` (value outside 0..255, or a range outside normal VRAM).
 
 ---
@@ -160,7 +171,8 @@ Stages the standard `BLKCPY` parameter block and runs it.
 | `len` | `int` | (unsigned) byte count. |
 
 **Returns:** `GFX_OK`, `GFX_ERR_UNSUPPORTED` (vector other than
-`F18A_GPU_BLKCPY`, or no F18A), `GFX_ERR_WRONG_MODE`, or `GFX_ERR_RANGE`.
+`F18A_GPU_BLKCPY`, or no F18A-compatible VDP), `GFX_ERR_BUSY`, or
+`GFX_ERR_RANGE`.
 
 **Details:** the source and destination ranges are validated exactly as in
 `f18a_gpu_copy()`.
@@ -183,7 +195,7 @@ address, host `BLKCPY` entry, and current executable's app entry.
 | `info` | `struct F18aGpuInfo*` | Destination record (see the layout above). |
 
 **Returns:** `GFX_OK`, `GFX_ERR_INVALID` (null `info`), `GFX_ERR_UNSUPPORTED`,
-or `GFX_ERR_WRONG_MODE`.
+or `GFX_ERR_BUSY`.
 
 ---
 
@@ -202,9 +214,9 @@ Runs the current executable's compiled GPU routine.
 | `call` | `struct GpuCall*` | Function ID, arguments, and result buffer. |
 
 **Returns:** `GFX_OK`, `GFX_ERR_INVALID` (null `call`), `GFX_ERR_UNSUPPORTED`
-(no active app entry, or no F18A), `GFX_ERR_WRONG_MODE`, or `GFX_ERR_BUSY`
-(the GPU did not report completion before the timeout). If the GPU routine
-writes a nonzero status byte, that status is returned instead of `GFX_OK`.
+(no active app entry, or no F18A-compatible VDP), or `GFX_ERR_BUSY` (the GPU
+did not report completion before the timeout). If the GPU routine writes a
+nonzero status byte, that status is returned instead of `GFX_OK`.
 
 **Details:** writes `func` to `>3F01`, `arg[0..5]` to `>3F02-0D`, the blob base
 to `>3F1E`, clears done/status, unlocks the F18A, triggers the current app
@@ -213,10 +225,17 @@ into `result[0..5]`.
 
 ## Gotchas
 
-- The public GPU calls work only in Force Command's F18A/PICO9918 text
-  layouts that install the GPU base (the 40x30 default and the 80x24/30/48/60
-  attribute modes). Other modes -- including F18A-enhanced graphics modes --
-  return `GFX_ERR_WRONG_MODE` even though the chip retains the base image.
+- On F18A/PICO9918 hardware the public GPU calls work in every supported text
+  layout and in the TMS9918A-compatible graphics modes (Graphics 1,
+  Graphics 2, and Multicolor); Force Command installs the GPU base during each
+  mode setup. On other VDPs the calls return `GFX_ERR_UNSUPPORTED`.
+- Force Command reserves VRAM `>3F00-3F6B` for the GPU workspace. Graphics 2
+  rearranges its sprite patterns, name table, PAB, and buffers so that range
+  stays clear; do not use it for application data in a mode that advertises
+  `GFX_CAP_F18A_GPU`.
+- In graphics and standard text modes Force Command re-locks the F18A after
+  each public GPU call. The enhanced F18A/PICO9918 text layouts remain
+  unlocked because their attributes and GPU scroll use the enhanced registers.
 - GPU routines address only the normal 16 KB of VRAM. `>4000` and above is
   GPU GRAM, not accessible through `f18a_gpu_copy()`/`f18a_gpu_fill()`.
 - The calls are synchronous: Force Command triggers the GPU and polls for
@@ -229,16 +248,17 @@ into `result[0..5]`.
   `internal-docs/language-grammar.md`).
   Without a blob, `user_vector_table` is 0 and `f18a_gpu_call` returns
   `GFX_ERR_UNSUPPORTED`.
-- The GPU base only exists in the F18A text layouts. In the ForceCommand shell,
-  run `f18a` before a program that uses the GPU; otherwise `gfx_get_info`
-  does not report `GFX_CAP_F18A_GPU` and the GPU calls return
-  `GFX_ERR_UNSUPPORTED`.
+- The GPU base is installed by Force Command's F18A/PICO9918 mode setup in
+  both text and TMS9918A-compatible graphics modes. In the ForceCommand shell,
+  run `f18a` before a program that uses the GPU; otherwise the F18A personality
+  is not selected, `gfx_get_info` does not report `GFX_CAP_F18A_GPU`, and the
+  GPU calls return `GFX_ERR_UNSUPPORTED`.
 - PICO9918 reports `VDP_PICO9918` but is F18A-compatible; test for either
   `VDP_F18A` or `VDP_PICO9918` before using the GPU API.
 
 ## See Also
 
 - [Graphics API](gfx.md) for `gfx_get_info()`, `GFX_CAP_F18A_GPU`, and the
-  drawing calls that operate in the same F18A mode.
+  drawing calls available in the same F18A/PICO9918 modes.
 - [Video / VDP API](vdp.md) for register-level VRAM access on non-F18A
   hardware.

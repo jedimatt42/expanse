@@ -112,7 +112,7 @@ AND/OR/XOR are not supported in YJK modes (`GFX_ERR_UNSUPPORTED`).
 | `GFX_CAP_SPRITE_STATUS` | 0x0400 | Collision/overflow reporting. |
 | `GFX_CAP_YJK` | 0x0800 | YJK color space. |
 | `GFX_CAP_ATTRIBUTES` | 0x1000 | Per-cell color attributes. |
-| `GFX_CAP_F18A_GPU` | 0x2000 | Public F18A GPU API (see [F18A GPU API](f18a-gpu.md)); reported in the F18A 40x30 default layout and the F18A/PICO9918 80x24/30/48/60 attribute text modes. |
+| `GFX_CAP_F18A_GPU` | 0x2000 | Public F18A GPU API (see [F18A GPU API](f18a-gpu.md)); reported in all F18A/PICO9918 text modes and in the TMS9918A-compatible graphics modes (Graphics 1, Graphics 2, and Multicolor). |
 
 ### Colors and helpers
 
@@ -629,7 +629,9 @@ buffers.
 - On an F18A/PICO9918, ordinary Text80 modes use 9938-compatible mode without
   F18A ECM; `GFX_MODE_F18A_TEXT80X24/30` select the F18A ECM attribute modes.
   `GFX_CAP_PALETTE` is advertised in every mode when an F18A-compatible device
-  is present.
+  is present. `GFX_CAP_F18A_GPU` is also advertised in every supported text
+  and TMS9918A-compatible graphics mode on F18A/PICO9918 hardware; the mode
+  setup installs the GPU base and keeps its VRAM workspace clear.
 - `GFX_MODE_TEXT80` selects standard 80x24 Text80; `GFX_MODE_TEXT80X26`
   selects standard 80x26 Text80. Neither uses F18A ECM.
 - `GFX_MODE_F18A_TEXT80X24` directly selects F18A ECM 80x24. On a PICO9918,
