@@ -255,6 +255,7 @@ public final class BuiltinEnumDefinitions {
                   c("KEY_BEGIN", 14),
                   c("KEY_PROCD", 12),
                   c("KEY_AID", 1),
+                  c("KEY_BREAK", 2),
                   c("KEY_REDO", 6),
                   c("KEY_BACK", 15),
                   c("KEY_SPACE", 0x20),

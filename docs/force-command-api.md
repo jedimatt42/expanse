@@ -162,6 +162,7 @@ Special keys:
 | Constant | Value | Description |
 | -------- | ----- | ----------- |
 | `KEY_AID` | 1 | AID (FCTN alone) |
+| `KEY_BREAK` | 2 | Break (FCTN-4) |
 | `KEY_DELETE` | 3 | Delete (FCTN-1) |
 | `KEY_INSERT` | 4 | Insert (FCTN-2) |
 | `KEY_REDO` | 6 | Redo |
@@ -179,6 +180,11 @@ Special keys:
 | `KEY_TILDE` | 0x7E | Tilde |
 | `KEY_TAB` | 137 | Tab (alias for KEY_CTRL_I) |
 | `KEY_QUIT` | 145 | Quit (alias for KEY_CTRL_Q) |
+
+The TI-99/4A keyboard has no END key. ForceCommand uses `KEY_CTRL_S` (147) for
+BEGIN and `KEY_CTRL_D` (132) for END, paired with `KEY_CTRL_E` (133) page up
+and `KEY_CTRL_X` (152) page down. `KEY_BACK` (15) is the back/escape key and
+`KEY_ESC` is an alias for it.
 
 ## Predefined Struct Types
 

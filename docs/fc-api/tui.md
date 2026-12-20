@@ -28,17 +28,19 @@ window repaints the windows beneath (only up to 10 stacked windows repaint
 correctly).
 
 **Widgets.** Widgets attach to a window at creation time. A focused widget
-receives key events first. Tab (key code 6) cycles focus across
-visible+enabled widgets; note the traversal order is the **reverse** of
-creation order.
+receives key events first. `KEY_PROCD` (12) moves focus to the next
+visible+enabled focusable widget and `KEY_REDO` (6) moves to the previous one.
+Focus moves within the focused window in creation order and wraps at the ends.
+Labels and progress bars are skipped.
 
 **Events.** The program pumps `tui_get_event` in its own loop. It is
 non-blocking; a held key does not auto-repeat (only fresh presses are
-reported). Widget activation (Enter or Space on a focused button, checkbox, or
-list item) is converted into a `TUI_EV_WIDGET_ACTIVATED` event inside
-`tui_get_event`. With mouse input enabled (`tui_mouse_enable`), the queue also
-reports mouse movement and clicks; clicking an interactive widget produces
-`TUI_EV_WIDGET_ACTIVATED` directly.
+reported). Widget activation (Space on a focused button, checkbox, or list
+item) is converted into a `TUI_EV_WIDGET_ACTIVATED` event inside
+`tui_get_event`. Enter is not a widget key; it is delivered as `TUI_EV_KEY` so
+applications and dialogs can use it. With mouse input enabled
+(`tui_mouse_enable`), the queue also reports mouse movement and clicks;
+clicking an interactive widget produces `TUI_EV_WIDGET_ACTIVATED` directly.
 
 **Colors.** Foreground/background arguments are TI 4-bit colors 0..15 (see the
 `COLOR_*` constants in the [Graphics API](gfx.md#predefined-constants)).
@@ -46,10 +48,26 @@ Unlike the graphics API, TUI color setters do **not** accept -1 for
 "unchanged" -- always pass a valid color.
 
 **Key codes.** Keys come from the console keyboard scan in BASIC mode:
-printable ASCII 32..126, plus `13` Enter, `32` Space, `6` Tab (focus next),
-`2` BREAK/FCTN-4 (context: cancel/close), `8/9/10/11` left/right/down/up,
-`3` delete, `4` insert, `7` erase, `15` back/escape, `132` END, `147` BEGIN
-(HOME) -- see the `KSCAN_CODE` constants.
+printable ASCII 32..126 plus `KSCAN_CODE` constants. The TUI uses:
+
+| Key | Code | TUI action |
+| --- | ---: | --- |
+| `KEY_PROCD` | 12 | Focus next widget |
+| `KEY_REDO` | 6 | Focus previous widget |
+| `KEY_SPACE` | 32 | Activate focused button; toggle checkbox; activate selected list item; insert a space in a text field |
+| `KEY_UP` / `KEY_DOWN` | 11 / 10 | List selection up / down (letter aliases `e`/`E` and `x`/`X` in lists) |
+| `KEY_CTRL_E` / `KEY_CTRL_X` | 133 / 152 | List page up / down |
+| `KEY_CTRL_S` / `KEY_CTRL_D` | 147 / 132 | First list item / start of text field; last list item / end of text field |
+| `KEY_LEFT` / `KEY_RIGHT` | 8 / 9 | Text cursor left (backspace when ForceCommand's `BACKSPACE` setting is true) / right |
+| `KEY_DELETE` | 3 | Delete character at cursor |
+| `KEY_ERASE` | 7 | Clear the text field |
+| `KEY_ENTER` | 13 | Apply dialog (OK / Yes); otherwise delivered as `TUI_EV_KEY` |
+| `KEY_BACK` (`KEY_ESC`) | 15 | Cancel dialog (No / cancel); otherwise delivered as `TUI_EV_KEY` |
+| `KEY_BREAK` | 2 | Not handled by the TUI; delivered as `TUI_EV_KEY` |
+| `KEY_AID` | 1 | Not handled by the TUI; delivered as `TUI_EV_KEY` |
+
+There is no END key on the TI-99/4A keyboard; `KEY_CTRL_S` and `KEY_CTRL_D`
+serve as BEGIN and END.
 
 ## Predefined Constants
 
@@ -172,8 +190,9 @@ Creates a push-button widget in window `parent`.
 **Returns:** a widget pointer, or `0` if the pool is exhausted.
 
 **Details:** height is 1 row. The brackets indicate state: `[ ]` normal,
-`< >` focused, `( )` disabled (and dimmed). Activates on Enter (13) or Space
-(32), producing `TUI_EV_WIDGET_ACTIVATED`.
+`< >` focused, `( )` disabled (and dimmed). Activates on Space (32), producing
+`TUI_EV_WIDGET_ACTIVATED`. Enter (13) is not a button key; it is passed to the
+application as `TUI_EV_KEY`.
 
 ---
 
@@ -206,8 +225,8 @@ up to 40 chars. Width is automatic: `4 + strlen(label)`.
 **Returns:** widget pointer or `0` on pool exhaustion.
 
 **Details:** renders `[ ]` / `[*]` (or `<*>` focused, `( )` disabled) followed
-by a space and the label. Enter/Space toggles the state and activates the
-widget.
+by a space and the label. Space toggles the state and activates the widget;
+Enter is passed through to the application.
 
 ---
 
@@ -253,12 +272,15 @@ Displays a modal Yes/No confirmation dialog and blocks until answered.
 | `title` | `char*` | Window title (may be NULL -> no title). |
 | `msg` | `char*` | Message text, single line (truncated visually to 80 chars, no wrapping). |
 
-**Returns:** `1` if **Yes** was activated; `0` if No, if the dialog was
-cancelled with FCTN-4/BREAK (code 2), or if window creation failed.
+**Returns:** `1` if **Yes** was chosen (Enter or the Yes button); `0` if No
+was chosen (Space on the focused No button or a mouse click), if the dialog
+was cancelled with BACK/ESC (code 15), or if window creation failed.
 
-**Details:** the dialog is 7 rows tall, centered on screen, with two buttons
-(Yes focused first) and Tab cycling between them. Message box consumes all keys
-while open.
+**Details:** the dialog is 7 rows tall, centered on screen, with Yes and No
+buttons. Yes is focused first; `KEY_PROCD` and `KEY_REDO` move focus between
+the buttons, and Space activates the focused button. Enter always chooses Yes
+and BACK always cancels with No, regardless of which button has focus. BREAK
+is ignored. The dialog consumes keys while open.
 
 ---
 
@@ -332,17 +354,19 @@ is still zeroed, with `type = TUI_EV_NONE`).
 
 - Non-blocking, single keyboard scan. Held keys are suppressed until released
   (no auto-repeat).
-- Key code 6 (Tab) advances focus and still reports the event as a
-  `TUI_EV_KEY` with `key = 6`, unless Tab handling was disabled with
-  `tui_set_tab_focus(0)`; then it is delivered unchanged.
-- Key code 2 (FCTN-4) closes the bottom-most window with no children, but only
-  when that window is not interactive; otherwise it is delivered as a key for
-  the app (dialogs interpret it as cancel).
-- If the focused widget handles the key (`tui_handle_widget_key` -- e.g. a list
-  scrolling, a button activating), the event type becomes
-  `TUI_EV_WIDGET_ACTIVATED` with `widget` set, for activation keys; movement
-  keys are consumed silently and reported as `TUI_EV_KEY`.
-- The mouse fields of the event are always 0; mouse events are not produced.
+- `KEY_PROCD` (12) moves focus to the next visible, enabled focusable widget;
+  `KEY_REDO` (6) moves focus to the previous one. Both wrap within the focused
+  window and are reported as `TUI_EV_KEY` after the focus changes.
+- `KEY_BREAK` (2) has no built-in behavior. It is delivered as `TUI_EV_KEY` and
+  never closes a window or cancels a dialog.
+- A focused button, checkbox, or list activates only on `KEY_SPACE` (32). That
+  produces `TUI_EV_WIDGET_ACTIVATED` with `widget` set. `KEY_ENTER` (13), `KEY_BACK`
+  (15), and other keys keep `TUI_EV_KEY` and put the key code in `ev.key`;
+  dialogs use ENTER to apply and BACK to cancel.
+- List navigation (up/down, CTRL-E/CTRL-X paging, CTRL-S/CTRL-D first/last) and
+  text-field editing change the widget but still report `TUI_EV_KEY`.
+- The mouse fields are filled for mouse events; when mouse support is disabled,
+  mouse events are not produced.
 
 ---
 
@@ -439,13 +463,17 @@ Displays a modal single-line text entry dialog and blocks for input.
 | `buf` | `char*` | In/out buffer: pre-loaded into the field (as current text), and on accept receives the edited text. |
 | `len` | `int` | Size of `buf`; at most `len - 1` characters plus NUL are copied out. |
 
-**Returns:** `1` if accepted (OK activated or Enter pressed), `0` if cancelled
-(FCTN-4/BREAK) or on allocation failure (leaving `buf` untouched).
+**Returns:** `1` if accepted (Enter pressed or the OK button activated with
+Space or the mouse), `0` if cancelled with BACK/ESC (code 15) or on allocation
+failure (leaving `buf` untouched).
 
 **Details:** the field edits up to 80 characters regardless of `len`; the
-dialog tries to widen itself to fit. Editing supports backspace (15), delete
-(3), clear (7), arrows (8/9), HOME (147), END (132), and printable insertion
-at the cursor.
+dialog tries to widen itself to fit. Editing supports LEFT (cursor left, or
+delete the character before the cursor when ForceCommand's `BACKSPACE` setting
+is true), RIGHT (cursor right), DELETE (delete character at cursor), ERASE
+(clear the field), CTRL-S/CTRL-D (start/end), and printable insertion at the
+cursor. BACK is not consumed by the field, so the dialog cancels on it. BREAK
+is ignored.
 
 ---
 
@@ -463,7 +491,7 @@ Creates a static text label.
 **Returns:** widget pointer or `0`.
 
 **Details:** height 1, width = string length. Labels are visible but **not**
-focusable or interactive (skipped by Tab). Replacing text with a shorter
+focusable or interactive (skipped by PROCD/REDO focus movement). Replacing text with a shorter
 string leaves the tail of the old text on screen -- clear the row first (e.g.
 with `tui_fill` or `tui_win_puts` of spaces).
 
@@ -532,10 +560,13 @@ overflow); `h` visible rows.
 **Returns:** widget pointer or `0`.
 
 **Details:** initially empty with selection -1. Keys while focused: Up (11) /
-Down (10) move the selection, HOME (147) / END (132) jump to ends, Enter /
-Space **activate** (`TUI_EV_WIDGET_ACTIVATED`, only when an item is selected).
-The selected row shows a `>10` marker cell when the list is focused; the scroll
-bar uses a `>DB` thumb on a `>B0` track.
+Down (10), or `e`/`E` and `x`/`X`, move the selection one item; CTRL-E (133)
+and CTRL-X (152) page up and down; CTRL-S (147) and CTRL-D (132) jump to the
+first and last item. Space **activates** the selected item
+(`TUI_EV_WIDGET_ACTIVATED`, only when an item is selected). Enter is not
+consumed by the list; it is reported as `TUI_EV_KEY` for the application or
+dialog. The selected row shows a `>10` marker cell when the list is focused;
+the scroll bar uses a `>DB` thumb on a `>B0` track.
 
 ---
 
@@ -613,10 +644,11 @@ parameters or pool exhaustion.
 
 **Details:** width = longest item + 4, height = count + 2 (clamped to screen).
 Item 0 is pre-selected and the embedded list has focus. The menu is **not**
-modal: your event loop drives it. Arrow keys move the selection; Enter/Space
-produce `TUI_EV_WIDGET_ACTIVATED` with `widget` = the menu's list. Code 2
-(BREAK) is delivered as a plain key for you to treat as cancel. You must call
-`tui_menu_destroy` when done.
+modal: your event loop drives it. Up/Down (or `e`/`x`) move the selection;
+CTRL-E/CTRL-X page and CTRL-S/CTRL-D jump to the first/last item. Space
+produces `TUI_EV_WIDGET_ACTIVATED` with `widget` = the menu's list. Enter and
+BACK are delivered as plain keys, and the menu has no built-in OK or cancel;
+the caller decides what they mean. You must call `tui_menu_destroy` when done.
 
 ---
 
@@ -657,6 +689,9 @@ truncated to 80 characters (no wrapping).
 
 **Returns:** `0` always (including allocation failure). It does not report a
 dismiss reason -- use `tui_confirm_box` when you need the user's choice.
+
+**Details:** the OK button has focus. Enter or BACK closes the dialog, Space
+activates the focused OK button, and BREAK is ignored.
 
 ---
 
@@ -798,12 +833,12 @@ widget is enabled). **Returns:** nothing.
 void tui_set_tab_focus(int enable)
 ```
 
-Enables or disables the library's built-in Tab handling. It is on by default.
-When disabled, key code 6 is delivered to the application as an ordinary
-`TUI_EV_KEY` instead of cycling focus to the next visible+enabled widget.
+Deprecated no-op, kept so existing binaries and the API table stay valid.
+`KEY_PROCD` (12) always moves focus to the next widget and `KEY_REDO` (6)
+always moves to the previous widget; there is no toggle to disable focus
+movement.
 
-**Parameters:** `enable` nonzero to let Tab cycle focus, zero to pass Tab
-through to the app. **Returns:** nothing.
+**Parameters:** `enable` ignored. **Returns:** nothing.
 
 ---
 
@@ -821,10 +856,13 @@ passes the visible window the content scrolls horizontally.
 
 **Returns:** widget pointer or `0`.
 
-**Details:** editing keys: backspace (15), delete (3), clear-all (7), left (8),
-right (9), HOME (147), END (132), printables 32..126 insert at cursor. Enter
-is deliberately **not** consumed, so dialogs see it as a plain key. The field
-never "activates".
+**Details:** editing keys: LEFT (8) moves the cursor left, or deletes the
+character before the cursor when ForceCommand's `BACKSPACE` setting is true;
+RIGHT (9) moves the cursor right; DELETE (3) deletes the character at the
+cursor; ERASE (7) clears the field; CTRL-S (147) and CTRL-D (132) jump to the
+start and end; printables 32..126 insert at the cursor. BACK (15) is
+deliberately **not** consumed, so dialogs see it as cancel/close. Enter is also
+not consumed. The field never "activates".
 
 ---
 
@@ -894,8 +932,9 @@ erased -- redraw/fill the area if it matters.
 void tui_widget_disable(struct tui_widget* widget)
 ```
 
-Clears the enabled flag: the widget stops receiving keys, is skipped by Tab,
-renders dimmed (buttons/checkboxes), and loses focus if it had it.
+Clears the enabled flag: the widget stops receiving keys, is skipped by
+PROCD/REDO focus movement, renders dimmed (buttons/checkboxes), and loses focus
+if it had it.
 **Returns:** nothing.
 
 ---
@@ -928,7 +967,8 @@ void tui_widget_hide(struct tui_widget* widget)
 ```
 
 Hides a widget and **blanks its screen cells**. Focus is not transferred; the
-hidden widget is skipped by Tab and key handling until shown again.
+hidden widget is skipped by PROCD/REDO focus movement and key handling until
+shown again.
 **Returns:** nothing.
 
 ---
@@ -1123,7 +1163,7 @@ centered. **Returns:** nothing.
 
 - No memory is reclaimed until `tui_done`/`tui_init` -- long-running programs
   that add/remove many list items need a generous pool.
-- Tab traverses children in reverse creation order.
+- PROCD/REDO traverse focusable children in creation order and wrap at the ends.
 - `tui_win_putc/puts/printf` share the console cursor and can scroll the whole
   screen; window drawing does not clip to the window.
 - `tui_message_box` and cancel paths return `0`; there is no -1 "quit" signal.
