@@ -503,7 +503,8 @@ public final class Tms9900CodeGenerator {
     for (LiteralLayout ll : literalLayouts) {
       int offsetInData = ll.dataOffset();
       symbolAddresses.put(ll.symbol(), Tms9900Module.DATA_BASE_ADDRESS + offsetInData);
-      stringLiterals.add(new Tms9900Module.StringLiteral(offsetInData, ll.lexeme(), ll.decoded(), -1));
+      stringLiterals.add(
+          new Tms9900Module.StringLiteral(offsetInData, ll.lexeme(), ll.decoded(), -1));
     }
 
     for (GlobalLayout layout : globals) {
@@ -1134,12 +1135,7 @@ public final class Tms9900CodeGenerator {
     }
     FunctionEmitter emitter =
         new FunctionEmitter(
-            function,
-            builder,
-            importsByName,
-            functionsByName,
-            globalsByName,
-            adapterAddrs);
+            function, builder, importsByName, functionsByName, globalsByName, adapterAddrs);
     emitter.emitFunction();
     return builder;
   }
