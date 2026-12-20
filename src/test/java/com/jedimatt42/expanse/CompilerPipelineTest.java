@@ -1,5 +1,6 @@
 package com.jedimatt42.expanse;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -130,75 +131,54 @@ class CompilerPipelineTest {
   }
 
   @Test
-  void largeDataProducesMultipleDataPagesAndPageSwitchStubs() {
-    // 2x 4096 ints = 16384 bytes (4 pages), then a target on page 4
-    String source =
-        "int pad1["
-            + 4096
-            + "]; int pad2["
-            + 4096
-            + "]; "
-            + "int target; int main() { return target; }";
-    CompilerPipeline.CompilationArtifacts artifacts =
-        new CompilerPipeline().compile("largedata.xfc", source, "LARGEDAT");
-    var module = artifacts.nativeModule();
-    assertTrue(module.dataPages().size() >= 5, "should have 5+ data pages");
-    assertEquals(0, module.dataPages().get(0).pageId());
-    assertEquals(
-        5,
-        module.dataPages().size(),
-        "exactly 5 data pages for " + module.dataBytes().length + " bytes");
-
-    var targetGlobal =
-        module.globals().stream().filter(g -> g.name().equals("target")).findFirst().orElseThrow();
-    assertEquals(4, targetGlobal.dataPageId(), "target is on page 4");
-
-    var mainFunc =
-        module.functions().stream().filter(f -> f.name().equals("main")).findFirst().orElseThrow();
-    assertTrue(
-        mainFunc.instructions().stream().anyMatch(i -> i.mnemonic().equals("SBO")),
-        "main should enable SAMS mapper via SBO");
-    assertTrue(
-        mainFunc.instructions().stream().anyMatch(i -> i.mnemonic().equals("SBZ")),
-        "main should disable SAMS mapper via SBZ");
-  }
-
-  @Test
-  void pagedDataSwitchMapsTheDataWindowWithBasePageAndWordSwap() {
+  void dataPastSixteenKIsCompileError() {
     String source = "int pad1[4096]; int pad2[4096]; int target; int main() { return target; }";
-    CompilerPipeline.CompilationArtifacts artifacts =
-        new CompilerPipeline().compile("pagedswitch.xfc", source, "PAGEDSW");
-    var mainFunc =
-        artifacts.nativeModule().functions().stream()
-            .filter(f -> f.name().equals("main"))
-            .findFirst()
-            .orElseThrow();
-    var instructions = mainFunc.instructions();
-    assertTrue(
-        instructions.stream().anyMatch(i -> i.operands().contains("@>4018")),
-        "paged data switch uses the 0xC000 data window at >4018");
-    assertTrue(
-        instructions.stream().noneMatch(i -> i.operands().contains("@>4014")),
-        "paged data switch must not replace the 0xA000 code window at >4014");
-    assertTrue(
-        instructions.stream().anyMatch(i -> i.operands().contains("@>2006")),
-        "data page is relative to the process base page in PROC_INFO_PTR");
-    assertTrue(
-        instructions.stream().anyMatch(i -> i.mnemonic().equals("SWPB")),
-        "mapper word is byte-swapped like sams_map_page writes it");
+    var error =
+        assertThrows(
+            CompilerDiagnosticException.class,
+            () -> new CompilerPipeline().compile("past16k.xfc", source, "PAST16K"));
+    assertTrue(error.detail().contains("global 'target'"), error.detail());
+    assertTrue(error.detail().contains("16K data area"), error.detail());
   }
 
   @Test
-  void smallDataProducesSingleDataPageAndNoPageSwitchStubs() {
+  void dataBetweenEightAndSixteenKCompilesWithoutHeap() {
+    String source = "int pad[4096]; int spill; int main() { return spill; }";
+    assertDoesNotThrow(() -> new CompilerPipeline().compile("spill.xfc", source, "SPILL"));
+  }
+
+  @Test
+  void heapUseWithGlobalInEightToSixteenKIsCompileError() {
+    String source =
+        "struct HeapBlock { int a; int b; }; int pad[4096]; int spill;"
+            + " int main(char* args) { handle<struct HeapBlock> h; sams_malloc(4, &h); return"
+            + " spill; }";
+    var error =
+        assertThrows(
+            CompilerDiagnosticException.class,
+            () -> new CompilerPipeline().compile("heapspill.xfc", source, "HEAPSPILL"));
+    assertTrue(error.detail().contains("global 'spill'"), error.detail());
+    assertTrue(error.detail().contains("0xE000"), error.detail());
+  }
+
+  @Test
+  void heapUseWithDataWithinEightKCompiles() {
+    String source =
+        "struct HeapBlock { int a; int b; }; int pad[4000]; int x;"
+            + " int main(char* args) { handle<struct HeapBlock> h; sams_calloc(1, 4, &h);"
+            + " return x; }";
+    new CompilerPipeline().compile("heapok.xfc", source, "HEAPOK");
+  }
+
+  @Test
+  void smallDataNeedsNoSamsMapperSwitch() {
     String source = "int x; int main() { return x; }";
     CompilerPipeline.CompilationArtifacts artifacts =
         new CompilerPipeline().compile("smalldata.xfc", source, "SMALLDAT");
     var module = artifacts.nativeModule();
-    assertEquals(1, module.dataPages().size(), "1 data page for small data");
-    assertEquals(0, module.globals().get(0).dataPageId(), "global on page 0");
+    assertEquals(0, module.globals().get(0).storageOffset(), "global at start of data");
 
-    // Page 0 globals do NOT need page-save prologue;
-    // only paged (4+) globals trigger SAMS save/restore.
+    // All data is resident at 0xC000, so no function switches the mapper.
     var mainFunc =
         module.functions().stream().filter(f -> f.name().equals("main")).findFirst().orElseThrow();
     assertTrue(

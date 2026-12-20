@@ -256,16 +256,23 @@ not allocated any pages.
 | ---------------- | ---- | --------------------------------------------------------- |
 | `0x2000--0x3FFF` | 8K   | FC runtime tables, stack -- always resident, do not remap |
 | `0xA000--0xBFFF` | 8K   | Banked code -- Expanse banks; remapping unmaps your code  |
-| `0xC000--0xCFFF` | 4K   | Global data page 0 (primary data window)                  |
-| `0xD000--0xDFFF` | 4K   | Global data page 1 (secondary data window)                |
-| `0xE000--0xEFFF` | 4K   | Data page 2 / SAMS heap window A (CRU `0x401C`)           |
-| `0xF000--0xFFFF` | 4K   | Data page 3 / SAMS heap window B (CRU `0x401E`)           |
+| `0xC000--0xCFFF` | 4K   | Global data, data page 0                                  |
+| `0xD000--0xDFFF` | 4K   | Global data, data page 1                                  |
+| `0xE000--0xEFFF` | 4K   | Global data, data page 2 / SAMS heap window A (CRU `0x401C`) |
+| `0xF000--0xFFFF` | 4K   | Global data, data page 3 / SAMS heap window B (CRU `0x401E`) |
 
-Slots `0xE000` and `0xF000` serve dual roles. They are always-resident data
-pages 2 and 3 when no handle dereferencing is active, but the heap runtime
-may remap them on demand via CRU registers `0x401C` and `0x401E` when
-accessing heap memory through a handle. At most 2 handle arguments per FC
-API call because only two heap windows exist.
+All global data (variables, string literals, float constants, function-pointer
+constants, and callback stubs) must fit in the 16K from `0xC000` to `0xFFFF`.
+Data that would extend past `0xFFFF` is a compile error, because the compiler
+does not provide access to data outside that area. Allocate larger data with
+`sams_malloc` or `sams_calloc`.
+
+If the program calls `sams_malloc` or `sams_calloc`, the heap remaps `0xE000`
+and `0xF000` through CRU registers `0x401C` and `0x401E`, and the remapping
+stays in effect. Such a program therefore has to keep all of its global data
+within `0xC000`--`0xDFFF` (8K). Data that reaches `0xE000` is a compile error,
+and the error names the global or describes the literal or stub. At most 2
+handle arguments per FC API call because only two heap windows exist.
 
 If you map your own pages into `0xE000` or `0xF000` (e.g. for temporary
 access to a large data page), save and restore the previous mapping:

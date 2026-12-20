@@ -21,7 +21,6 @@ class ExecutablePackerTest {
           List.of(),
           List.of(new Tms9900Module.BankText(0, new byte[] {0x11, 0x22, 0x33, 0x44})),
           new byte[] {0x55, 0x66},
-          List.of(),
           List.of());
 
   @Test
@@ -76,7 +75,6 @@ class ExecutablePackerTest {
         List.of(),
         List.of(new Tms9900Module.BankText(0, new byte[] {0x11, 0x22, 0x33, 0x44})),
         new byte[] {0x55, 0x66},
-        List.of(),
         List.of(),
         gpuBlob);
   }
@@ -141,7 +139,6 @@ class ExecutablePackerTest {
             List.of(),
             List.of(),
             new byte[] {0x55},
-            List.of(),
             List.of(),
             new byte[84]);
     ExecutablePacker packer = new ExecutablePacker();

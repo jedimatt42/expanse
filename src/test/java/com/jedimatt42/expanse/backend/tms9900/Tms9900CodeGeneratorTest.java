@@ -109,37 +109,6 @@ class Tms9900CodeGeneratorTest {
   }
 
   @Test
-  void inlinePageSwitchBetweenPagedGlobals() {
-    // pad[4096] → pages 0-1, pad2[4096] → pages 2-3
-    // a at offset 16384 (page 4), pad3[4095] fills rest of page 4 + all of page 5
-    // b at offset 24576 (page 6)
-    Tms9900Module module =
-        generate(
-            "int pad["
-                + 4096
-                + "]; int pad2["
-                + 4096
-                + "]; int a; int pad3["
-                + 4095
-                + "]; int b; "
-                + "int main() { return a + b; }");
-
-    Tms9900Module.NativeFunction main = function(module, "main");
-    // Prologue uses SBO/SBZ, inline switch to page 6, epilogue restore
-    assertTrue(
-        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SBO")),
-        "prologue should enable SAMS mapper via SBO");
-    assertTrue(
-        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SBZ")),
-        "epilogue should disable SAMS mapper via SBZ");
-    boolean hasPage6Switch =
-        main.instructions().stream()
-            .filter(i -> i.mnemonic().equals("LI") && i.operands().size() >= 2)
-            .anyMatch(i -> i.operands().get(1).equals("$$samsPage_6"));
-    assertTrue(hasPage6Switch, "should have inline switch to $$samsPage_6");
-  }
-
-  @Test
   void preservesReturnRegisterAcrossInternalCalls() {
     Tms9900Module module =
         generate("int helper(int x) { return x; } int main(char* args) { return helper(42); }");
@@ -445,49 +414,6 @@ class Tms9900CodeGeneratorTest {
 
     assertContainsSequence(
         main, List.of(instruction("MOV", "@>2036", "R2"), instruction("BL", "*R2")));
-  }
-
-  @Test
-  void dataPagesPartitionedCorrectlyForSmallData() {
-    Tms9900Module module = generate("int x; int main() { return x; }");
-    assertTrue(module.dataPages().size() >= 1);
-    assertEquals(0, module.dataPages().get(0).pageId());
-    assertEquals(0, module.globals().get(0).dataPageId(), "small global on page 0");
-  }
-
-  @Test
-  void largeGlobalSpansMultipleDataPages() {
-    // 8193 ints = 16386 bytes → fills pages 0-3 (16K) and 2 bytes into page 4
-    Tms9900Module module = generate("int large[" + 8193 + "]; int main() { return large[0]; }");
-    // ceil(16386 / 4096) = 5 data pages
-    assertTrue(module.dataPages().size() >= 5, "should have 5+ data pages");
-    assertEquals(0, module.dataPages().get(0).byteOffset());
-    assertEquals(0x1000 * 4, module.dataPages().get(4).byteOffset(), "page 4 starts at 16K");
-  }
-
-  @Test
-  void globalDataPageIdReflectsOffset() {
-    Tms9900Module module =
-        generate("int pad[" + 8192 + "]; int target; int main() { return target; }");
-    // pad fills 0-16383 (pages 0-3), target at offset 16384 (page 4)
-    var targetGlobal =
-        module.globals().stream().filter(g -> g.name().equals("target")).findFirst().orElseThrow();
-    assertEquals(4, targetGlobal.dataPageId(), "target starts on page 4");
-  }
-
-  @Test
-  void functionUsingPageFourPlusGetsPageSwitchPrologue() {
-    // 8192 ints = 16384 bytes = exactly 4 pages
-    // Then another global at offset 16384 starts on page 4
-    Tms9900Module module =
-        generate("int pad[" + 8192 + "]; int target; int main() { return target; }");
-    Tms9900Module.NativeFunction main = function(module, "main");
-    assertTrue(
-        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SBO")),
-        "main should enable SAMS mapper with SBO");
-    assertTrue(
-        main.instructions().stream().anyMatch(i -> i.mnemonic().equals("SBZ")),
-        "main should disable SAMS mapper with SBZ");
   }
 
   @Test
