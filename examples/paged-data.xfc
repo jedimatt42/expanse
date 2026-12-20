@@ -1,0 +1,73 @@
+int test_failures;
+int test_count;
+int pad[8192];
+int far[4];
+int spacer[2040];
+int far2[4];
+
+void check_int(char* title, int expected, int actual) {
+    test_count = test_count + 1;
+    if (expected == actual) { return; }
+    term_puts("T");
+    term_puts(str_from_uint(test_count));
+    term_puts(" ");
+    term_puts(title);
+    term_puts(" FAIL exp=");
+    term_puts(str_from_uint(expected));
+    term_puts(" got=");
+    term_puts(str_from_uint(actual));
+    term_puts("\n");
+    test_failures = test_failures + 1;
+}
+
+void print_summary() {
+    term_puts("\n");
+    term_puts(str_from_uint(test_count));
+    term_puts(" tests, ");
+    term_puts(str_from_uint(test_count - test_failures));
+    term_puts(" passed, ");
+    term_puts(str_from_uint(test_failures));
+    term_puts(" failed\n");
+}
+
+void set_pad(int v) { pad[0] = v; }
+
+int get_pad() { return pad[0]; }
+
+void far_set(int i, int v) { far[i] = v; }
+
+int far_get(int i) { return far[i]; }
+
+void far2_set(int i, int v) { far2[i] = v; }
+
+int far2_get(int i) { return far2[i]; }
+
+int join_read(int flag) {
+    int r;
+    r = far[0];
+    if (flag) {
+        r = far2[0];
+    }
+    return r + far2[1];
+}
+
+int main(char* args) {
+    test_failures = 0;
+    test_count = 0;
+
+    set_pad(7);
+    far_set(0, 10);
+    far_set(1, 99);
+    far2_set(0, 20);
+    far2_set(1, 30);
+
+    check_int("pad after paged writes", 7, get_pad());
+    check_int("far0", 10, far_get(0));
+    check_int("far2_0", 20, far2_get(0));
+    check_int("far2_1", 30, far2_get(1));
+    check_int("join no branch", 40, join_read(0));
+    check_int("join with branch", 50, join_read(1));
+
+    print_summary();
+    return test_failures;
+}

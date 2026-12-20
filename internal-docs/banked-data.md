@@ -25,7 +25,7 @@ Stack at 0x2000-0x3FFF (always-resident SAMS window, ~6K, FC-managed).
 
 SAMS pages are 4K. Each code bank uses 2 pages. Data pages follow code pages sequentially in SAMS address space. Pages 0-3 of data are mapped at `0xC000`, `0xD000`, `0xE000`, `0xF000` respectively — these pages are **always resident** and directly accessible at their natural addresses.
 
-Pages 4+ must be accessed through the `0xC000` SAMS window (CRU `0x4014`), which the compiler switches on demand.
+Pages 4+ must be accessed through the `0xC000` SAMS window (mapper register `>4018`), which the compiler switches on demand.
 
 ## Per-Function Data Page Assignment
 
@@ -43,41 +43,52 @@ If a function references both resident pages (0-3) and paged pages (4+), compila
 
 ## Page-Switch Stubs
 
+The data window is the mapper register at `>4018` (`0xC000-0xCFFF`). The register is written as a memory-mapped word, the same way `sams_map_page` writes it: the program-relative page is added to the process base page, then the word is byte-swapped so the page's low byte is in the high byte of the word. The register at `>4014` is the code window (`0xA000`) and is never used for data.
+
+### Map sequence (`emitMapDataWindow`)
+
+```
+LI   R12, >1E00        ; SAMS mapper CRU base
+SBO  0                 ; enable mapper register access
+MOV  @>2006, R12       ; PROC_INFO_PTR -> ProcInfo
+MOV  *R12, R1          ; base_page
+LI   R8, $$samsPage_N  ; program-relative page
+A    R8, R1            ; absolute page
+SWPB R1                ; page word: low byte in the high byte
+LI   R12, >1E00
+SBO  0
+MOV  R1, @>4018        ; map the page into 0xC000
+SBZ  0
+```
+
 ### Prologue (at function entry)
 
-```
-LI   R12, >4014      ; CRU address for 0xC000 window
-STCR R1, 8           ; save current page into R1
-MOV  R1, @off(R8)    ; store saved page in frame
-LI   R1, $$samsPage_N ; load target page symbol
-LDCR R1, 8           ; switch to target page
-```
+Only emitted when `needsPageSave` is true. The caller's raw window word is saved in the frame first, then the primary page (or page 0) is mapped.
 
-- Target page = primary page if paged globals used, otherwise page 0.
-- Frame grows by 2 bytes when `needsPageSave` is true.
+```
+LI   R12, >1E00
+SBO  0
+MOV  @>4018, R1        ; raw word of the caller's window
+MOV  R1, @off(R9)      ; saved in the frame
+SBZ  0
+<map sequence for the primary page, or page 0>
+```
 
 ### Epilogue (before return)
 
-```
-MOV  @off(R8), R9    ; restore saved page into R9 (scratch reg)
-LI   R12, >4014
-LDCR R9, 8           ; switch back to caller's page
-```
+The saved raw word is written back. A raw read and a raw write are exact inverses, so no page decoding is needed.
 
-Uses R9 (`REG_SCRATCH`) rather than R1 to avoid clobbering the return value.
+```
+MOV  @off(R9), R8
+LI   R12, >1E00
+SBO  0
+MOV  R8, @>4018
+SBZ  0
+```
 
 ### Inline Switches (within function body)
 
-Before loading a global address on a non-current paged page:
-
-```
-LI   R12, >4014
-LI   R1, $$samsPage_M
-LDCR R1, 8
-LI   R1, globalName  ; actual address load
-```
-
-A `currentMappedPage` field tracks which page is mapped at `0xC000` between accesses, avoiding redundant switches. After switching to page M, a subsequent access to page N triggers another inline switch. Back-to-back accesses to the same page produce one switch total.
+Every access to a global on page 4+ runs the map sequence before its address is loaded. There is no cache of the current page. A switch made on one branch of an `if` does not happen on the other path, so a cached page would be wrong after the join.
 
 ## Heap Handles
 
@@ -110,7 +121,7 @@ $$samsPage_1 = dataBaseSamsPage + 1       // page 1 of data
 ...
 ```
 
-The `$$samsPage_N` symbols are resolved at finalize time via `symbolAddresses`. These are added to the symbol table BEFORE the banks-loop finalize call.
+The `$$samsPage_N` symbols are resolved at finalize time via `symbolAddresses`. They are relative to the program: at run time the process base page (`ProcInfo.base_page`) is added before the page is written, as the FC trampoline and the callback adapter do. These are added to the symbol table BEFORE the banks-loop finalize call.
 
 ### Global/Literal Addresses
 
@@ -126,14 +137,15 @@ address = DATA_BASE_ADDRESS(0xC000) + (flatOffset % DATA_PAGE_SIZE(4096))
 Pages 4+ use modulo-4096 offsets because the data window always starts at `0xC000` regardless of which SAMS page is mapped there.
 
 ### CRU Details
-
 | Register | Address    | Purpose                                                      |
 | -------- | ---------- | ------------------------------------------------------------ |
-| `0x4014` | CRU 0x4014 | 8-bit SAMS page number for the `0xC000-0xCFFF` window        |
-| `0x401C` | CRU 0x401C | 8-bit SAMS page number for the `0xE000-0xEFFF` heap window A |
-| `0x401E` | CRU 0x401E | 8-bit SAMS page number for the `0xF000-0xFFFF` heap window B |
+| `>4014`  | CRU 0x4014 | Code window `0xA000-0xAFFF` (bank switching, not data)       |
+| `>4016`  | CRU 0x4016 | Code window `0xB000-0xBFFF` (bank switching, not data)       |
+| `>4018`  | CRU 0x4018 | Data window `0xC000-0xCFFF`                                  |
+| `>401C`  | CRU 0x401C | Heap window `0xE000-0xEFFF` (FC heap runtime)                |
+| `>401E`  | CRU 0x401E | Heap window `0xF000-0xFFFF` (FC heap runtime)                |
 
-STCR reads the current page from the CRU; LDCR writes a new page.
+The mapper registers are memory-mapped words, so they are read and written with `MOV`, and each access is bracketed by `SBO 0` / `SBZ 0`. A value is a 16-bit word that holds the page byte-swapped (see the map sequence above). Expanse does not use `STCR` or `LDCR` on these registers.
 
 ## Data Section Layout
 
@@ -153,11 +165,12 @@ Data pages are purely metadata in `Tms9900Module.dataPages`. The `ExecutablePack
 
 ## Register Usage
 
-| Register | Role in Data Paging                                        |
-| -------- | ---------------------------------------------------------- |
-| R1       | Page number temp (prologue save/switch, inline switch)     |
-| R9       | Page number temp (epilogue restore — avoids clobbering R1) |
-| R12      | SAMS CRU address (`>4014`) for the `0xC000` window         |
+| Register | Role in Data Paging                                                                 |
+| -------- | ----------------------------------------------------------------------------------- |
+| R1       | Page word; holds the saved raw window word in the prologue                          |
+| R8       | Page symbol during the map sequence; saved window word in the epilogue              |
+| R9       | Frame pointer; the saved window word lives at a frame offset                        |
+| R12      | Mapper CRU base (`>1E00`) and, briefly, the `PROC_INFO_PTR` pointer                 |
 
 ## Key Constants
 
@@ -165,8 +178,8 @@ Data pages are purely metadata in `Tms9900Module.dataPages`. The `ExecutablePack
 private static final int DATA_BASE_ADDRESS = 0xC000;
 private static final int DATA_PAGE_SIZE = 4096;
 private static final int RESIDENT_DATA_PAGE_COUNT = 4;  // pages 0-3
-private static final int SAMS_CRU_GLOBAL_WINDOW = 0x4014;
-private static final int SAMS_CRU_BITS = 8;
+private static final int SAMS_DATA_WINDOW = 0x4018;     // 0xC000 mapper register
+private static final int PROC_INFO_PTR = 0x2006;        // ProcInfo*; base_page at offset 0
 ```
 
 ## Test Coverage
@@ -174,6 +187,6 @@ private static final int SAMS_CRU_BITS = 8;
 - `dataPagesPartitionedCorrectlyForSmallData` — small data produces one page
 - `largeGlobalSpansMultipleDataPages` — 16K+ data produces 5+ pages
 - `globalDataPageIdReflectsOffset` — global on page 4+ gets correct ID
-- `functionUsingPageFourPlusGetsPageSwitchPrologue` — STCR/LDCR in function entry
-- `inlinePageSwitchBetweenPagedGlobals` — inline switches between pages 4 and 6
+- `pagedDataSwitchMapsTheDataWindowWithBasePageAndWordSwap` — the switch targets `>4018`, adds the base page, and byte-swaps the word
+- `examples/paged-data.xfc` (run in JS99'er) — paged data round trips, a branch join reads the right page, and resident data survives paged writes
 - Pipeline tests for large/small data layout

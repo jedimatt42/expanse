@@ -1,0 +1,56 @@
+int test_failures;
+int test_count;
+int top_page;
+
+void check_int(char* title, int expected, int actual) {
+    test_count = test_count + 1;
+    if (expected == actual) { return; }
+    term_puts("T");
+    term_puts(str_from_uint(test_count));
+    term_puts(" ");
+    term_puts(title);
+    term_puts(" FAIL exp=");
+    term_puts(str_from_uint(expected));
+    term_puts(" got=");
+    term_puts(str_from_uint(actual));
+    term_puts("\n");
+    test_failures = test_failures + 1;
+}
+
+void print_summary() {
+    term_puts("\n");
+    term_puts(str_from_uint(test_count));
+    term_puts(" tests, ");
+    term_puts(str_from_uint(test_count - test_failures));
+    term_puts(" passed, ");
+    term_puts(str_from_uint(test_failures));
+    term_puts(" failed\n");
+}
+
+void map_top_page() {
+    sams_map_page(top_page, 0xE000);
+}
+
+int top_page_seen() {
+    return sams_read_page(0xE000);
+}
+
+int main(char* args) {
+    struct SamsInformation info;
+
+    test_failures = 0;
+    test_count = 0;
+
+    sys_sams_info(&info);
+    top_page = info.total_pages - 1;
+
+    map_top_page();
+    check_int("parent maps top page", top_page, top_page_seen());
+
+    exec_cmd("SAMSTEST");
+
+    check_int("top page restored after child", top_page, top_page_seen());
+
+    print_summary();
+    return test_failures;
+}

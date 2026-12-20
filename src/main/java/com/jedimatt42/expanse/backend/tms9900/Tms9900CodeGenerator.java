@@ -79,10 +79,10 @@ public final class Tms9900CodeGenerator {
   private static final int SAMS_CRU_BASE = 0x1E00;
   private static final int SAMS_MAPPER_BOT = 0x4014;
   private static final int SAMS_MAPPER_TOP = 0x4016;
+  private static final int SAMS_DATA_WINDOW = 0x4018;
   private static final int ADAPTER_STUB_SIZE = 128;
   private static final int SAMS_BANK_SIZE = 0x2000;
   private static final int BANK0_TRAMPOLINE_RESERVE = 96;
-  private static final int SAMS_CRU_GLOBAL_WINDOW = 0x4014;
   private static final int SAMS_CRU_BITS = 8;
   private static final int DATA_PAGE_SIZE = 0x1000;
   private static final int RESIDENT_DATA_PAGE_COUNT = 4;
@@ -2372,7 +2372,6 @@ public final class Tms9900CodeGenerator {
     private int calleeSavedDepth14;
     private boolean fcDispatchLoaded;
     private static final int[] REG_ALLOC_POOL = {4, 5, 6, 7, 3};
-    private int currentMappedPage;
 
     private FunctionEmitter(
         FunctionIr function,
@@ -2392,10 +2391,6 @@ public final class Tms9900CodeGenerator {
       this.adapterAddrs = adapterAddrs;
       this.primaryDataPageId = pageInfo.primaryPage();
       this.needsPageSave = pageInfo.needsPageSave();
-      this.currentMappedPage =
-          needsPageSave
-              ? (primaryDataPageId >= RESIDENT_DATA_PAGE_COUNT ? primaryDataPageId : 0)
-              : 0;
 
       this.isLeaf = !containsCalls(function.body());
       this.referencedParams = collectReferencedParams(function.body());
@@ -3375,19 +3370,31 @@ public final class Tms9900CodeGenerator {
       }
       if (pageSaveFrameOffset >= 0) {
         int switchPageId = primaryDataPageId >= RESIDENT_DATA_PAGE_COUNT ? primaryDataPageId : 0;
-        // Read/write SAMS data-window page register via memory-mapped I/O.
-        // Enable SAMS mapper via CRU, then access 16-bit register at 0x4014.
-        // Lower nibble holds the data-window page number; preserve upper 12 bits.
         builder.emit(Asm.li(REG_SAMS, SAMS_CRU_BASE), "sams_cru_base");
         builder.emit(Asm.sbo(0), "enable_sams_mapper");
-        builder.emit(Asm.mov(Asm.absAddr(SAMS_MAPPER_BOT), Asm.r(REG_RESULT)), "save_current_page");
+        builder.emit(
+            Asm.mov(Asm.absAddr(SAMS_DATA_WINDOW), Asm.r(REG_RESULT)), "save_current_page");
         builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.idx(pageSaveFrameOffset, REG_FRAME)), null);
-        builder.emit(Asm.andi(REG_RESULT, 0xFFF0), "clear_lower_nibble");
-        builder.emit(Asm.li(REG_WORK, dataPageSamsSymbol(switchPageId)), "switch_to_primary_page");
-        builder.emit(Asm.soc(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
-        builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.absAddr(SAMS_MAPPER_BOT)), null);
         builder.emit(Asm.sbz(0), "disable_sams_mapper");
+        emitMapDataWindow(dataPageSamsSymbol(switchPageId), "switch_to_primary_page");
       }
+    }
+
+    /**
+     * Maps a data page into the 0xC000 data window. The page symbol is relative to this program, so
+     * the process base page is added first. The word is byte-swapped the way sams_map_page writes
+     * it: the page's low byte goes in the high byte of the word.
+     */
+    private void emitMapDataWindow(String pageSymbol, String comment) {
+      builder.emit(Asm.mov(Asm.absAddr(PROC_INFO_PTR), Asm.r(REG_SAMS)), comment);
+      builder.emit(Asm.mov(Asm.ind(REG_SAMS), Asm.r(REG_RESULT)), null);
+      builder.emit(Asm.li(REG_SCRATCH, pageSymbol), null);
+      builder.emit(Asm.a(Asm.r(REG_SCRATCH), Asm.r(REG_RESULT)), null);
+      builder.emit(Asm.swpb(Asm.r(REG_RESULT)), null);
+      builder.emit(Asm.li(REG_SAMS, SAMS_CRU_BASE), "sams_cru_base");
+      builder.emit(Asm.sbo(0), "enable_sams_mapper");
+      builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.absAddr(SAMS_DATA_WINDOW)), null);
+      builder.emit(Asm.sbz(0), "disable_sams_mapper");
     }
 
     /**
@@ -3461,7 +3468,7 @@ public final class Tms9900CodeGenerator {
             Asm.mov(Asm.idx(pageSaveFrameOffset, REG_FRAME), Asm.r(REG_SCRATCH)), "restore_page");
         builder.emit(Asm.li(REG_SAMS, SAMS_CRU_BASE), "sams_cru_base");
         builder.emit(Asm.sbo(0), "enable_sams_mapper");
-        builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.absAddr(SAMS_MAPPER_BOT)), null);
+        builder.emit(Asm.mov(Asm.r(REG_SCRATCH), Asm.absAddr(SAMS_DATA_WINDOW)), null);
         builder.emit(Asm.sbz(0), "disable_sams_mapper");
       }
       var restoreRegs =
@@ -5814,7 +5821,7 @@ public final class Tms9900CodeGenerator {
       }
       if (reference.kind() == ReferenceKind.GLOBAL) {
         int dataPage = globalDataPage(reference.name());
-        if (dataPage >= RESIDENT_DATA_PAGE_COUNT && dataPage != currentMappedPage) {
+        if (dataPage >= RESIDENT_DATA_PAGE_COUNT) {
           emitAddress(reference);
           builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.r(REG_SCRATCH)), null);
           emitLoadFromAddress(reference.type(), REG_SCRATCH, REG_RESULT);
@@ -5968,18 +5975,8 @@ public final class Tms9900CodeGenerator {
         }
         case GLOBAL -> {
           int dataPage = globalDataPage(reference.name());
-          if (dataPage >= RESIDENT_DATA_PAGE_COUNT && dataPage != currentMappedPage) {
-            builder.emit(Asm.li(REG_SAMS, SAMS_CRU_BASE), "sams_cru_switch");
-            builder.emit(Asm.sbo(0), "enable_sams_mapper");
-            builder.emit(
-                Asm.mov(Asm.absAddr(SAMS_MAPPER_BOT), Asm.r(REG_RESULT)), "read_current_page");
-            builder.emit(Asm.andi(REG_RESULT, 0xFFF0), null);
-            builder.emit(
-                Asm.li(REG_WORK, dataPageSamsSymbol(dataPage)), "switch_to_page_" + dataPage);
-            builder.emit(Asm.soc(Asm.r(REG_WORK), Asm.r(REG_RESULT)), null);
-            builder.emit(Asm.mov(Asm.r(REG_RESULT), Asm.absAddr(SAMS_MAPPER_BOT)), null);
-            builder.emit(Asm.sbz(0), "disable_sams_mapper");
-            currentMappedPage = dataPage;
+          if (dataPage >= RESIDENT_DATA_PAGE_COUNT) {
+            emitMapDataWindow(dataPageSamsSymbol(dataPage), "switch_to_page_" + dataPage);
           }
           builder.emit(Asm.li(REG_RESULT, reference.name()), null);
         }

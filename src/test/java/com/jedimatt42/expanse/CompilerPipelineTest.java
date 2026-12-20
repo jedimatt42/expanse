@@ -164,6 +164,31 @@ class CompilerPipelineTest {
   }
 
   @Test
+  void pagedDataSwitchMapsTheDataWindowWithBasePageAndWordSwap() {
+    String source = "int pad1[4096]; int pad2[4096]; int target; int main() { return target; }";
+    CompilerPipeline.CompilationArtifacts artifacts =
+        new CompilerPipeline().compile("pagedswitch.xfc", source, "PAGEDSW");
+    var mainFunc =
+        artifacts.nativeModule().functions().stream()
+            .filter(f -> f.name().equals("main"))
+            .findFirst()
+            .orElseThrow();
+    var instructions = mainFunc.instructions();
+    assertTrue(
+        instructions.stream().anyMatch(i -> i.operands().contains("@>4018")),
+        "paged data switch uses the 0xC000 data window at >4018");
+    assertTrue(
+        instructions.stream().noneMatch(i -> i.operands().contains("@>4014")),
+        "paged data switch must not replace the 0xA000 code window at >4014");
+    assertTrue(
+        instructions.stream().anyMatch(i -> i.operands().contains("@>2006")),
+        "data page is relative to the process base page in PROC_INFO_PTR");
+    assertTrue(
+        instructions.stream().anyMatch(i -> i.mnemonic().equals("SWPB")),
+        "mapper word is byte-swapped like sams_map_page writes it");
+  }
+
+  @Test
   void smallDataProducesSingleDataPageAndNoPageSwitchStubs() {
     String source = "int x; int main() { return x; }";
     CompilerPipeline.CompilationArtifacts artifacts =

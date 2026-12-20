@@ -3,8 +3,8 @@
 These functions manage the 32K banking registers of a **SAMS** memory
 expansion (Sega Anthropomorphic SAMS compatible, as used by the Force Command
 card). SAMS hardware divides CPU memory into sixteen 4K "slots" (`>0000`
-through `>F000`), each of which can map any of up to 256 4K **pages** (up to
-1 MB of RAM). Force Command uses SAMS to host its own banked code, per-process
+through `>F000`), each of which can map any 4K **page** of installed memory (a 16 MB card
+has 4096 pages). Force Command uses SAMS to host its own banked code, per-process
 memory, and a paging heap.
 
 Two layers are exposed:
@@ -145,7 +145,7 @@ Maps a physical SAMS page into a 4K CPU slot.
 
 | Parameter | Type | Description |
 | --------- | ---- | ----------- |
-| `page` | `int` | Physical page number (0..255; only 8 bits reach the hardware, higher values wrap silently). |
+| `page` | `int` | Physical page number, `0` to `sys_sams_info().total_pages - 1`. Bits the card does not have are dropped; the page is not checked. |
 | `addr` | `int` | Any address in the target 4K block -- only the top four bits matter (`addr >> 12`). `0xE800` behaves as `0xE000`. |
 
 **Returns:** nothing; there is no error path. Any 4K block (`>0000`..`>F000`)
@@ -160,8 +160,6 @@ tables.
   map registers are word-addressed, the write touches the neighboring slot's
   byte too -- map multi-block ranges in **ascending order** so each neighbor is
   rewritten correctly immediately after.
-- Addresses `>A000` and above are recorded in FC's shadow map, visible to
-  `sams_read_page`.
 - The Expanse heap-handle mechanism (`handle` dereference) and FC's banked-call
   trampoline both manipulate `>E000`/`>F000` and `>A000`/`>B000` behind your
   back -- do not `sams_map_page` into those slots while handles are live or
@@ -219,7 +217,7 @@ block's header.
 int sams_read_page(int slot)
 ```
 
-Reads back the page currently mapped into a CPU slot, from FC's shadow map.
+Reads back the page currently mapped into a CPU slot. FC decodes the SAMS mapper register on every call, so the answer reflects the hardware, including mappings made directly by other code.
 
 **Parameters:**
 
@@ -230,11 +228,7 @@ Reads back the page currently mapped into a CPU slot, from FC's shadow map.
 **Returns:** the page id mapped there, or **-1** if `slot` is outside
 `0xA000..0xF000`.
 
-**Important caveat:** the shadow map is only updated by `sams_map_page` itself.
-Mappings performed by the Expanse runtime, FC's bank trampoline, `resetSams`,
-or the heap windowing code bypass the shadow, so the value can be **stale**.
-Use it for save/restore pairs around your own `sams_map_page` calls into
-`>C000`-`>D000`-style data slots, not as ground truth for the whole machine.
+**Details:** the value is read from the hardware on each call, not from a cache, so it stays correct after the Expanse runtime's bank switches, FC's bank trampoline, `resetSams`, or the heap windowing code. Pages above 255 are returned in full on cards that have them.
 
 ## Usage Notes
 
