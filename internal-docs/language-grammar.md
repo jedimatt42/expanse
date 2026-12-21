@@ -543,6 +543,29 @@ primary-expression =
 - `typedef struct { ... } Name;` and `typedef union { ... } Name;` define an anonymous aggregate whose compiler-visible aggregate name is `Name`
 - typedef declarations may reference earlier typedef aliases, such as `typedef Name* NamePtr;`
 
+### Compiler-Provided Constants
+
+The compiler reserves the `XFC_` identifier prefix and provides these constants without declaration:
+
+| Constant | Type | Value |
+| --- | --- | --- |
+| `XFC_VERSION` | `char*` | Compiler version string, e.g. `"1.0.0"` |
+| `XFC_VERSION_MAJOR` | `int` | Compiler major version number |
+| `XFC_VERSION_MINOR` | `int` | Compiler minor version number |
+| `XFC_VERSION_PATCH` | `int` | Compiler patch version number |
+| `XFC_COMPILE_DATE` | `char*` | Source compile date as `"YYYY-MM-DD"` (local time) |
+| `XFC_COMPILE_TIME` | `char*` | Source compile time as `"HH:MM:SS"` (local time) |
+| `XFC_BUILD_DATE` | `char*` | Compiler binary build date as `"YYYY-MM-DD"` |
+| `XFC_FILE` | `char*` | Source file name as passed to the compiler |
+| `XFC_LINE` | `int` | Current source line number |
+| `XFC_FUNCTION` | `char*` | Current function name; valid only inside a function |
+
+- Compile date and time are captured once per compiler invocation using local wall-clock time.
+- Integer constants are usable in constant expressions, enum values, `case` labels, and global initializers.
+- String constants behave like string literals, use the normal literal pool, and allocate no program storage when unused.
+- `XFC_FILE` and `XFC_LINE` resolve at each use; `XFC_FUNCTION` is an error at global scope.
+- `XFC_*` names are reserved and conflict with user globals, functions, enum constants, and locals.
+
 ### Enum Constants
 
 - `enum Name { A, B, C };` defines named integer constants in the global namespace

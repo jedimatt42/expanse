@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.jedimatt42.expanse.backend.tms9900.Tms9900Module;
 import com.jedimatt42.expanse.diagnostic.CompilerDiagnosticException;
+import com.jedimatt42.expanse.sema.XfcConstants;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -538,6 +539,48 @@ class CompilerPipelineTest {
             CompilerDiagnosticException.class,
             () -> new CompilerPipeline().compile("gpu257.xfc", source.toString(), "GPU257"));
     assertTrue(e.getMessage().contains("at most 256 @gpu functions"), e.getMessage());
+  }
+
+  @Test
+  void compilerProvidedStringConstantsEmbedExpectedValues() {
+    XfcConstants.CompileInfo info =
+        new XfcConstants.CompileInfo("1.2.3", 1, 2, 3, "2026-12-21", "09:08:07", "2026-01-02");
+    String source =
+        "char version[6] = XFC_VERSION;\n"
+            + "char compile_date[11] = XFC_COMPILE_DATE;\n"
+            + "char compile_time[9] = XFC_COMPILE_TIME;\n"
+            + "char build_date[11] = XFC_BUILD_DATE;\n"
+            + "char* file_name = XFC_FILE;\n"
+            + "int main() {\n"
+            + "  char* function_name = XFC_FUNCTION;\n"
+            + "  return function_name[0] + file_name[0];\n"
+            + "}\n";
+    Tms9900Module module = new CompilerPipeline().buildNativeModule("tools/demo.xfc", source, info);
+
+    assertEquals("1.2.3", globalText(module, "version"));
+    assertEquals("2026-12-21", globalText(module, "compile_date"));
+    assertEquals("09:08:07", globalText(module, "compile_time"));
+    assertEquals("2026-01-02", globalText(module, "build_date"));
+    assertTrue(
+        module.stringLiterals().stream()
+            .anyMatch(literal -> literal.decoded().equals("tools/demo.xfc")));
+    assertTrue(
+        module.stringLiterals().stream().anyMatch(literal -> literal.decoded().equals("main")));
+  }
+
+  private static String globalText(Tms9900Module module, String name) {
+    Tms9900Module.NativeGlobal global =
+        module.globals().stream()
+            .filter(candidate -> candidate.name().equals(name))
+            .findFirst()
+            .orElseThrow();
+    byte[] data = module.dataBytes();
+    int start = global.storageOffset();
+    int end = start;
+    while (end < start + global.storageSize() && data[end] != 0) {
+      end++;
+    }
+    return new String(data, start, end - start, StandardCharsets.US_ASCII);
   }
 
   private static int wordAt(byte[] bytes, int offset) {

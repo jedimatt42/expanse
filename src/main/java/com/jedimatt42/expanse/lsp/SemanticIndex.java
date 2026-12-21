@@ -33,6 +33,7 @@ import com.jedimatt42.expanse.ast.VariableDeclarationForInitializer;
 import com.jedimatt42.expanse.ast.VariableDeclarationStatement;
 import com.jedimatt42.expanse.ast.WhileStatement;
 import com.jedimatt42.expanse.diagnostic.SourceLocation;
+import com.jedimatt42.expanse.sema.XfcConstants;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -196,7 +197,8 @@ public final class SemanticIndex {
         || name.equals("void")
         || name.equals("double")
         || name.equals("handle")
-        || name.equals("funcptr");
+        || name.equals("funcptr")
+        || XfcConstants.isBuiltinName(name);
   }
 
   public List<Declaration> completionsAt(ExpanseLanguageService.Position position) {

@@ -55,6 +55,7 @@ import com.jedimatt42.expanse.ast.VariableDeclarationForInitializer;
 import com.jedimatt42.expanse.ast.VariableDeclarationStatement;
 import com.jedimatt42.expanse.ast.WhileStatement;
 import com.jedimatt42.expanse.diagnostic.SourceLocation;
+import com.jedimatt42.expanse.sema.XfcConstants;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
@@ -66,6 +67,7 @@ import java.util.Set;
 
 public final class IrLowerer {
   private final ApiRegistry apiRegistry;
+  private final XfcConstants.CompileInfo compileInfo;
   private final Map<String, ModuleIr.IrType> typeAliases = new LinkedHashMap<>();
   private final Map<AggregateKey, ModuleIr.AggregateTypeIr> aggregates = new LinkedHashMap<>();
   private final Map<String, Integer> enumConstants = new LinkedHashMap<>();
@@ -75,9 +77,15 @@ public final class IrLowerer {
 
   private SourceMap sourceMap = SourceMap.empty();
   private List<ModuleIr.LocalIr> currentLocals = new ArrayList<>();
+  private String currentFunctionName;
 
   public IrLowerer(ApiRegistry apiRegistry) {
+    this(apiRegistry, XfcConstants.CompileInfo.now());
+  }
+
+  public IrLowerer(ApiRegistry apiRegistry, XfcConstants.CompileInfo compileInfo) {
     this.apiRegistry = apiRegistry;
+    this.compileInfo = compileInfo;
   }
 
   public ModuleIr lower(TranslationUnit translationUnit) {
@@ -88,6 +96,7 @@ public final class IrLowerer {
     functions.clear();
     scopes.clear();
     sourceMap = translationUnit.sourceMap();
+    currentFunctionName = null;
 
     collectTypeAliases(translationUnit);
     populateBuiltinEnumConstants();
@@ -827,6 +836,7 @@ public final class IrLowerer {
   private void populateBuiltinEnumConstants() {
     enumConstants.putAll(com.jedimatt42.expanse.sema.VocabConstants.getConstants());
     enumConstants.putAll(com.jedimatt42.expanse.sema.KscanConstants.getConstants());
+    enumConstants.putAll(XfcConstants.integerConstants(compileInfo));
   }
 
   private void collectEnumConstants(TranslationUnit translationUnit) {
@@ -855,7 +865,7 @@ public final class IrLowerer {
       return booleanLiteral.value() ? 1 : 0;
     }
     if (expression instanceof IdentifierExpression identifier) {
-      Integer value = enumConstants.get(identifier.name());
+      Integer value = resolveBuiltinIntConstant(identifier);
       if (value != null) {
         return value;
       }
@@ -958,10 +968,13 @@ public final class IrLowerer {
               new ReferenceBinding(ModuleIr.ReferenceKind.PARAMETER, parameter.type()));
     }
 
+    String previousFunctionName = currentFunctionName;
+    currentFunctionName = definition.name();
     ModuleIr.BlockIr body =
         definition.asmText() != null || definition.gpuText() != null
             ? null
             : lowerBlock(definition.body(), false);
+    currentFunctionName = previousFunctionName;
 
     popScope();
     currentLocals = new ArrayList<>();
@@ -1156,9 +1169,13 @@ public final class IrLowerer {
         return new ModuleIr.ReferenceIr(
             identifierExpression.name(), ModuleIr.ReferenceKind.FUNCTION, funcptrType);
       }
-      if (enumConstants.containsKey(identifierExpression.name())) {
-        return new ModuleIr.IntegerLiteralIr(
-            String.valueOf(enumConstants.get(identifierExpression.name())));
+      Integer builtinInt = resolveBuiltinIntConstant(identifierExpression);
+      if (builtinInt != null) {
+        return new ModuleIr.IntegerLiteralIr(String.valueOf(builtinInt));
+      }
+      if (XfcConstants.isStringConstant(identifierExpression.name())) {
+        return new ModuleIr.StringLiteralIr(
+            XfcConstants.toLiteralLexeme(resolveBuiltinStringConstant(identifierExpression)));
       }
       throw new IllegalStateException(
           "Unresolved identifier during IR lowering: " + identifierExpression.name());
@@ -1247,7 +1264,7 @@ public final class IrLowerer {
       return booleanLiteralExpression.value() ? 1 : 0;
     }
     if (expression instanceof IdentifierExpression identifierExpression) {
-      Integer value = enumConstants.get(identifierExpression.name());
+      Integer value = resolveBuiltinIntConstant(identifierExpression);
       if (value != null) {
         return value;
       }
@@ -1301,6 +1318,24 @@ public final class IrLowerer {
     }
     throw new IllegalStateException(
         "unsupported case constant expression " + expression.getClass().getSimpleName());
+  }
+
+  private Integer resolveBuiltinIntConstant(IdentifierExpression identifier) {
+    Integer value = enumConstants.get(identifier.name());
+    if (value != null) {
+      return value;
+    }
+    return XfcConstants.resolveInteger(identifier.name(), compileInfo, locationOf(identifier));
+  }
+
+  private String resolveBuiltinStringConstant(IdentifierExpression identifier) {
+    String value =
+        XfcConstants.resolveString(
+            identifier.name(), compileInfo, locationOf(identifier), currentFunctionName);
+    if (value == null) {
+      throw new IllegalStateException("Unresolved built-in string constant: " + identifier.name());
+    }
+    return value;
   }
 
   private int parseIntegerLiteral(String lexeme) {

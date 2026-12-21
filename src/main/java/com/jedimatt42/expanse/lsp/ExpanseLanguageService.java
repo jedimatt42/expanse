@@ -19,6 +19,7 @@ import com.jedimatt42.expanse.sema.KscanConstants;
 import com.jedimatt42.expanse.sema.SemanticAnalyzer;
 import com.jedimatt42.expanse.sema.SemanticException;
 import com.jedimatt42.expanse.sema.VocabConstants;
+import com.jedimatt42.expanse.sema.XfcConstants;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -150,6 +151,45 @@ public final class ExpanseLanguageService {
       addConstant(
           completionMap, hoverMap, entry.getKey(), entry.getValue(), "speech vocabulary constant");
     }
+    XfcConstants.CompileInfo compileInfo = XfcConstants.CompileInfo.now();
+    for (Map.Entry<String, Integer> entry : XfcConstants.integerConstants(compileInfo).entrySet()) {
+      addConstant(
+          completionMap, hoverMap, entry.getKey(), entry.getValue(), "Expanse compiler constant");
+    }
+    addTextConstant(
+        completionMap,
+        hoverMap,
+        XfcConstants.CONST_VERSION,
+        "char*",
+        "compiler version string (\"" + compileInfo.version() + "\")");
+    addTextConstant(
+        completionMap,
+        hoverMap,
+        XfcConstants.CONST_COMPILE_DATE,
+        "char*",
+        "compile date (\"YYYY-MM-DD\", local time)");
+    addTextConstant(
+        completionMap,
+        hoverMap,
+        XfcConstants.CONST_COMPILE_TIME,
+        "char*",
+        "compile time (\"HH:MM:SS\", local time)");
+    addTextConstant(
+        completionMap,
+        hoverMap,
+        XfcConstants.CONST_BUILD_DATE,
+        "char*",
+        "compiler build date (\"YYYY-MM-DD\")");
+    addTextConstant(
+        completionMap, hoverMap, XfcConstants.CONST_FILE, "char*", "current source file name");
+    addTextConstant(
+        completionMap, hoverMap, XfcConstants.CONST_LINE, "int", "current source line number");
+    addTextConstant(
+        completionMap,
+        hoverMap,
+        XfcConstants.CONST_FUNCTION,
+        "char*",
+        "current function name (valid only inside a function)");
 
     staticCompletions =
         completionMap.values().stream()
@@ -340,6 +380,17 @@ public final class ExpanseLanguageService {
     String valueText = String.format("%s = %d (0x%04X)", detail, value, value & 0xFFFF);
     completions.putIfAbsent(name, new CompletionItem(name, COMPLETION_CONSTANT, valueText, name));
     hovers.putIfAbsent(name, valueText);
+  }
+
+  private static void addTextConstant(
+      Map<String, CompletionItem> completions,
+      Map<String, String> hovers,
+      String name,
+      String type,
+      String detail) {
+    String description = type + " " + name + " — " + detail;
+    completions.putIfAbsent(name, new CompletionItem(name, COMPLETION_CONSTANT, description, name));
+    hovers.putIfAbsent(name, description);
   }
 
   private static Diagnostic toDiagnostic(SourceLocation location, String message, String text) {

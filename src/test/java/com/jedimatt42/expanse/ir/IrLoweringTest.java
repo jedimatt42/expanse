@@ -12,6 +12,7 @@ import com.jedimatt42.expanse.lexer.Lexer;
 import com.jedimatt42.expanse.lexer.SourceFile;
 import com.jedimatt42.expanse.parser.Parser;
 import com.jedimatt42.expanse.sema.SemanticAnalyzer;
+import com.jedimatt42.expanse.sema.XfcConstants;
 import org.junit.jupiter.api.Test;
 
 class IrLoweringTest {
@@ -246,6 +247,93 @@ class IrLoweringTest {
     assertEquals(0, caseRed.value());
     ModuleIr.CaseIr caseGreen = assertInstanceOf(ModuleIr.CaseIr.class, body.statements().get(1));
     assertEquals(1, caseGreen.value());
+  }
+
+  @Test
+  void lowersCompilerProvidedConstantsToLiterals() {
+    XfcConstants.CompileInfo info =
+        new XfcConstants.CompileInfo("1.2.3", 1, 2, 3, "2026-12-21", "09:08:07", "2026-01-02");
+    String source =
+        "char version[6] = XFC_VERSION;\n"
+            + "int major = XFC_VERSION_MAJOR;\n"
+            + "int build_line = XFC_LINE;\n"
+            + "int main() {\n"
+            + "  char* file_name = XFC_FILE;\n"
+            + "  char* function_name = XFC_FUNCTION;\n"
+            + "  char* compile_date = XFC_COMPILE_DATE;\n"
+            + "  char* compile_time = XFC_COMPILE_TIME;\n"
+            + "  char* build_date = XFC_BUILD_DATE;\n"
+            + "  int line = XFC_LINE;\n"
+            + "  return line;\n"
+            + "}\n";
+    TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.xfc", source)));
+    ModuleIr module = analyzer.analyze(unit, info);
+
+    assertEquals(3, module.globals().size());
+    assertEquals("\"1.2.3\"", stringInitializer(module.globals().get(0).initializer()));
+    assertEquals("1", integerInitializer(module.globals().get(1).initializer()));
+    assertEquals("3", integerInitializer(module.globals().get(2).initializer()));
+
+    ModuleIr.FunctionIr main = module.functions().get(0);
+    ModuleIr.BlockIr body = main.body();
+    assertEquals("\"sample.xfc\"", localInitializer(body, 0));
+    assertEquals("\"main\"", localInitializer(body, 1));
+    assertEquals("\"2026-12-21\"", localInitializer(body, 2));
+    assertEquals("\"09:08:07\"", localInitializer(body, 3));
+    assertEquals("\"2026-01-02\"", localInitializer(body, 4));
+    assertEquals("10", localInitializer(body, 5));
+  }
+
+  @Test
+  void lowersCompilerLineConstantInCaseLabel() {
+    XfcConstants.CompileInfo info =
+        new XfcConstants.CompileInfo("1.2.3", 1, 2, 3, "2026-12-21", "09:08:07", "2026-01-02");
+    String source =
+        "int main() {\n"
+            + "  int x = 0;\n"
+            + "  switch (x) { case XFC_LINE: return 1; default: return 0; }\n"
+            + "}\n";
+    TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.xfc", source)));
+    ModuleIr module = analyzer.analyze(unit, info);
+
+    ModuleIr.FunctionIr main = module.functions().get(0);
+    ModuleIr.SwitchIr switchIr =
+        assertInstanceOf(ModuleIr.SwitchIr.class, main.body().statements().get(1));
+    ModuleIr.BlockIr switchBody = assertInstanceOf(ModuleIr.BlockIr.class, switchIr.body());
+    ModuleIr.CaseIr caseIr =
+        assertInstanceOf(ModuleIr.CaseIr.class, switchBody.statements().get(0));
+    assertEquals(3, caseIr.value());
+  }
+
+  private String stringInitializer(ModuleIr.InitializerIr initializer) {
+    ModuleIr.ExpressionInitializerIr expressionInitializer =
+        assertInstanceOf(ModuleIr.ExpressionInitializerIr.class, initializer);
+    ModuleIr.StringLiteralIr literal =
+        assertInstanceOf(ModuleIr.StringLiteralIr.class, expressionInitializer.expression());
+    return literal.lexeme();
+  }
+
+  private String integerInitializer(ModuleIr.InitializerIr initializer) {
+    ModuleIr.ExpressionInitializerIr expressionInitializer =
+        assertInstanceOf(ModuleIr.ExpressionInitializerIr.class, initializer);
+    ModuleIr.IntegerLiteralIr literal =
+        assertInstanceOf(ModuleIr.IntegerLiteralIr.class, expressionInitializer.expression());
+    return literal.lexeme();
+  }
+
+  private String localInitializer(ModuleIr.BlockIr body, int statementIndex) {
+    ModuleIr.VariableDeclarationStatementIr declaration =
+        assertInstanceOf(
+            ModuleIr.VariableDeclarationStatementIr.class, body.statements().get(statementIndex));
+    ModuleIr.InitializerIr initializer = declaration.declarations().get(0).initializer();
+    ModuleIr.ExpressionInitializerIr expressionInitializer =
+        assertInstanceOf(ModuleIr.ExpressionInitializerIr.class, initializer);
+    if (expressionInitializer.expression() instanceof ModuleIr.IntegerLiteralIr integerLiteral) {
+      return integerLiteral.lexeme();
+    }
+    ModuleIr.StringLiteralIr literal =
+        assertInstanceOf(ModuleIr.StringLiteralIr.class, expressionInitializer.expression());
+    return literal.lexeme();
   }
 
   private ModuleIr analyze(String source) {

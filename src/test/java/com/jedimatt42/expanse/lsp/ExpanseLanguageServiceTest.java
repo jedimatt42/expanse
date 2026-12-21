@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.jedimatt42.expanse.sema.XfcConstants;
 import org.junit.jupiter.api.Test;
 
 class ExpanseLanguageServiceTest {
@@ -342,6 +343,30 @@ class ExpanseLanguageServiceTest {
         "@asm int add(int a, int b) { A R2, R1\n B *R11 }\nint main(char* args) { add(1, 2); return 0; }\n";
     var diagnostics = languageService.diagnostics("file:///good.xfc", source);
     assertTrue(diagnostics.isEmpty(), "valid @asm should produce no diagnostics: " + diagnostics);
+  }
+
+  @Test
+  void compilerProvidedConstantsAreCompletedAndAccepted() {
+    var labels =
+        languageService.completions().stream()
+            .map(ExpanseLanguageService.CompletionItem::label)
+            .toList();
+    assertTrue(labels.containsAll(XfcConstants.ALL_NAMES));
+
+    String source =
+        "int main() {\n"
+            + "    char* version = XFC_VERSION;\n"
+            + "    char* file = XFC_FILE;\n"
+            + "    char* function = XFC_FUNCTION;\n"
+            + "    return XFC_LINE + XFC_VERSION_MAJOR;\n"
+            + "}\n";
+    var diagnostics = languageService.diagnostics("file:///constants.xfc", source);
+    assertTrue(diagnostics.isEmpty(), "valid constants should produce no diagnostics");
+
+    String versionLine = source.split("\n")[1];
+    var hover = languageService.hover(source, 1, versionLine.indexOf("XFC_VERSION") + 2);
+    assertTrue(hover.isPresent());
+    assertTrue(hover.get().contents().contains("XFC_VERSION"));
   }
 
   @Test

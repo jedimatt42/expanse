@@ -59,6 +59,29 @@ switch  case  default
 true  false  pattern
 ```
 
+## Compiler-Provided Constants
+
+The compiler reserves the `XFC_` prefix and provides these constants without declaration:
+
+| Constant | Type | Value |
+| --- | --- | --- |
+| `XFC_VERSION` | `char*` | Compiler version string, e.g. `"1.0.0"` |
+| `XFC_VERSION_MAJOR` | `int` | Compiler major version number |
+| `XFC_VERSION_MINOR` | `int` | Compiler minor version number |
+| `XFC_VERSION_PATCH` | `int` | Compiler patch version number |
+| `XFC_COMPILE_DATE` | `char*` | Source compile date as `"YYYY-MM-DD"` (local time) |
+| `XFC_COMPILE_TIME` | `char*` | Source compile time as `"HH:MM:SS"` (local time) |
+| `XFC_BUILD_DATE` | `char*` | Compiler binary build date as `"YYYY-MM-DD"` |
+| `XFC_FILE` | `char*` | Source file name as passed to the compiler |
+| `XFC_LINE` | `int` | Current source line number |
+| `XFC_FUNCTION` | `char*` | Current function name; valid only inside a function |
+
+Compile date and time are captured once per compiler invocation using local wall-clock
+time. Integer constants work in constant expressions, enum values, `case` labels, and
+global initializers. String constants behave like string literals and allocate no
+program storage when unused. `XFC_*` names are reserved and conflict with user
+declarations.
+
 ## Type System
 
 ### Primitive Types

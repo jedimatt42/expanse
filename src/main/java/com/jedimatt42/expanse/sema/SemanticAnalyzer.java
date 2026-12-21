@@ -78,11 +78,17 @@ public final class SemanticAnalyzer {
   private final Deque<Object> contextNodes = new ArrayDeque<>();
 
   private SourceMap sourceMap = SourceMap.empty();
+  private XfcConstants.CompileInfo compileInfo = XfcConstants.CompileInfo.now();
   private FunctionSymbol currentFunction;
   private int breakDepth;
   private int loopDepth;
 
   public ModuleIr analyze(TranslationUnit translationUnit) {
+    return analyze(translationUnit, XfcConstants.CompileInfo.now());
+  }
+
+  public ModuleIr analyze(TranslationUnit translationUnit, XfcConstants.CompileInfo compileInfo) {
+    this.compileInfo = compileInfo;
     aggregates.clear();
     typeAliases.clear();
     enumConstants.clear();
@@ -110,7 +116,7 @@ public final class SemanticAnalyzer {
       analyzeExternalDeclaration(declaration);
     }
 
-    return new IrLowerer(apiRegistry).lower(translationUnit);
+    return new IrLowerer(apiRegistry, compileInfo).lower(translationUnit);
   }
 
   private void declareFcApiAggregates() {
@@ -653,6 +659,9 @@ public final class SemanticAnalyzer {
       }
       enumConstants.put(name, entry.getValue());
     }
+    for (Map.Entry<String, Integer> entry : XfcConstants.integerConstants(compileInfo).entrySet()) {
+      enumConstants.put(entry.getKey(), entry.getValue());
+    }
   }
 
   private void collectEnumConstants(TranslationUnit translationUnit) {
@@ -671,6 +680,9 @@ public final class SemanticAnalyzer {
     int nextValue = 0;
     for (EnumConstant constant : enumDefinition.constants()) {
       String name = constant.name();
+      if (XfcConstants.isBuiltinName(name)) {
+        throw error("enum constant '" + name + "' conflicts with built-in constant '" + name + "'");
+      }
       if (enumConstants.containsKey(name)) {
         throw error("enum constant '" + name + "' is defined more than once");
       }
@@ -736,6 +748,10 @@ public final class SemanticAnalyzer {
         || expression instanceof BooleanLiteralExpression) {
       return true;
     }
+    if (expression instanceof IdentifierExpression identifier) {
+      return enumConstants.containsKey(identifier.name())
+          || XfcConstants.isIntegerConstant(identifier.name());
+    }
     if (expression instanceof CastExpression cast) {
       return isConstantExpression(cast.expression());
     }
@@ -763,6 +779,13 @@ public final class SemanticAnalyzer {
     }
     if (expression instanceof BooleanLiteralExpression booleanLiteral) {
       return booleanLiteral.value() ? 1 : 0;
+    }
+    if (expression instanceof IdentifierExpression identifier) {
+      Integer value = resolveBuiltinIntConstant(identifier);
+      if (value != null) {
+        return value;
+      }
+      throw error("unsupported expression in enum constant");
     }
     if (expression instanceof CastExpression cast) {
       return evaluateConstantInt(cast.expression());
@@ -1219,7 +1242,7 @@ public final class SemanticAnalyzer {
       return booleanLiteralExpression.value() ? 1 : 0;
     }
     if (expression instanceof IdentifierExpression identifierExpression) {
-      Integer value = enumConstants.get(identifierExpression.name());
+      Integer value = resolveBuiltinIntConstant(identifierExpression);
       if (value != null) {
         return value;
       }
@@ -1358,11 +1381,14 @@ public final class SemanticAnalyzer {
 
   private void validateGlobalExpressionInitializer(SemanticType targetType, Expression expression) {
     if (targetType.isArray()) {
-      if (isCharArray(targetType) && expression instanceof StringLiteralExpression stringLiteral) {
-        if (decodedStringLength(stringLiteral.lexeme()) > typeStorageSize(targetType)) {
-          throw error("string initializer is too large for array");
+      if (isCharArray(targetType)) {
+        String literalLexeme = stringInitializerLexeme(expression);
+        if (literalLexeme != null) {
+          if (decodedStringLength(literalLexeme) > typeStorageSize(targetType)) {
+            throw error("string initializer is too large for array");
+          }
+          return;
         }
-        return;
       }
       throw error("array initializer requires a brace list or string literal");
     }
@@ -1383,7 +1409,9 @@ public final class SemanticAnalyzer {
       return true;
     }
     if (expression instanceof IdentifierExpression identifierExpression) {
-      if (enumConstants.containsKey(identifierExpression.name())) {
+      if (enumConstants.containsKey(identifierExpression.name())
+          || XfcConstants.isIntegerConstant(identifierExpression.name())
+          || XfcConstants.isStringConstant(identifierExpression.name())) {
         return true;
       }
       VariableSymbol variable = globals.get(identifierExpression.name());
@@ -1418,6 +1446,44 @@ public final class SemanticAnalyzer {
         && type.isArray();
   }
 
+  private String stringInitializerLexeme(Expression expression) {
+    if (expression instanceof StringLiteralExpression stringLiteral) {
+      return stringLiteral.lexeme();
+    }
+    if (expression instanceof IdentifierExpression identifier
+        && XfcConstants.isStringConstant(identifier.name())) {
+      return XfcConstants.toLiteralLexeme(resolveBuiltinStringConstant(identifier));
+    }
+    return null;
+  }
+
+  private Integer resolveBuiltinIntConstant(IdentifierExpression identifier) {
+    Integer value = enumConstants.get(identifier.name());
+    if (value != null) {
+      return value;
+    }
+    return XfcConstants.resolveInteger(
+        identifier.name(), compileInfo, sourceMap.location(identifier));
+  }
+
+  private String resolveBuiltinStringConstant(IdentifierExpression identifier) {
+    SourceLocation location = sourceMap.location(identifier);
+    if (XfcConstants.CONST_FUNCTION.equals(identifier.name()) && currentFunction == null) {
+      throw new SemanticException(location, "XFC_FUNCTION is only valid inside a function");
+    }
+    String value =
+        XfcConstants.resolveString(
+            identifier.name(),
+            compileInfo,
+            location,
+            currentFunction == null ? null : currentFunction.name());
+    if (value == null) {
+      throw new SemanticException(
+          location, "cannot resolve built-in constant '" + identifier.name() + "'");
+    }
+    return value;
+  }
+
   private int decodedStringLength(String lexeme) {
     int length = 0;
     for (int i = 1; i < lexeme.length() - 1; i++) {
@@ -1448,8 +1514,13 @@ public final class SemanticAnalyzer {
         return ExpressionInfo.forFunction(function.type());
       }
 
-      if (enumConstants.containsKey(identifierExpression.name())) {
+      if (resolveBuiltinIntConstant(identifierExpression) != null) {
         return ExpressionInfo.value(SemanticType.scalar("int"));
+      }
+
+      if (XfcConstants.isStringConstant(identifierExpression.name())) {
+        resolveBuiltinStringConstant(identifierExpression);
+        return ExpressionInfo.value(new SemanticType("char", null, 1, List.of(), null));
       }
 
       throw error("undefined identifier '" + identifierExpression.name() + "'");
@@ -1840,7 +1911,7 @@ public final class SemanticAnalyzer {
       return booleanLiteral.value() ? 1 : 0;
     }
     if (expr instanceof IdentifierExpression identifier) {
-      Integer value = enumConstants.get(identifier.name());
+      Integer value = resolveBuiltinIntConstant(identifier);
       if (value != null) {
         return value;
       }
@@ -1920,6 +1991,9 @@ public final class SemanticAnalyzer {
   }
 
   private void declareFunction(String name, FunctionType type, boolean definition) {
+    if (XfcConstants.isBuiltinName(name)) {
+      throw error("function '" + name + "' conflicts with built-in constant '" + name + "'");
+    }
     if (globals.containsKey(name)) {
       throw error("top-level name '" + name + "' is already used by a variable");
     }
@@ -1944,6 +2018,9 @@ public final class SemanticAnalyzer {
   }
 
   private void declareGlobal(String name, SemanticType type) {
+    if (XfcConstants.isBuiltinName(name)) {
+      throw error("global variable '" + name + "' conflicts with built-in constant '" + name + "'");
+    }
     if (functions.containsKey(name)) {
       throw error("top-level name '" + name + "' is already used by a function");
     }
@@ -1956,6 +2033,9 @@ public final class SemanticAnalyzer {
   }
 
   private void declareLocal(String name, SemanticType type, boolean patternInitialized) {
+    if (XfcConstants.isBuiltinName(name)) {
+      throw error("local variable '" + name + "' conflicts with built-in constant '" + name + "'");
+    }
     Map<String, VariableSymbol> scope = scopes.peek();
     if (scope.putIfAbsent(name, new VariableSymbol(name, type, patternInitialized)) != null) {
       throw error("local variable '" + name + "' is declared more than once in the same scope");

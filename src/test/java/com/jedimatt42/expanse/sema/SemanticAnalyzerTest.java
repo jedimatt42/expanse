@@ -761,6 +761,91 @@ class SemanticAnalyzerTest {
     assertEquals(true, module.functionNames().contains("gpu_spin"));
   }
 
+  @Test
+  void acceptsCompilerProvidedConstants() {
+    XfcConstants.CompileInfo info =
+        new XfcConstants.CompileInfo("1.2.3", 1, 2, 3, "2026-12-21", "09:08:07", "2026-01-02");
+    String source =
+        "char version[6] = XFC_VERSION;\n"
+            + "int major = XFC_VERSION_MAJOR;\n"
+            + "int source_line = XFC_LINE;\n"
+            + "char* file_name = XFC_FILE;\n"
+            + "enum Build { LINE = XFC_LINE, MAJOR = XFC_VERSION_MAJOR };\n"
+            + "int main() {\n"
+            + "  char* function_name = XFC_FUNCTION;\n"
+            + "  char* compile_date = XFC_COMPILE_DATE;\n"
+            + "  char* compile_time = XFC_COMPILE_TIME;\n"
+            + "  char* build_date = XFC_BUILD_DATE;\n"
+            + "  int line = XFC_LINE;\n"
+            + "  switch (line) { case XFC_LINE: return MAJOR; default: return 0; }\n"
+            + "}\n";
+    TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.xfc", source)));
+    ModuleIr module = analyzer.analyze(unit, info);
+    assertEquals(true, module.functionNames().contains("main"));
+  }
+
+  @Test
+  void rejectsFunctionConstantAtGlobalScope() {
+    XfcConstants.CompileInfo info =
+        new XfcConstants.CompileInfo("1.2.3", 1, 2, 3, "2026-12-21", "09:08:07", "2026-01-02");
+    TranslationUnit unit =
+        parser.parse(
+            lexer.tokenize(
+                new SourceFile(
+                    "sample.xfc",
+                    "char* function_name = XFC_FUNCTION;\nint main() { return 0; }\n")));
+    SemanticException exception =
+        assertThrows(SemanticException.class, () -> analyzer.analyze(unit, info));
+    assertEquals("XFC_FUNCTION is only valid inside a function", exception.getMessage());
+  }
+
+  @Test
+  void rejectsReservedXfcNamesForUserDeclarations() {
+    SemanticException globalException =
+        assertThrows(
+            SemanticException.class, () -> analyze("int XFC_VERSION;\nint main() { return 0; }\n"));
+    assertEquals(
+        "global variable 'XFC_VERSION' conflicts with built-in constant 'XFC_VERSION'",
+        globalException.getMessage());
+
+    SemanticException functionException =
+        assertThrows(
+            SemanticException.class,
+            () -> analyze("int XFC_FILE() { return 0; }\nint main() { return 0; }\n"));
+    assertEquals(
+        "function 'XFC_FILE' conflicts with built-in constant 'XFC_FILE'",
+        functionException.getMessage());
+
+    SemanticException localException =
+        assertThrows(
+            SemanticException.class, () -> analyze("int main() { int XFC_LINE; return 0; }\n"));
+    assertEquals(
+        "local variable 'XFC_LINE' conflicts with built-in constant 'XFC_LINE'",
+        localException.getMessage());
+
+    SemanticException enumException =
+        assertThrows(
+            SemanticException.class,
+            () -> analyze("enum E { XFC_FUNCTION };\nint main() { return 0; }\n"));
+    assertEquals(
+        "enum constant 'XFC_FUNCTION' conflicts with built-in constant 'XFC_FUNCTION'",
+        enumException.getMessage());
+  }
+
+  @Test
+  void rejectsTooLongCharArrayInitializedFromCompilerStringConstant() {
+    XfcConstants.CompileInfo info =
+        new XfcConstants.CompileInfo("1.2.3", 1, 2, 3, "2026-12-21", "09:08:07", "2026-01-02");
+    TranslationUnit unit =
+        parser.parse(
+            lexer.tokenize(
+                new SourceFile(
+                    "sample.xfc", "char version[3] = XFC_VERSION;\nint main() { return 0; }\n")));
+    SemanticException exception =
+        assertThrows(SemanticException.class, () -> analyzer.analyze(unit, info));
+    assertEquals("string initializer is too large for array", exception.getMessage());
+  }
+
   private ModuleIr analyze(String source) {
     TranslationUnit unit = parser.parse(lexer.tokenize(new SourceFile("sample.xfc", source)));
     return analyzer.analyze(unit);

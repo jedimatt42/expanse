@@ -3,6 +3,8 @@ package com.jedimatt42.expanse.backend.tms9900;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import com.jedimatt42.expanse.CompilerPipeline;
+import com.jedimatt42.expanse.lexer.SourceFile;
+import com.jedimatt42.expanse.sema.XfcConstants;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +14,21 @@ class Tms9900ExecutionTest {
 
   private Tms9900Simulator load(String source) {
     return new Tms9900Simulator(pipeline.buildNativeModule("exec.xfc", source));
+  }
+
+  @Test
+  void compilerProvidedLineAndVersionConstantsRun() {
+    XfcConstants.CompileInfo info =
+        new XfcConstants.CompileInfo("2.3.4", 2, 3, 4, "2026-12-21", "09:08:07", "2026-01-02");
+    String source =
+        "int main() {\n"
+            + "  return XFC_LINE * 1000 + XFC_VERSION_MAJOR * 100"
+            + " + XFC_VERSION_MINOR * 10 + XFC_VERSION_PATCH;\n"
+            + "}\n";
+    Tms9900Module module =
+        pipeline.buildNativeModule(List.of(new SourceFile("exec.xfc", source)), info);
+    Tms9900Simulator sim = new Tms9900Simulator(module);
+    assertEquals(2000 + 234, sim.call("main"));
   }
 
   @Test

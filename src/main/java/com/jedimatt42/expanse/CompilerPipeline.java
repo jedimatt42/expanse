@@ -13,6 +13,7 @@ import com.jedimatt42.expanse.pack.ExecutablePacker;
 import com.jedimatt42.expanse.parser.Parser;
 import com.jedimatt42.expanse.sema.BuiltinEnumDefinitions;
 import com.jedimatt42.expanse.sema.SemanticAnalyzer;
+import com.jedimatt42.expanse.sema.XfcConstants;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -27,7 +28,17 @@ public final class CompilerPipeline {
     return buildNativeModule(List.of(new SourceFile(sourceName, sourceText)));
   }
 
+  public Tms9900Module buildNativeModule(
+      String sourceName, String sourceText, XfcConstants.CompileInfo compileInfo) {
+    return buildNativeModule(List.of(new SourceFile(sourceName, sourceText)), compileInfo);
+  }
+
   public Tms9900Module buildNativeModule(List<SourceFile> sources) {
+    return buildNativeModule(sources, XfcConstants.CompileInfo.now());
+  }
+
+  public Tms9900Module buildNativeModule(
+      List<SourceFile> sources, XfcConstants.CompileInfo compileInfo) {
     List<Token> allTokens = new ArrayList<>();
     for (int i = 0; i < sources.size(); i++) {
       List<Token> fileTokens = lexer.tokenize(sources.get(i));
@@ -37,7 +48,7 @@ public final class CompilerPipeline {
       allTokens.addAll(fileTokens);
     }
     TranslationUnit translationUnit = BuiltinEnumDefinitions.injectInto(parser.parse(allTokens));
-    ModuleIr moduleIr = semanticAnalyzer.analyze(translationUnit);
+    ModuleIr moduleIr = semanticAnalyzer.analyze(translationUnit, compileInfo);
     ModuleIr ir = ConstantFolder.fold(moduleIr);
     for (int i = 0; i < 2; i++) {
       ir = ConstantFolder.propagateConstants(ir);
