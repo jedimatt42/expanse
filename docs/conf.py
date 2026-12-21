@@ -1,6 +1,6 @@
 project = 'Expanse for ForceCommand'
-version = '0.1.0'
-release = '0.1.0-SNAPSHOT'
+version = '1.0.0'
+release = '1.0.0'
 extensions = ['myst_parser']
 myst_heading_anchors = 4
 source_suffix = {

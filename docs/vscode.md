@@ -41,7 +41,7 @@ This mode speaks LSP over stdio. It does not compile binaries, does not write du
 From a local checkout, install the extension by copying it into your VS Code extensions directory:
 
 ```sh
-cp -r editors/vscode ~/.vscode/extensions/jedimatt42.expanse-language-0.1.0
+cp -r editors/vscode ~/.vscode/extensions/jedimatt42.expanse-language-1.0.0
 ```
 
 Or package and install a VSIX:
@@ -50,7 +50,7 @@ Or package and install a VSIX:
 npm install -g @vscode/vsce
 cd editors/vscode
 vsce package
-code --install-extension expanse-language-0.1.0.vsix
+code --install-extension expanse-language-1.0.0.vsix
 ```
 
 Restart VS Code after installing or updating the extension.

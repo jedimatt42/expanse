@@ -91,7 +91,7 @@ Force Command prompt.
 ## CLI Reference
 
 ```
-expanse <source.xfc> --output <file> [--raw] [--dump <dumpfile>] [--not-screen-safe]
+expanse <source.xfc> ... --output <file> [--raw] [--dump <dumpfile>] [--not-screen-safe]
 expanse --lsp
 ```
 
@@ -100,3 +100,6 @@ expanse --lsp
 - `--dump <dumpfile>`: Write disassembly dump to file.
 - `--not-screen-safe`: Mark the program as not screen-safe (default is screen-safe).
 - `--lsp`: Run as a Language Server Protocol server over stdio.
+
+You may pass multple source files to one compile command and all files will be compiled
+together into one executable. 

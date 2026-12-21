@@ -372,6 +372,26 @@ class SemanticAnalyzerTest {
   }
 
   @Test
+  void rejectsSizeofInEnumConstantValues() {
+    SemanticException exception =
+        assertThrows(
+            SemanticException.class,
+            () -> analyze("enum Sizes { A = sizeof(int), B }; int main() { return 0; }"));
+
+    assertEquals("enum constant 'A' may not use sizeof", exception.getMessage());
+  }
+
+  @Test
+  void rejectsNestedSizeofInEnumConstantValues() {
+    SemanticException exception =
+        assertThrows(
+            SemanticException.class,
+            () -> analyze("enum Sizes { A = 1 + sizeof(int) }; int main() { return 0; }"));
+
+    assertEquals("enum constant 'A' may not use sizeof", exception.getMessage());
+  }
+
+  @Test
   void rejectsDuplicateEnumConstantNames() {
     SemanticException exception =
         assertThrows(

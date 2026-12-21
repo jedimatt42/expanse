@@ -312,7 +312,8 @@ int a = sizeof(int[10]);   // → 20
 ```
 
 `sizeof` evaluates the type at compile time and is usable in constant
-expressions (enum values, `case` labels, global initializers).
+expressions (`case` labels, global initializers), but not in enum constant
+values.
 
 ## Cast Expressions
 

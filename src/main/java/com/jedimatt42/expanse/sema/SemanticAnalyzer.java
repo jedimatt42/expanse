@@ -681,6 +681,9 @@ public final class SemanticAnalyzer {
         throw error("enum constant '" + name + "' conflicts with function '" + name + "'");
       }
       if (constant.value() != null) {
+        if (containsSizeofExpression(constant.value())) {
+          throw error("enum constant '" + name + "' may not use sizeof");
+        }
         if (!isConstantExpression(constant.value())) {
           throw error("enum constant '" + name + "' must have a constant expression value");
         }
@@ -691,13 +694,46 @@ public final class SemanticAnalyzer {
     }
   }
 
+  private boolean containsSizeofExpression(Expression expression) {
+    if (expression instanceof SizeofExpression) {
+      return true;
+    }
+    if (expression instanceof UnaryExpression unary) {
+      return containsSizeofExpression(unary.operand());
+    }
+    if (expression instanceof BinaryExpression binary) {
+      return containsSizeofExpression(binary.left()) || containsSizeofExpression(binary.right());
+    }
+    if (expression instanceof AssignmentExpression assignment) {
+      return containsSizeofExpression(assignment.target())
+          || containsSizeofExpression(assignment.value());
+    }
+    if (expression instanceof CallExpression call) {
+      return containsSizeofExpression(call.callee())
+          || call.arguments().stream().anyMatch(this::containsSizeofExpression);
+    }
+    if (expression instanceof IndexExpression index) {
+      return containsSizeofExpression(index.target()) || containsSizeofExpression(index.index());
+    }
+    if (expression instanceof MemberAccessExpression member) {
+      return containsSizeofExpression(member.target());
+    }
+    if (expression instanceof CommaExpression comma) {
+      return comma.expressions().stream().anyMatch(this::containsSizeofExpression);
+    }
+    if (expression instanceof CastExpression cast) {
+      return containsSizeofExpression(cast.expression());
+    }
+    if (expression instanceof PostfixExpression postfix) {
+      return containsSizeofExpression(postfix.operand());
+    }
+    return false;
+  }
+
   private boolean isConstantExpression(Expression expression) {
     if (expression instanceof IntegerLiteralExpression
         || expression instanceof CharacterLiteralExpression
         || expression instanceof BooleanLiteralExpression) {
-      return true;
-    }
-    if (expression instanceof SizeofExpression) {
       return true;
     }
     if (expression instanceof CastExpression cast) {
@@ -727,10 +763,6 @@ public final class SemanticAnalyzer {
     }
     if (expression instanceof BooleanLiteralExpression booleanLiteral) {
       return booleanLiteral.value() ? 1 : 0;
-    }
-    if (expression instanceof SizeofExpression sizeofExpression) {
-      SemanticType type = resolveTypeName(sizeofExpression.typeName(), new HashSet<>());
-      return typeStorageSize(type);
     }
     if (expression instanceof CastExpression cast) {
       return evaluateConstantInt(cast.expression());

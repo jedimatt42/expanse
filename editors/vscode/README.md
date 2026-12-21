@@ -93,7 +93,7 @@ Optional protocol tracing is available with `expanse.server.trace`: `off`, `mess
 **Option 1 — copy the directory:**
 
 ```sh
-cp -r editors/vscode ~/.vscode/extensions/jedimatt42.expanse-language-0.1.0
+cp -r editors/vscode ~/.vscode/extensions/jedimatt42.expanse-language-1.0.0
 ```
 
 **Option 2 — package as VSIX and install:**
@@ -102,7 +102,7 @@ cp -r editors/vscode ~/.vscode/extensions/jedimatt42.expanse-language-0.1.0
 npm install -g @vscode/vsce
 cd editors/vscode
 vsce package
-code --install-extension expanse-language-0.1.0.vsix
+code --install-extension expanse-language-1.0.0.vsix
 ```
 
 

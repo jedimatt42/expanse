@@ -547,7 +547,7 @@ primary-expression =
 
 - `enum Name { A, B, C };` defines named integer constants in the global namespace
 - The first constant defaults to 0; subsequent constants increment by 1 unless explicitly assigned
-- Explicit values may be any constant expression (integer literals, character literals, boolean literals, or arithmetic/comparison operations on constant expressions)
+- Explicit values may be any constant expression (integer literals, character literals, boolean literals, or arithmetic/comparison operations on constant expressions); `sizeof` is not allowed
 - Enum constant names share the global namespace with variables and functions; duplicate names are errors
 - Enum constants are usable in expressions, initializers, and `case` labels
 - Enum constants are typed as `int` and produce immediate values in generated code (no storage allocated)
@@ -556,7 +556,7 @@ primary-expression =
 
 - `sizeof(type)` returns the storage size in bytes of the specified type as a compile-time constant
 - The result is always of type `int`
-- `sizeof` is usable in constant expressions, including enum constant values and `case` labels
+- `sizeof` is usable in constant expressions such as `case` labels and global initializers, but not in enum constant values
 - Sizes: `int` = 2, `char` = 1, `bool` = 2, pointers = 2, `handle` = 4, `funcptr` = 4, arrays = element_size × count
 - `sizeof(struct/union)` returns the aggregate size including padding for alignment
 

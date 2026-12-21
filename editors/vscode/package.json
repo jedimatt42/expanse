@@ -2,7 +2,7 @@
   "name": "expanse-language",
   "displayName": "Expanse Language Support",
   "description": "Syntax highlighting, language configuration, and snippets for Expanse (.xfc) — a C-like language that compiles to TMS9900 for the TI-99/4A Force Command environment",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "publisher": "jedimatt42",
   "license": "MIT",
   "repository": {
